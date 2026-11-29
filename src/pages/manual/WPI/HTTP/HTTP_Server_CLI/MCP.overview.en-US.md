@@ -246,6 +246,16 @@ awaits I/O (a database query, an HTTP request) is abandoned at that await: it ne
 only its `finally` blocks run. A call that never awaits cannot be stopped (PHP cannot interrupt a
 running closure) and finishes its work. Either way, nothing is written after the client left.
 
+**Extensions and Agent Skills.** The methods of the server's
+**[protocol extensions](/manual/API/RPC/MCP/overview/#protocol-extensions)** — the ready-made
+**[Agent Skills](/manual/API/RPC/MCP/overview/#serve-agent-skills)** included — take the same
+sessionless path, under the same header rules: `Mcp-Name` is compared only on `tools/call`,
+`prompts/get` and `resources/read` (so reading `skill://…` sends the URI there), and is not
+compared on an extension's own method — a Tasks client's `taskId` passes as it is. A `-32021`
+raised by an extension is a `400`, an unknown extension method a `404`, and a skill the
+`Authorizer` denies is a `200` with the unknown-skill error, like a missing one. The context the
+`Authorizer` receives is the `Request`.
+
 ## Who is calling
 
 Put an authentication guard in front of the route. The transport binds each session to the

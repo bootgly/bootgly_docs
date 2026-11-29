@@ -247,6 +247,16 @@ ponto de espera: ela nunca é retomada, e só os blocos `finally` dela rodam. Um
 aguarda não pode ser parada (o PHP não consegue interromper uma closure em execução) e termina o
 trabalho dela. Nos dois casos, nada é escrito depois que o cliente saiu.
 
+**Extensões e Agent Skills.** Os métodos das
+**[extensões do protocolo](/manual/API/RPC/MCP/overview/#extensões-do-protocolo)** do servidor — a
+**[Agent Skills](/manual/API/RPC/MCP/overview/#servir-agent-skills)** pronta incluída — seguem o
+mesmo caminho sem sessão, com as mesmas regras de headers: o `Mcp-Name` só é comparado em
+`tools/call`, `prompts/get` e `resources/read` (então ler `skill://…` envia a URI nele), e não é
+comparado no método próprio de uma extensão — o `taskId` de um cliente Tasks passa como está. Um
+`-32021` lançado por uma extensão é um `400`, um método de extensão desconhecido um `404`, e uma
+skill que o `Authorizer` nega é um `200` com o erro de skill desconhecida, como uma ausente. O
+contexto que o `Authorizer` recebe é o `Request`.
+
 ## Quem está chamando
 
 Coloque um guard de autenticação na frente da rota. O transporte vincula cada sessão ao

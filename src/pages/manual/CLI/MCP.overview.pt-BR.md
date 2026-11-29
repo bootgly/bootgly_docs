@@ -149,6 +149,12 @@ revisões volta para o `initialize`. Um cliente stateless cancela um request com
 `notifications/cancelled`, que não recebe linha; o núcleo roda uma linha de cada vez, então o
 request que ela cita já foi respondido.
 
+As **[extensões do protocolo](/manual/API/RPC/MCP/overview/#extensões-do-protocolo)** do servidor
+respondem linha a linha do mesmo jeito — por exemplo a
+**[Agent Skills](/manual/API/RPC/MCP/overview/#servir-agent-skills)**, servindo a um agente local as
+skills de um diretório com `skills/list`, `skills/get` e `resources/read`; o contexto que um
+`Authorizer` recebe é o `context:` do comando.
+
 ## Limites e encerramento
 
 - Uma linha maior que `line` bytes (4 MiB por padrão; o final `\n` ou `\r\n` não conta) é

@@ -2473,8 +2473,8 @@ export default {
       updated: ['v1.2.0', 'v1.4.0'],
       meta: {
         description: {
-          'en-US': 'The Model Context Protocol server core over JSON-RPC: revision negotiation, the opt-in stateless revision 2026-07-28 with server/discover and cache hints, tools, resources and prompts from your closures, the Initializer for the session, the empty-result rule, and its HTTP and stdio transports.',
-          'pt-BR': 'O núcleo de servidor do Model Context Protocol sobre JSON-RPC: negociação de revisão, a revisão stateless 2026-07-28 opt-in com server/discover e dicas de cache, tools, resources e prompts a partir das suas closures, o Initializer para a sessão, a regra do resultado vazio e seus transportes HTTP e stdio.'
+          'en-US': 'The Model Context Protocol server core over JSON-RPC: revision negotiation, the opt-in stateless revision 2026-07-28 with server/discover and cache hints, tools, resources and prompts from your closures, protocol extensions with the ready-made Agent Skills server and a Tasks recipe, the Initializer for the session, the empty-result rule, and its HTTP and stdio transports.',
+          'pt-BR': 'O núcleo de servidor do Model Context Protocol sobre JSON-RPC: negociação de revisão, a revisão stateless 2026-07-28 opt-in com server/discover e dicas de cache, tools, resources e prompts a partir das suas closures, extensões do protocolo com o servidor de Agent Skills pronto e uma receita de Tasks, o Initializer para a sessão, a regra do resultado vazio e seus transportes HTTP e stdio.'
         }
       },
       menu: {},

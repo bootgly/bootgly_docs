@@ -554,6 +554,291 @@ echo $MCP->handle('[
 
 `notifications/initialized` e `notifications/cancelled` são aceitas e não respondem nada.
 
+## Extensões do protocolo
+
+Uma extensão MCP acrescenta métodos — e às vezes resources próprios — sob uma chave de
+capability como `io.modelcontextprotocol/skills`. Descreva uma com `RPC\MCP\Extension` e entregue
+ao servidor em `Extensions:`; o servidor junta os métodos dela aos seus e a anuncia em
+`capabilities.extensions`:
+
+```php
+use Bootgly\API\RPC\MCP;
+use Bootgly\API\RPC\MCP\Extension;
+
+$Notes = new Extension(
+   key: 'com.example/notes',
+   settings: ['maxLength' => 280],
+   Methods: [
+      'notes/count' => fn (array $params, mixed $context): array => ['count' => 3]
+   ]
+);
+
+$Server = new MCP(
+   name: 'Notes',
+   version: '1.0.0',
+   Lister: fn (): array => [],
+   Caller: fn (string $name, array $arguments): array => ['content' => []],
+   stateless: true,
+   Extensions: [$Notes]
+);
+```
+
+Um cliente `2026-07-28` a encontra no `server/discover` e chama o método dela como qualquer outro:
+
+```text
+→ {"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{…}}}
+← {"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{"tools":{"listChanged":false},"extensions":{"com.example/notes":{"maxLength":280}}},…}}
+
+→ {"jsonrpc":"2.0","id":2,"method":"notes/count","params":{"_meta":{…}}}
+← {"jsonrpc":"2.0","id":2,"result":{"resultType":"complete","count":3,"_meta":{…}}}
+```
+
+**Os métodos.** Cada método é `fn (array $params, mixed $context): mixed` — os params do request e
+o contexto da chamada, como as closures do próprio servidor os recebem — e, como elas, recebe o
+`_meta` de um request stateless quando declara mais um parâmetro. O resultado é respondido como
+qualquer resultado: `[]` ou `null` como `{}`, com `resultType: "complete"` a menos que traga um
+próprio. Um tipo de resultado que uma extensão introduz (Tasks responde `"task"`) só é aceito
+quando a extensão o lista em `types:`; qualquer outro é um erro interno.
+
+**Qual era.** Uma extensão atende só a revisão stateless: um cliente com sessão não a vê no
+`initialize` e recebe `-32601` nos métodos dela. `legacy: true` atende clientes com sessão também e
+a anuncia no resultado do `initialize` — a prática informal anterior a `2026-07-28`, fora do schema
+das sessões. Sem nenhuma extensão, toda resposta é byte a byte a de antes.
+
+**Nomes que o núcleo guarda.** O servidor recusa na construção (`InvalidArgumentException`,
+nomeando a extensão e o método): um método que o núcleo responde em qualquer era (`initialize`,
+`notifications/initialized`, `notifications/cancelled`, `ping`, `server/discover`, `tools/list`,
+`tools/call`, `resources/list`, `resources/templates/list`, `resources/read`, `prompts/list`,
+`prompts/get`) ou recusa de propósito
+(`resources/subscribe`, `resources/unsubscribe`, `logging/setLevel`, `subscriptions/listen`,
+`completion/complete`), qualquer nome `rpc.`, uma chave dada duas vezes e um método que outra
+extensão já tomou. Os nomes são comparados exatamente: `resources/directory/read` e `tasks/get`
+estão livres.
+
+```php
+new MCP(/* … */, Extensions: [
+   new Extension(key: 'com.example/x', Methods: ['tools/call' => fn (): array => []])
+]);
+// InvalidArgumentException: MCP: the extension 'com.example/x' cannot take the method
+// 'tools/call', reserved by the core.
+```
+
+**Resources próprios.** Uma extensão que serve arquivos sob um esquema de URI nomeia os prefixos
+que possui e um `Reader` para eles — `fn (string $URI, mixed $context): array|false`, o
+`contents`, ou `false` para uma URI sob o prefixo dela que ela não serve (respondida como resource
+desconhecido com `data.uri`: `-32602` num request stateless, `-32002` num com sessão). Uma URI sob
+um prefixo possuído — esquema e authority comparados sem diferenciar maiúsculas, então `NOTE://`
+é `note://`, e o resto do prefixo exatamente — é respondida só por aquela extensão, nunca pelo `Reader` da aplicação; duas extensões não podem
+possuir prefixos sob os quais caia uma mesma URI. A extensão faz
+os métodos de resources existirem mesmo quando a aplicação não serve nenhum (`resources/list`
+responde uma lista vazia), e as respostas de `resources/read` dela trazem o próprio `TTL:` e
+`scope:` como `ttlMs` e `cacheScope`.
+
+### Tasks: uma extensão sua
+
+A extensão Tasks (`io.modelcontextprotocol/tasks`) não tem helper pronto: ela precisa de um
+armazenamento seu, e são poucas closures sobre o mecanismo de extensões. Uma tool que inicia um
+trabalho longo responde um `CreateTaskResult` plano a um cliente que declarou a extensão, e
+`-32021` a um que não declarou:
+
+```php
+use Bootgly\API\RPC\JSON;
+use Bootgly\API\RPC\JSON\Fault;
+use Bootgly\API\RPC\MCP;
+use Bootgly\API\RPC\MCP\Extension;
+
+$key = 'io.modelcontextprotocol/tasks';
+// Um cliente a declara como `{"extensions":{"io.modelcontextprotocol/tasks":{}}}`;
+// `{}` decodifica para `[]`, então teste a chave, nunca um valor verdadeiro.
+$Declares = function (array $meta) use ($key): bool {
+   $extensions = $meta['io.modelcontextprotocol/clientCapabilities']['extensions'] ?? null;
+
+   return is_array($extensions) && array_key_exists($key, $extensions);
+};
+$Missing = fn (): Fault => new Fault(MCP::MISSING_CAPABILITY, 'Missing required client capability', [
+   'requiredCapabilities' => ['extensions' => [$key => new stdClass]]
+]);
+$Find = function (array $params) use ($Store): array {
+   return $Store->find($params['taskId'] ?? '')
+      ?? throw new Fault(JSON::INVALID_PARAMS, 'Unknown task');
+};
+
+$Tasks = new Extension(
+   key: $key,
+   Methods: [
+      'tasks/get' => function (array $params, mixed $context, array $meta) use ($Declares, $Missing, $Find): array {
+         $Declares($meta) || throw $Missing();
+
+         return $Find($params);
+      },
+      'tasks/cancel' => function (array $params, mixed $context, array $meta) use ($Declares, $Missing, $Find, $Store): array {
+         $Declares($meta) || throw $Missing();
+         $Store->cancel($Find($params)['taskId']);
+
+         return [];
+      }
+   ],
+   types: ['task']
+);
+
+$Server = new MCP(
+   name: 'Reports',
+   version: '1.0.0',
+   Lister: fn (): array => [['name' => 'render', 'inputSchema' => ['type' => 'object']]],
+   // `$meta` tem default: um cliente com sessão chama o Caller sem ele
+   Caller: function (string $name, array $arguments, mixed $context, null|array $meta = null) use ($Declares, $Missing, $Store): array {
+      if ($meta === null) {
+         return $Store->run($name, $arguments); // um cliente com sessão: rode o trabalho na hora
+      }
+      $Declares($meta) || throw $Missing();
+      $Task = $Store->start($name, $arguments); // taskId, status, createdAt, lastUpdatedAt, ttlMs
+
+      return ['resultType' => 'task', 'pollIntervalMs' => 1000] + $Task;
+   },
+   stateless: true,
+   Extensions: [$Tasks]
+);
+```
+
+`$Store` representa a sua persistência — uma tabela, uma entrada de cache por task. O `$meta`
+do `Caller` precisa do default: o servidor também atende clientes com sessão, que o chamam sem
+ele. A resposta
+`-32021` envia `requiredCapabilities` com o `stdClass` como `{}`, e via HTTP ela é um `400`; o
+`Mcp-Name` que um cliente envia com `tasks/get` (o `taskId`) é aceito e não comparado. Resultados
+vazios — `tasks/cancel`, `tasks/update` — respondem `{"resultType":"complete"}`.
+
+## Servir Agent Skills
+
+`RPC\MCP\Skills` é a extensão Agent Skills (`io.modelcontextprotocol/skills`), pronta para uso:
+aponte para um diretório e um agente lista, busca e lê as skills dele.
+
+```text
+skills/
+├── release-notes/
+│   ├── SKILL.md
+│   └── templates/
+│       └── notes.md
+└── code-review/
+    └── SKILL.md
+```
+
+Cada subdiretório com um `SKILL.md` é uma skill, com o nome do diretório; o `SKILL.md` começa com
+um frontmatter cujo `name` é igual ao diretório e cuja `description` diz quando usá-la:
+
+```markdown
+---
+name: release-notes
+description: Write release notes from a list of merged changes.
+license: MIT
+metadata:
+  author: example-org
+  version: "1.0"
+---
+# Release notes
+
+Group the changes by kind, then use `templates/notes.md`.
+```
+
+```php
+use Bootgly\API\RPC\MCP;
+use Bootgly\API\RPC\MCP\Skills;
+
+$Server = new MCP(
+   name: 'Docs',
+   version: '1.0.0',
+   Lister: fn (): array => [],
+   Caller: fn (string $name, array $arguments): array => ['content' => []],
+   stateless: true,
+   Extensions: [
+      new Skills(__DIR__ . '/skills', directoryRead: true, TTL: 60000)
+   ]
+);
+```
+
+A Skills é só stateless: um cliente `2026-07-28` a descobre, depois lista, busca e lê:
+
+```text
+→ server/discover
+← "capabilities":{"tools":{…},"resources":{"listChanged":false,"subscribe":false},"extensions":{"io.modelcontextprotocol/skills":{"directoryRead":true}}}
+
+→ skills/list
+← {"resultType":"complete","skills":[{"uri":"skill://release-notes/SKILL.md","frontmatter":{"name":"release-notes","description":"Write release notes from a list of merged changes.","license":"MIT","metadata":{"author":"example-org","version":"1.0"}},"resources":[{"uri":"skill://release-notes/SKILL.md","digest":"sha256:9296c583…","size":229},{"uri":"skill://release-notes/templates/notes.md","digest":"sha256:e18f9c4e…","size":27}]}],"ttlMs":60000,"cacheScope":"private",…}
+
+→ skills/get {"uri":"skill://release-notes/SKILL.md"}
+← {"resultType":"complete","skill":{"uri":"skill://release-notes/SKILL.md","frontmatter":{…},"resources":[…]},"ttlMs":60000,"cacheScope":"private",…}
+
+→ resources/read {"uri":"skill://release-notes/templates/notes.md"}
+← {"resultType":"complete","contents":[{"uri":"skill://release-notes/templates/notes.md","mimeType":"text/markdown","text":"# {{version}}\n\n## Features\n"}],"ttlMs":60000,"cacheScope":"private",…}
+
+→ resources/directory/read {"uri":"skill://release-notes"}
+← {"resultType":"complete","resources":[{"uri":"skill://release-notes/SKILL.md","name":"SKILL.md","mimeType":"text/markdown"},{"uri":"skill://release-notes/templates","name":"templates","mimeType":"inode/directory"}],"ttlMs":60000,"cacheScope":"private",…}
+
+→ skills/get {"uri":"skill://nothing/SKILL.md"}
+← {"error":{"code":-32602,"message":"No skill is served at skill://nothing/SKILL.md"}}
+```
+
+Cada skill vem com o manifesto dos seus arquivos, `SKILL.md` incluído — `uri`, `digest`
+(`sha256:` e 64 dígitos hexadecimais) e `size` — para um agente buscar só o que mudou.
+O `skills/list` pagina 50 skills por vez (`nextCursor`), contando só as skills que quem chama
+pode ver; uma chamada percorre no máximo 100 skills, listadas ou deixadas de fora, então uma página
+pode vir curta e ainda trazer um cursor — continue paginando enquanto o `nextCursor` voltar. Um arquivo em UTF-8 válido é lido como
+`text`, qualquer outro como um `blob` em base64. O `resources/directory/read` lista um diretório
+(não recursivo, subdiretórios como `inode/directory`) e só existe com `directoryRead: true`.
+
+### O que é servido
+
+- Uma skill é percorrida sem seguir links simbólicos: links, entradas com ponto (`.git`, `.env`)
+  e o que não for arquivo regular ou diretório ficam de fora. Uma skill com mais de 512 entradas,
+  diretórios aninhados em mais de 8 níveis ou mais de 16 MiB no total fica de fora inteira.
+- Uma URI `skill://` é comparada exatamente com os arquivos percorridos (cada segmento do caminho
+  em percent-encoding): `..`, um `%2e%2e` codificado, um caminho absoluto ou uma URI que alcança
+  outra skill é respondida como skill desconhecida, e o arquivo aberto tem de ser o arquivo
+  percorrido.
+- O frontmatter é um subconjunto de YAML em que todo valor é string: escalares plain, entre aspas
+  ou em bloco `|`/`>`, comentários e um nível de mapeamento aninhado (`metadata`). Um valor plain
+  que o YAML leria como outro tipo — `yes`, `no`, `on`, `null`, `~`, `1.0`, `12`, uma data — tem de
+  vir entre aspas, assim como qualquer valor plain que comece com dígito (`note: '1st-class'`).
+  As chaves começam com letra ou `_` e não são palavras do YAML (`true:`, `no:`). Coleções flow,
+  âncoras, tags e sequências são recusadas, e só as linhas inteiras dentro dos primeiros 64 KiB de
+  um `SKILL.md` são lidas para o frontmatter — o corpo nunca é carregado.
+- Uma skill deixada de fora — um limite ultrapassado, um frontmatter ruim, um arquivo que não pode
+  ser lido — simplesmente some das respostas. Passe um `Reporter`
+  (`fn (Throwable $Throwable, array $request, mixed $context): void`) para saber o porquê: ele é
+  chamado uma vez por arquivo e data de modificação.
+
+### Restringir skills por quem chama
+
+Um `Authorizer` decide, a cada chamada, quais skills quem chama pode ver —
+`fn (string $name, mixed $context): bool`, sendo o contexto da chamada o que o transporte passa
+(o `Request` via HTTP, o `context:` do comando stdio):
+
+```php
+$admins = ['alice'];
+
+new Skills(
+   __DIR__ . '/skills',
+   // Via HTTP o contexto é o Request; a identity dele é quem se autenticou
+   Authorizer: fn (string $name, mixed $context): bool
+      => $name !== 'billing-admin' || in_array($context->identity, $admins, true)
+);
+```
+
+Ele roda primeiro em todo método. Uma skill que ele nega é respondida exatamente como uma que não
+existe — o mesmo `-32602` e a mesma mensagem — e nunca é percorrida nem tem hash calculado; o
+`skills/list` não a conta nem a nomeia num cursor. Quem chama não distingue uma skill escondida de
+uma ausente. Como um cursor nunca nomeia uma skill escondida, e por isso não pode saltar uma sequência delas, uma chamada de `skills/list`
+pergunta ao Authorizer sobre cada diretório de skill depois do cursor: mantenha-o barato — uma
+consulta em memória, não uma query.
+
+### Dicas de cache
+
+Toda resposta da Skills traz `ttlMs` (`TTL:`, milissegundos, `0` por padrão) e `cacheScope`
+(`scope:`, `private` por padrão). `public` deixa um cache compartilhar as respostas entre quem
+chama, então é recusado junto com um `Authorizer`. Cada worker guarda os digests em cache por
+dispositivo, inode, tamanho e datas — tantos quantos cabem numa página cheia de skills — e só para
+um arquivo intocado há 2 segundos: um arquivo reescrito no mesmo segundo tem o hash calculado de
+novo.
+
 ## Transportes
 
 O Bootgly traz os dois transportes MCP em volta deste núcleo, então a aplicação só escreve as
@@ -607,7 +892,8 @@ public function __construct (
    int $batch = 100,
    bool $stateless = false,
    int $TTL = 0,
-   string $scope = 'private'
+   string $scope = 'private',
+   array $Extensions = []
 )
 ```
 
@@ -633,6 +919,10 @@ negativo lança `InvalidArgumentException`. `$stateless` liga a revisão statele
 `ttlMs`/`cacheScope` dos resultados cacheáveis dela — um `$TTL` negativo ou outro scope lança
 `InvalidArgumentException`. Num request stateless, uma closure que declara mais um parâmetro depois
 do formato dela (sem tipo, `array`, `mixed`, `null|array`) recebe ali o `_meta` do request.
+`$Extensions` é uma lista de `MCP\Extension` — os métodos delas juntados aos do servidor,
+anunciadas em `capabilities.extensions` (veja **[Extensões do protocolo](#extensões-do-protocolo)**);
+um nome de método reservado ou `rpc.`, uma chave ou método dado duas vezes, prefixos que se
+sobrepõem ou um elemento que não é `Extension` lança `InvalidArgumentException`.
 
 ```php
 public function handle (string $payload, mixed $context = null): null|string
@@ -740,6 +1030,129 @@ exemplo, `$MCP->JSON->batch` é o limite de batch. Responda payloads pelo `$MCP-
 pelo `$MCP->JSON->handle()`: só o primeiro recusa o que o MCP proíbe, como `initialize` dentro de
 um batch.
 
+### Extension
+
+`Bootgly\API\RPC\MCP\Extension` — uma extensão do protocolo, entregue ao `RPC\MCP` em
+`Extensions:`. A classe não é final: uma extensão pronta (`Skills`) a estende e entrega os métodos
+dela a este construtor.
+
+```php
+public function __construct (
+   string $key,
+   array $settings = [],
+   array $Methods = [],
+   bool $legacy = false,
+   array $prefixes = [],
+   null|Closure $Reader = null,
+   array $types = [],
+   int $TTL = 0,
+   string $scope = 'private'
+)
+```
+
+Descreve a extensão. `$key` é a chave de capability, `{prefix}/{name}` (rótulos separados por
+ponto, uma barra, um nome: `io.modelcontextprotocol/skills`); `$settings` o objeto anunciado sob
+ela (`[]` é enviado como `{}`); `$Methods` os métodos por nome, cada um
+`fn (array $params, mixed $context): mixed`, mais o `_meta` stateless quando declarado; `$legacy`
+atende também as revisões com sessão; `$prefixes` os prefixos de URI que ela possui, lidos pelo
+`$Reader` (`fn (string $URI, mixed $context): array|false`) — um exige o outro; `$types` os tipos
+de resultado que ela acrescenta; `$TTL` e `$scope` o `ttlMs` e o `cacheScope` das respostas de
+`resources/read` que ela dá. Lança `InvalidArgumentException` para uma chave malformada, settings
+que são uma lista não vazia, um método que não é `Closure` sob um nome não vazio, prefixos sem
+Reader (ou o contrário), um prefixo ou tipo vazio, um `$TTL` negativo ou um scope diferente de
+`private` e `public`.
+
+```php
+public private(set) string $key;
+```
+
+A chave de capability.
+
+```php
+public private(set) array $settings;
+```
+
+Os settings anunciados sob a chave.
+
+```php
+public private(set) bool $legacy;
+```
+
+Se clientes com sessão também são atendidos (e o `initialize` anuncia a extensão).
+
+```php
+public private(set) array $types;
+```
+
+Os tipos de resultado que a extensão acrescenta ao lado de `complete` e `input_required`.
+
+```php
+public private(set) int $TTL;
+```
+
+O `ttlMs` das respostas de `resources/read` que a extensão dá, em milissegundos.
+
+```php
+public private(set) string $scope;
+```
+
+O `cacheScope` dessas respostas: `private` ou `public`.
+
+```php
+public private(set) array $Methods;
+```
+
+Os métodos, por nome.
+
+```php
+public private(set) array $prefixes;
+```
+
+Os prefixos de URI cujos resources só esta extensão responde — esquema e authority comparados sem
+diferenciar maiúsculas, o resto exatamente.
+
+```php
+public private(set) null|Closure $Reader;
+```
+
+Lê um resource sob um prefixo possuído: o conteúdo, ou `false` para um que ela não serve.
+
+### Skills
+
+`Bootgly\API\RPC\MCP\Skills` — a extensão Agent Skills (`io.modelcontextprotocol/skills`), só da
+revisão stateless, dona de `skill://`. Final; estende `Extension`.
+
+```php
+public function __construct (
+   string $root,
+   bool $directoryRead = false,
+   int $TTL = 0,
+   string $scope = 'private',
+   null|Closure $Authorizer = null,
+   null|Closure $Reporter = null
+)
+```
+
+Serve as skills sob `$root`, um subdiretório cada. `$directoryRead` acrescenta
+`resources/directory/read` (anunciado como o setting `directoryRead`); `$TTL` e `$scope` são o
+`ttlMs` e o `cacheScope` de toda resposta; `$Authorizer`
+(`fn (string $name, mixed $context): bool`) decide quais skills uma chamada pode ver; `$Reporter`
+(`fn (Throwable $Throwable, array $request, mixed $context): void`) fica sabendo por que uma skill
+ficou de fora. Lança `InvalidArgumentException` para uma raiz que não é diretório, um Authorizer
+com o scope `public`, um `$TTL` negativo ou outro scope.
+
+```php
+public private(set) string $root;
+```
+
+O caminho real do diretório de skills.
+
+```php
+public private(set) bool $directoryRead;
+```
+
+Se o `resources/directory/read` é servido.
+
 ### Métodos respondidos
 
 | Método | Presente | Resultado |
@@ -751,11 +1164,14 @@ um batch.
 | `ping` | sempre; só requests com sessão | `{}` |
 | `tools/list` | sempre | `tools` |
 | `tools/call` | sempre | o resultado do `Caller` |
-| `resources/list` | `Resources` e `Reader` | `resources` |
-| `resources/templates/list` | `Resources` e `Reader` | `resourceTemplates` |
-| `resources/read` | `Resources` e `Reader` | `contents` |
+| `resources/list` | `Resources` e `Reader`, ou uma extensão que possui prefixos | `resources` (vazio sem os da aplicação) |
+| `resources/templates/list` | `Resources` e `Reader`, ou uma extensão que possui prefixos | `resourceTemplates` (vazio sem os da aplicação) |
+| `resources/read` | `Resources` e `Reader`, ou uma extensão que possui prefixos | `contents` |
 | `prompts/list` | `Prompts` e `Prompter` | `prompts` |
 | `prompts/get` | `Prompts` e `Prompter` | o resultado do `Prompter` |
+| o método de uma extensão | a extensão dele; só requests stateless, a menos que `legacy` | o resultado do método |
+| `skills/list`, `skills/get` | `Skills` | `skills`, `nextCursor` · `skill` |
+| `resources/directory/read` | `Skills` com `directoryRead` | `resources`, `nextCursor` |
 
 Um request stateless recebe cada resultado com o seu `resultType` e o servidor no `_meta`, e os
 cacheáveis com `ttlMs` e `cacheScope`.
