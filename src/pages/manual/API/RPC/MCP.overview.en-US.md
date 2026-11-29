@@ -162,8 +162,8 @@ request is a session request and is answered exactly as before. With the switch 
 every request is a session request and `server/discover` answers `-32601 Method not found` — so a
 client that speaks both revisions probes, gets that error and falls back to `initialize`. Over
 **[stdio](/manual/CLI/MCP/overview/)** this works as it is; the
-**[Streamable HTTP route](/manual/WPI/HTTP/HTTP_Server_CLI/MCP/overview/)** still serves session
-clients only, so a stateless POST without a session is refused there.
+**[Streamable HTTP route](/manual/WPI/HTTP/HTTP_Server_CLI/MCP/overview/)** reads the same switch
+and serves stateless clients without a session, checking their headers against the body.
 
 `server/discover` lists `MCP::STATELESS` as `supportedVersions` — never the session revisions,
 which need `initialize` — with the same capabilities `initialize` declares and the
@@ -555,7 +555,8 @@ closures:
   `$Router->route('/mcp', new MCP($Server), [GET, POST, DELETE])`. It issues and checks
   `Mcp-Session-Id` (sessions shared across workers, bound to the authenticated principal),
   checks `MCP-Protocol-Version` and `Origin`, answers JSON or an event stream after `Accept`,
-  and serves the `GET` listening stream and `DELETE`. Each call's context is the `Request`.
+  and serves the `GET` listening stream and `DELETE` — and, with `stateless: true`, stateless
+  clients without a session. Each call's context is the `Request`.
   See **[MCP over HTTP](/manual/WPI/HTTP/HTTP_Server_CLI/MCP/overview/)**.
 - **stdio** — `Bootgly\CLI\MCP`, for a server an MCP client launches as a child process:
   one message per line on stdin, one answer per line on stdout, everything else on stderr.

@@ -4,7 +4,7 @@
 em uma rota do servidor HTTP, falando o transporte **Streamable HTTP** do Model Context Protocol:
 o cliente faz `POST` de mensagens JSON-RPC, recebe JSON (ou um event stream) de volta, mantém uma
 sessão pelo header `Mcp-Session-Id`, pode ficar escutando um stream via `GET` e encerra a sessão
-com `DELETE`. Sessões, regras de headers, negociação do `Accept` e a verificação do `Origin` ficam
+com `DELETE` — ou, com a revisão stateless `2026-07-28` ligada, envia cada request sem sessão. Sessões, regras de headers, negociação do `Accept` e a verificação do `Origin` ficam
 por conta do transporte; o seu código só escreve as tools.
 
 ## Servir MCP numa rota
@@ -142,6 +142,110 @@ então dimensione o `TTL` pelo tempo que seus clientes realmente ficam ociosos. 
 sessões, dê ao transporte um Cache Redis em vez de um segmento compartilhado maior: o custo da
 varredura cresce com o quadrado do tamanho do segmento. Um segmento mantém o tamanho com que foi
 criado até ser removido (`ipcrm`) ou o host reiniciar.
+
+## Sem sessão: a revisão stateless
+
+A revisão `2026-07-28` do MCP não tem `initialize` nem sessão: todo request informa a sua revisão
+e as capacidades do cliente em `params._meta`, e espelha alguns campos do corpo em headers. Ligue-a
+no núcleo do servidor — `stateless: true`, veja
+**[A revisão stateless](/manual/API/RPC/MCP/overview/)** — e a mesma rota atende os dois tipos de
+cliente:
+
+```php
+$Server = new RPC\MCP(
+   name: 'Weather',
+   version: '1.0.0',
+   Lister: fn (): array => [/* … */],
+   Caller: fn (string $name, array $arguments): array => [/* … */],
+   stateless: true
+);
+
+yield $Router->route('/mcp', new MCP($Server), [GET, POST, DELETE]);
+```
+
+Um cliente stateless descobre o servidor e chama tools com `POST`s simples — sem session id para
+guardar:
+
+```bash
+curl http://localhost:8080/mcp \
+   -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+   -H 'MCP-Protocol-Version: 2026-07-28' -H 'Mcp-Method: server/discover' \
+   -d '{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}'
+# {"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{"tools":{"listChanged":false}},"ttlMs":0,"cacheScope":"private","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"Weather","version":"1.0.0"}}}}
+
+curl http://localhost:8080/mcp \
+   -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+   -H 'MCP-Protocol-Version: 2026-07-28' -H 'Mcp-Method: tools/call' -H 'Mcp-Name: forecast' \
+   -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"forecast","arguments":{"city":"Lisbon"},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}'
+# {"jsonrpc":"2.0","id":2,"result":{"resultType":"complete","content":[{"type":"text","text":"Sunny in Lisbon, 24 °C."}],"isError":false,"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"Weather","version":"1.0.0"}}}}
+```
+
+**Qual cliente é qual.** Um `POST` segue o caminho sem sessão quando o corpo informa a revisão
+(`params._meta` contém `io.modelcontextprotocol/protocolVersion`), ou quando não traz
+`Mcp-Session-Id` e o seu `MCP-Protocol-Version` não é uma revisão com sessão (`RPC\MCP::VERSIONS`).
+Todo o resto — `initialize`, um request com sessão — é um request com sessão, respondido
+exatamente como antes. Com `stateless` desligado (o padrão), a rota responde como sempre
+respondeu: um request stateless sem sessão é recusado com `400` pela falta do `Mcp-Session-Id`,
+e um cliente que fala as duas revisões volta para o `initialize`.
+
+**Os headers precisam bater com o corpo.** Antes de a chamada chegar às suas closures:
+
+- `MCP-Protocol-Version` é obrigatório, igual à revisão do corpo e uma das de
+  `RPC\MCP::STATELESS`;
+- `Mcp-Method` é obrigatório e igual a `method`;
+- `Mcp-Name` é obrigatório em `tools/call` e `prompts/get` (igual a `params.name`) e em
+  `resources/read` (igual a `params.uri`). Um valor que não é ASCII simples vem como
+  `=?base64?…?=` (exatamente nessa caixa) e é decodificado antes. Nos outros métodos ele não é
+  comparado;
+- cada um dos três vem uma vez só, os valores são comparados diferenciando maiúsculas de
+  minúsculas, e um valor com caracteres que um header não pode carregar é recusado.
+
+Uma notificação (uma mensagem `notifications/*` sem `id`) não precisa de nenhum desses headers,
+mas um que ela envie precisa bater com o corpo do mesmo jeito, e o `_meta` dela ainda precisa
+nomear uma revisão stateless. Ela é respondida com `202`. Qualquer outra mensagem sem `id` é
+recusada (`400`, `-32600`) e nunca chega às suas closures.
+
+**Sem sessão.** No caminho sem sessão nenhuma sessão é aberta, retomada ou renovada, e nenhum
+`Mcp-Session-Id` é devolvido. Um que o cliente envie mesmo assim — inclusive uma sessão viva dele
+— é ignorado e removido do request que as suas closures recebem: um cliente com sessão que envia
+um header stateless com um corpo moderno é atendido sem sessão, e a sessão dele fica como estava. Origin, `Accept`, o limite do corpo, a identidade de
+quem chama (cada request é autenticado por si) e a chamada deferred são os mesmos dos clientes com
+sessão. `GET` e `DELETE` atendem só clientes com sessão.
+
+**Códigos de status.** As recusas carregam o `id` do request e um código de erro do MCP; o status
+da resposta segue o erro dela:
+
+| Status | Quando |
+|---|---|
+| `200` | Um resultado, ou qualquer outro erro — `-32602` para um resource desconhecido, um argumento de tool inválido |
+| `202` | Uma notificação |
+| `400` | `-32020` um header ausente, repetido, malformado ou diferente do corpo · `-32022` uma revisão que o servidor não fala (`data.supported`, `data.requested`) · `-32021` levantado pela sua closure (`MCP::MISSING_CAPABILITY`) · `-32602` sem revisão ou sem capacidades no `_meta` · `-32600` um corpo que não é um request só (um batch), ou um request sem `id` que não é uma notificação · `-32700` um corpo que não é JSON |
+| `404` | `-32601` um método desconhecido, ou um que a revisão removeu (`ping`, `resources/subscribe`…) |
+
+```bash
+curl -i http://localhost:8080/mcp \
+   -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+   -H 'MCP-Protocol-Version: 2099-01-01' -H 'Mcp-Method: tools/list' \
+   -d '{"jsonrpc":"2.0","id":3,"method":"tools/list"}'
+# HTTP/1.1 400 Bad Request
+# …
+# {"jsonrpc":"2.0","id":3,"error":{"code":-32022,"message":"Unsupported protocol version","data":{"supported":["2026-07-28"],"requested":"2099-01-01"}}}
+```
+
+Uma resposta que não é `200` é sempre `application/json`; um `200` — um resultado, ou um erro
+como um resource desconhecido — segue o `Accept` do cliente.
+
+**Tools com `x-mcp-header`.** Uma tool cujo `inputSchema` pede aos clientes que espelhem um
+argumento num header `Mcp-Param-{Name}` não é suportada nesta versão: o núcleo a deixa de fora de
+um `tools/list` stateless e responde a uma chamada stateless dela como a uma tool desconhecida, e
+o transporte nunca lê headers `Mcp-Param-*`. Clientes com sessão continuam vendo e chamando a tool.
+
+**Cancelamento.** Um cliente que fecha a conexão antes de a chamada começar — enquanto um
+middleware na frente da rota ainda espera, por exemplo — nunca tem a chamada executada. Uma
+chamada em execução que aguarda I/O (uma consulta ao banco, uma requisição HTTP) é abandonada nesse
+ponto de espera: ela nunca é retomada, e só os blocos `finally` dela rodam. Uma chamada que nunca
+aguarda não pode ser parada (o PHP não consegue interromper uma closure em execução) e termina o
+trabalho dela. Nos dois casos, nada é escrito depois que o cliente saiu.
 
 ## Quem está chamando
 
@@ -351,8 +455,9 @@ Para um servidor usado só por clientes locais, faça também o bind em `127.0.0
 
 ## Recusas
 
-Toda recusa carrega um erro JSON-RPC sem `id`, com código `-32000` e uma mensagem que diz o
-motivo:
+Toda recusa de um request com sessão carrega um erro JSON-RPC sem `id`, com código `-32000` e uma
+mensagem que diz o motivo (o caminho sem sessão responde com códigos de erro do MCP — veja
+**[Sem sessão](#sem-sessão-a-revisão-stateless)**):
 
 ```json
 {"jsonrpc":"2.0","id":null,"error":{"code":-32000,"message":"Bad Request: Mcp-Session-Id header is required"}}
@@ -398,8 +503,9 @@ public function __invoke (Request $Request, Response $Response): Response
 ```
 
 Responde a um request ao endpoint — o transporte é o próprio handler da rota. `POST` passa a
-mensagem pelo núcleo do servidor como trabalho deferred; `GET` abre o stream de escuta; `DELETE`
-encerra a sessão.
+mensagem pelo núcleo do servidor como trabalho deferred — sem sessão quando o `stateless` do
+núcleo está ligado e o request informa a revisão stateless; `GET` abre o stream de escuta;
+`DELETE` encerra a sessão.
 
 ```php
 public private(set) RPC\MCP $Server;
@@ -436,4 +542,4 @@ Streams de escuta que uma sessão pode manter abertos ao mesmo tempo.
 public const int TRANSPORT_ERROR = -32000;
 ```
 
-O código de erro JSON-RPC de toda recusa do transporte.
+O código de erro JSON-RPC de toda recusa do transporte a um request com sessão.

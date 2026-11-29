@@ -163,8 +163,8 @@ qualquer outro é um request com sessão e é respondido exatamente como antes. 
 (o default), todo request é com sessão e o `server/discover` responde `-32601 Method not found` —
 então um cliente que fala as duas revisões sonda, recebe esse erro e volta para o `initialize`. Pelo
 **[stdio](/manual/CLI/MCP/overview/)** isso funciona como está; a
-**[rota Streamable HTTP](/manual/WPI/HTTP/HTTP_Server_CLI/MCP/overview/)** ainda serve só clientes
-com sessão, então um POST stateless sem sessão é recusado ali.
+**[rota Streamable HTTP](/manual/WPI/HTTP/HTTP_Server_CLI/MCP/overview/)** lê a mesma chave e
+atende clientes stateless sem sessão, conferindo os headers deles com o corpo.
 
 O `server/discover` lista `MCP::STATELESS` como `supportedVersions` — nunca as revisões com
 sessão, que precisam de `initialize` — com as mesmas capabilities que o `initialize` declara e as
@@ -563,8 +563,9 @@ suas closures:
   `$Router->route('/mcp', new MCP($Server), [GET, POST, DELETE])`. Ele emite e confere o
   `Mcp-Session-Id` (sessões compartilhadas entre workers, vinculadas ao principal autenticado),
   confere `MCP-Protocol-Version` e `Origin`, responde em JSON ou event stream conforme o
-  `Accept`, e atende o stream de escuta via `GET` e o `DELETE`. O contexto de cada chamada é o
-  `Request`. Veja **[MCP via HTTP](/manual/WPI/HTTP/HTTP_Server_CLI/MCP/overview/)**.
+  `Accept`, e atende o stream de escuta via `GET` e o `DELETE` — e, com `stateless: true`,
+  clientes stateless sem sessão. O contexto de cada chamada é o `Request`. Veja
+  **[MCP via HTTP](/manual/WPI/HTTP/HTTP_Server_CLI/MCP/overview/)**.
 - **stdio** — `Bootgly\CLI\MCP`, para um servidor que o cliente MCP inicia como processo filho:
   uma mensagem por linha no stdin, uma resposta por linha no stdout, todo o resto no stderr.
   Veja **[MCP via stdio](/manual/CLI/MCP/overview/)**.
