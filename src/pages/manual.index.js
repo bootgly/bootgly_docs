@@ -1213,11 +1213,11 @@ export default {
       icon: 'smart_toy',
       status: 'done',
       version: 'v1.2.0',
-      updated: ['v1.3.1'],
+      updated: ['v1.3.1', 'v1.4.0'],
       meta: {
         description: {
-          'en-US': 'Serve an MCP server over stdio from a command: one JSON-RPC message per line on stdin, answers on stdout, every diagnostic — and whatever a tool prints — on stderr.',
-          'pt-BR': 'Sirva um servidor MCP via stdio a partir de um comando: uma mensagem JSON-RPC por linha no stdin, respostas no stdout e todo diagnóstico — e o que um tool imprimir — no stderr.'
+          'en-US': 'Serve an MCP server over stdio from a command: one JSON-RPC message per line on stdin, answers on stdout, every diagnostic — and whatever a tool prints — on stderr; session and stateless (2026-07-28) clients on the same lines.',
+          'pt-BR': 'Sirva um servidor MCP via stdio a partir de um comando: uma mensagem JSON-RPC por linha no stdin, respostas no stdout e todo diagnóstico — e o que um tool imprimir — no stderr; clientes com sessão e stateless (2026-07-28) nas mesmas linhas.'
         }
       },
       menu: {},
@@ -2470,11 +2470,11 @@ export default {
       icon: 'smart_toy',
       status: 'done',
       version: 'v1.1.0',
-      updated: ['v1.2.0'],
+      updated: ['v1.2.0', 'v1.4.0'],
       meta: {
         description: {
-          'en-US': 'The Model Context Protocol server core over JSON-RPC: revision negotiation, tools, resources and prompts from your closures, the Initializer for the session, the empty-result rule, and its HTTP and stdio transports.',
-          'pt-BR': 'O núcleo de servidor do Model Context Protocol sobre JSON-RPC: negociação de revisão, tools, resources e prompts a partir das suas closures, o Initializer para a sessão, a regra do resultado vazio e seus transportes HTTP e stdio.'
+          'en-US': 'The Model Context Protocol server core over JSON-RPC: revision negotiation, the opt-in stateless revision 2026-07-28 with server/discover and cache hints, tools, resources and prompts from your closures, the Initializer for the session, the empty-result rule, and its HTTP and stdio transports.',
+          'pt-BR': 'O núcleo de servidor do Model Context Protocol sobre JSON-RPC: negociação de revisão, a revisão stateless 2026-07-28 opt-in com server/discover e dicas de cache, tools, resources e prompts a partir das suas closures, o Initializer para a sessão, a regra do resultado vazio e seus transportes HTTP e stdio.'
         }
       },
       menu: {},

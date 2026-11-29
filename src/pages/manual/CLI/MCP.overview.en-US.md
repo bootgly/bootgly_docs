@@ -124,6 +124,28 @@ if ($Identity === null) {
 return (new MCP($Server, context: $Identity))->serving() === 0;
 ```
 
+## The stateless revision
+
+Both MCP eras ride the same lines, with nothing to configure on the transport. A session client
+opens with `initialize`, as above. Turn on the core's `stateless` switch
+(**[the stateless revision](/manual/API/RPC/MCP/overview/#the-stateless-revision)**) and
+a `2026-07-28` client probes with `server/discover`, then sends every request with its `_meta` —
+no `initialize`; the core picks the era of each line:
+
+```bash
+printf '%s\n' \
+   '{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}' \
+   '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"count","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}' \
+   | bootgly mcp
+# {"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{"tools":{"listChanged":false}},"ttlMs":0,"cacheScope":"private","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"Notes","version":"1.0.0"}}}}
+# {"jsonrpc":"2.0","id":2,"result":{"resultType":"complete","content":[{"type":"text","text":"3 notes."}],"isError":false,"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"Notes","version":"1.0.0"}}}}
+```
+
+With the switch off, the probe answers `-32601 Method not found`, and a client that speaks both
+revisions falls back to `initialize`. A stateless client cancels a request with
+`notifications/cancelled`, which gets no line; the core runs one line at a time, so the request it
+names has already been answered.
+
 ## Limits and shutdown
 
 - A line longer than `line` bytes (4 MiB by default; the `\n` or `\r\n` ending is not counted)

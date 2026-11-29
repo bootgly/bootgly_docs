@@ -127,6 +127,28 @@ if ($Identity === null) {
 return (new MCP($Server, context: $Identity))->serving() === 0;
 ```
 
+## A revisão stateless
+
+As duas eras do MCP passam pelas mesmas linhas, sem nada a configurar no transporte. Um cliente com
+sessão abre com `initialize`, como acima. Ligue a chave `stateless` do núcleo
+(**[a revisão stateless](/manual/API/RPC/MCP/overview/#a-revisão-stateless)**) e um
+cliente `2026-07-28` sonda com `server/discover` e depois envia cada request com o seu `_meta` —
+sem `initialize`; o núcleo escolhe a era de cada linha:
+
+```bash
+printf '%s\n' \
+   '{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}' \
+   '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"count","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}' \
+   | bootgly mcp
+# {"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{"tools":{"listChanged":false}},"ttlMs":0,"cacheScope":"private","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"Notes","version":"1.0.0"}}}}
+# {"jsonrpc":"2.0","id":2,"result":{"resultType":"complete","content":[{"type":"text","text":"3 notes."}],"isError":false,"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"Notes","version":"1.0.0"}}}}
+```
+
+Com a chave desligada, a sondagem responde `-32601 Method not found`, e um cliente que fala as duas
+revisões volta para o `initialize`. Um cliente stateless cancela um request com
+`notifications/cancelled`, que não recebe linha; o núcleo roda uma linha de cada vez, então o
+request que ela cita já foi respondido.
+
 ## Limites e encerramento
 
 - Uma linha maior que `line` bytes (4 MiB por padrão; o final `\n` ou `\r\n` não conta) é

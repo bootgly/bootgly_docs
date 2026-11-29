@@ -6,7 +6,9 @@ sobre o dispatcher **[JSON-RPC](/manual/API/RPC/JSON/overview/)**. A sua aplica�
 que listam e executam as tools dela; a classe cuida do protocolo em volta delas. Como o
 dispatcher, ela recebe um payload raw e devolve o JSON a enviar, então o transporte é seu — e o
 que pertence a uma chamada, como a sessão ou a identidade do cliente, entra como o contexto dessa
-chamada e chega a cada uma das suas closures como o último argumento dela.
+chamada e chega a cada uma das suas closures como o último argumento dela. Ela fala as revisões
+com sessão (`initialize` primeiro) e, quando você liga, a revisão stateless `2026-07-28` ao lado
+delas.
 
 ## Um servidor com uma tool
 
@@ -98,7 +100,8 @@ objeto, com `-32602 Invalid params`. `arguments` ausentes chegam ao `Caller` com
 
 ## Revisões do protocolo
 
-`MCP::VERSIONS` guarda as revisões que o servidor fala, da mais nova para a mais antiga. Um
+`MCP::VERSIONS` guarda as revisões com sessão que o servidor negocia no `initialize`, da mais nova
+para a mais antiga (a revisão stateless tem a sua própria lista, `MCP::STATELESS` — veja abaixo). Um
 cliente que pede uma delas a recebe; qualquer outro pedido — uma revisão desconhecida, ou
 nenhuma — recebe a mais nova. `MCP::negotiate()` faz essa escolha, e o `initialize` a usa:
 
@@ -119,6 +122,141 @@ print_r(MCP::VERSIONS);
 // )
 ```
 
+## A revisão stateless
+
+A revisão `2026-07-28` acaba com o `initialize` e com as sessões: cada request leva a sua revisão e
+as capabilities do cliente em `params._meta`, e o cliente conhece o servidor pelo
+`server/discover`. Ela é opt-in — passe `stateless: true` e o servidor passa a falá-la ao lado das
+revisões com sessão, na mesma instância:
+
+```php
+use Bootgly\API\RPC\MCP;
+
+$MCP = new MCP(
+   name: 'Weather',
+   version: '1.0.0',
+   Lister: fn (): array => [
+      ['name' => 'forecast', 'description' => "Tomorrow's forecast for a city.", 'inputSchema' => ['type' => 'object', 'properties' => ['city' => ['type' => 'string']]]]
+   ],
+   Caller: fn (string $name, array $arguments): array => [
+      'content' => [['type' => 'text', 'text' => "Sunny in {$arguments['city']}, 24 °C."]],
+      'isError' => false
+   ],
+   instructions: 'Call forecast for any weather question.',
+   stateless: true,
+   TTL: 60_000
+);
+
+echo $MCP->handle('{"jsonrpc": "2.0", "id": 1, "method": "server/discover", "params": {"_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}}}}');
+// {"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{"tools":{"listChanged":false}},"instructions":"Call forecast for any weather question.","ttlMs":60000,"cacheScope":"private","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"Weather","version":"1.0.0"}}}}
+
+echo $MCP->handle('{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "forecast", "arguments": {"city": "Lisbon"}, "_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}}}}');
+// {"jsonrpc":"2.0","id":2,"result":{"resultType":"complete","content":[{"type":"text","text":"Sunny in Lisbon, 24 °C."}],"isError":false,"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"Weather","version":"1.0.0"}}}}
+
+echo $MCP->handle('{"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "forecast", "arguments": {"city": "Porto"}}}');
+// {"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"Sunny in Porto, 24 °C."}],"isError":false}}
+```
+
+Cada request escolhe a sua era. O `initialize` é sempre um request com sessão, leve ele o que
+levar; um request cujo `params._meta` tem `io.modelcontextprotocol/protocolVersion` é stateless;
+qualquer outro é um request com sessão e é respondido exatamente como antes. Com a chave desligada
+(o default), todo request é com sessão e o `server/discover` responde `-32601 Method not found` —
+então um cliente que fala as duas revisões sonda, recebe esse erro e volta para o `initialize`. Pelo
+**[stdio](/manual/CLI/MCP/overview/)** isso funciona como está; a
+**[rota Streamable HTTP](/manual/WPI/HTTP/HTTP_Server_CLI/MCP/overview/)** ainda serve só clientes
+com sessão, então um POST stateless sem sessão é recusado ali.
+
+O `server/discover` lista `MCP::STATELESS` como `supportedVersions` — nunca as revisões com
+sessão, que precisam de `initialize` — com as mesmas capabilities que o `initialize` declara e as
+`instructions`. Um request stateless é conferido antes de qualquer closure sua rodar:
+
+```php
+echo $MCP->handle('{"jsonrpc": "2.0", "id": 4, "method": "tools/list", "params": {"_meta": {"io.modelcontextprotocol/protocolVersion": "2099-01-01", "io.modelcontextprotocol/clientCapabilities": {}}}}');
+// {"jsonrpc":"2.0","id":4,"error":{"code":-32022,"message":"Unsupported protocol version","data":{"supported":["2026-07-28"],"requested":"2099-01-01"}}}
+
+echo $MCP->handle('{"jsonrpc": "2.0", "id": 5, "method": "tools/list", "params": {"_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}}}');
+// {"jsonrpc":"2.0","id":5,"error":{"code":-32602,"message":"Invalid params: _meta io.modelcontextprotocol/clientCapabilities (object) is required"}}
+
+echo $MCP->handle('{"jsonrpc": "2.0", "id": 6, "method": "ping", "params": {"_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}}}}');
+// {"jsonrpc":"2.0","id":6,"error":{"code":-32601,"message":"Method not found"}}
+```
+
+- Uma revisão que não é string, ou capabilities do cliente ausentes ou que não são objeto:
+  `-32602 Invalid params`. Uma revisão fora de `MCP::STATELESS` — inclusive uma revisão com
+  sessão: `-32022` (`MCP::UNSUPPORTED_VERSION`) com as revisões suportadas e a pedida.
+- `ping`, `notifications/initialized`, `resources/subscribe`, `logging/setLevel`,
+  `subscriptions/listen` e `completion/complete` respondem `-32601`: o núcleo não envia mensagens
+  por iniciativa própria e não declara nenhuma subscription.
+- Um batch que leva um request stateless é recusado inteiro com um único Invalid Request: a
+  revisão não tem batches.
+
+### O que muda ao ligar
+
+Clientes com sessão não veem nada novo. Para um request stateless:
+
+- **O `Initializer` nunca é chamado.** Não há `initialize`, então uma closure não pode depender do
+  que o `Initializer` guardou numa sessão — o
+  **[exemplo da revisão](#guardar-a-revisão-na-sessão)** abaixo vale só para clientes com sessão.
+- **Todo resultado é um objeto com o seu `resultType`.** O servidor acrescenta
+  `resultType: "complete"` a menos que o seu resultado traga um (`complete`, `input_required`), e
+  acrescenta o seu `io.modelcontextprotocol/serverInfo` ao `_meta` do resultado a menos que você o
+  tenha definido — as suas outras chaves de `_meta` ficam. Um objeto é lido exatamente como o
+  `json_encode()` o escreve (um que ele não consegue codificar, como um ciclo, é um erro
+  interno); um resultado vazio (`[]`, `null`, um `stdClass` vazio) vira
+  `{"resultType":"complete", …}`. Uma lista, um escalar, outro `resultType` ou um `_meta` que não
+  é objeto é um erro interno, entregue ao Reporter.
+- **Dicas de cache.** `server/discover`, `tools/list`, `resources/list`,
+  `resources/templates/list`, `resources/read` e `prompts/list` levam `ttlMs` (o argumento `TTL`,
+  em milissegundos, `0` por padrão: obsoleto na hora) e `cacheScope` (o argumento `scope`,
+  `private` por padrão). Um resultado `public` pode ser compartilhado por caches entre contextos de
+  autorização — use-o só para respostas iguais para qualquer chamador. Um `TTL` negativo ou outro
+  scope lança `InvalidArgumentException`.
+- **Um resource desconhecido é `-32602`.** Um `JSON\Fault(MCP::RESOURCE_NOT_FOUND, …)` lançado pelo
+  seu `Reader` é respondido `-32602 Invalid params`, com a mensagem e os dados dele; requests com
+  sessão continuam com `-32002`.
+- **Tools anotadas com `x-mcp-header` não são suportadas.** No Streamable HTTP, uma tool assim
+  precisa dos argumentos espelhados em headers `Mcp-Param-{Name}`, que esta versão não valida. Um
+  `tools/list` stateless deixa de fora toda tool cujo `inputSchema` usa a chave `x-mcp-header` em
+  qualquer ponto, entregando cada uma ao Reporter pelo nome, e um `tools/call` stateless de uma
+  delas responde `-32602 Unknown tool` sem chegar ao `Caller`. Para essa conferência, todo
+  `tools/call` stateless pede as tools ao `Lister` antes. Requests com sessão listam e chamam essas
+  tools como antes.
+
+### Os metadados do request nas suas closures
+
+Uma closure que precisa do `_meta` do request — o nome do cliente, as capabilities dele — declara
+mais um parâmetro depois dos de sempre, sem tipo ou com um tipo que aceite array (`array`,
+`mixed`, `null|array`). Num request stateless ela recebe o `_meta` ali; num request com sessão ela
+é chamada exatamente como antes, então dê um default a esse parâmetro:
+
+```php
+use Bootgly\API\RPC\MCP;
+
+$MCP = new MCP(
+   name: 'Weather',
+   version: '1.0.0',
+   Lister: fn (): array => [],
+   Caller: function (string $name, array $arguments, mixed $context, array $meta = []): array {
+      $client = $meta['io.modelcontextprotocol/clientInfo']['name'] ?? 'a session client';
+
+      return ['content' => [['type' => 'text', 'text' => "Hello, {$client}."]], 'isError' => false];
+   },
+   stateless: true
+);
+
+echo $MCP->handle('{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "hello", "_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}, "io.modelcontextprotocol/clientInfo": {"name": "Desktop", "version": "2.0"}}}}');
+// {"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","content":[{"type":"text","text":"Hello, Desktop."}],"isError":false,"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"Weather","version":"1.0.0"}}}}
+
+echo $MCP->handle('{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "hello"}}');
+// {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"Hello, a session client."}],"isError":false}}
+```
+
+Só recebe a closure que declara exatamente esse parâmetro a mais: a que para no `$context` (ou
+antes dele) mantém os argumentos dela, a que tipa o parâmetro a mais de outro jeito mantém o
+default, e uma closure variádica ou um first-class callable de uma função do PHP
+(`array_values(...)`) nunca recebe. O servidor lê os parâmetros de cada closure uma vez, quando é
+construído.
+
 ## Sessões e identidade: o contexto
 
 O servidor não guarda estado por cliente: o que pertence a um cliente — a sessão, a identidade
@@ -129,6 +267,9 @@ diante (veja a **[Referência](#referência)**). Uma closure que não precisa de
 parâmetro de fora.
 
 ### Guardar a revisão na sessão
+
+Isto vale só para clientes com sessão: um request stateless não tem `initialize`, então o
+`Initializer` nunca roda para ele.
 
 A revisão acordada no `initialize` fica com o transporte. Passe um `Initializer` —
 `fn (string $revision, array $params, mixed $context): void`. Ele é avisado da revisão
@@ -437,7 +578,7 @@ A classe é só o núcleo do protocolo. A aplicação, ou o transporte em volta 
   **[transportes](#transportes)** acima fazem isso. `handle()` retorna `null` quando nada é
   devido — um transporte HTTP responde `202`, o stdio não escreve nada.
 - **Sessões.** O servidor não guarda estado por cliente; passe a sessão do transporte como o
-  contexto, e deixe o `Initializer` guardar a revisão nela.
+  contexto, e deixe o `Initializer` guardar a revisão nela (só revisões com sessão).
 - **Autenticação e autorização.** Confira quem está chamando antes de o payload chegar a
   `handle()`, passe essa identidade como o contexto, e decida dentro do `Lister` e do `Caller`
   quais tools esse chamador pode ver e executar.
@@ -462,7 +603,10 @@ public function __construct (
    null|Closure $Prompter = null,
    null|Closure $Initializer = null,
    null|Closure $Reporter = null,
-   int $batch = 100
+   int $batch = 100,
+   bool $stateless = false,
+   int $TTL = 0,
+   string $scope = 'private'
 )
 ```
 
@@ -483,7 +627,11 @@ chamada como o último argumento, e pode deixá-lo de fora:
 
 `$Reporter` e `$batch` são passados ao dispatcher `JSON` sem mudança — o Reporter é chamado como
 `fn (Throwable $Throwable, array $request, mixed $context): void` e não deve lançar; um `$batch`
-negativo lança `InvalidArgumentException`.
+negativo lança `InvalidArgumentException`. `$stateless` liga a revisão stateless
+(`MCP::STATELESS`); `$TTL` (milissegundos) e `$scope` (`private` ou `public`) são o
+`ttlMs`/`cacheScope` dos resultados cacheáveis dela — um `$TTL` negativo ou outro scope lança
+`InvalidArgumentException`. Num request stateless, uma closure que declara mais um parâmetro depois
+do formato dela (sem tipo, `array`, `mixed`, `null|array`) recebe ali o `_meta` do request.
 
 ```php
 public function handle (string $payload, mixed $context = null): null|string
@@ -493,7 +641,9 @@ Responde um payload MCP raw (JSON-RPC 2.0). `$context` é o que pertence a esta 
 do cliente, a identidade dele — e é entregue a toda closure da aplicação e ao Reporter; nada dele
 é guardado. Retorna a resposta JSON, ou `null` quando só chegaram notificações. Um resultado `[]`
 ou `null` é enviado como `{}`; um batch que leva `initialize` responde um único Invalid Request e
-não executa nenhum método.
+não executa nenhum método. Com `stateless` ligado, um request cujo `params._meta` tem
+`io.modelcontextprotocol/protocolVersion` é respondido sem estado — conferido, normalizado e
+recusado dentro de um batch.
 
 ```php
 public static function negotiate (mixed $requested): string
@@ -506,14 +656,43 @@ em `MCP::VERSIONS`, a mais nova caso contrário.
 public const array VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 ```
 
-As revisões do protocolo que este servidor fala, da mais nova para a mais antiga.
+As revisões com sessão que este servidor fala (abertas pelo `initialize`), da mais nova para a
+mais antiga.
+
+```php
+public const array STATELESS = ['2026-07-28'];
+```
+
+As revisões stateless que este servidor fala quando `stateless` está ligado, da mais nova para a
+mais antiga — o que o `server/discover` lista como `supportedVersions` e o `-32022` como
+`supported`.
 
 ```php
 public const int RESOURCE_NOT_FOUND = -32002;
 ```
 
 O código de erro do MCP para uma URI de resource desconhecida, para o `Reader` lançar em um
-`JSON\Fault`.
+`JSON\Fault`. Um request stateless o recebe como `-32602`.
+
+```php
+public const int HEADER_MISMATCH = -32020;
+```
+
+O código de erro do MCP para um header HTTP que discorda do corpo do request.
+
+```php
+public const int MISSING_CAPABILITY = -32021;
+```
+
+O código de erro do MCP para um request que precisa de uma capability que o cliente não declarou no
+`_meta` dele — lance-o em um `JSON\Fault` com `['requiredCapabilities' => […]]` como dados.
+
+```php
+public const int UNSUPPORTED_VERSION = -32022;
+```
+
+O código de erro do MCP para uma revisão stateless que este servidor não fala; o próprio servidor o
+lança, com `supported` e `requested` como dados.
 
 ```php
 public private(set) string $name;
@@ -531,7 +710,25 @@ A versão do servidor, enviada como `serverInfo.version`.
 public private(set) null|string $instructions;
 ```
 
-As instruções enviadas no `initialize`, ou `null` quando nenhuma foi dada.
+As instruções enviadas no `initialize` e no `server/discover`, ou `null` quando nenhuma foi dada.
+
+```php
+public private(set) bool $stateless;
+```
+
+Se a revisão stateless é servida ao lado das com sessão.
+
+```php
+public private(set) int $TTL;
+```
+
+O `ttlMs` dos resultados cacheáveis stateless, em milissegundos.
+
+```php
+public private(set) string $scope;
+```
+
+O `cacheScope` dos resultados cacheáveis stateless: `private` ou `public`.
 
 ```php
 public private(set) JSON $JSON;
@@ -546,10 +743,11 @@ um batch.
 
 | Método | Presente | Resultado |
 |---|---|---|
-| `initialize` | sempre | `protocolVersion`, `capabilities`, `serverInfo`, `instructions` |
-| `notifications/initialized` | sempre | nada (notificação) |
+| `server/discover` | `stateless` ligado; só requests stateless | `supportedVersions`, `capabilities`, `instructions` |
+| `initialize` | sempre; só requests com sessão | `protocolVersion`, `capabilities`, `serverInfo`, `instructions` |
+| `notifications/initialized` | sempre; só requests com sessão | nada (notificação) |
 | `notifications/cancelled` | sempre | nada (notificação) |
-| `ping` | sempre | `{}` |
+| `ping` | sempre; só requests com sessão | `{}` |
 | `tools/list` | sempre | `tools` |
 | `tools/call` | sempre | o resultado do `Caller` |
 | `resources/list` | `Resources` e `Reader` | `resources` |
@@ -557,3 +755,6 @@ um batch.
 | `resources/read` | `Resources` e `Reader` | `contents` |
 | `prompts/list` | `Prompts` e `Prompter` | `prompts` |
 | `prompts/get` | `Prompts` e `Prompter` | o resultado do `Prompter` |
+
+Um request stateless recebe cada resultado com o seu `resultType` e o servidor no `_meta`, e os
+cacheáveis com `ttlMs` e `cacheScope`.
