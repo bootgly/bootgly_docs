@@ -330,9 +330,10 @@ option:
   `intercept()`. Cache replay skips the handler, so a route whose middlewares
   must run on every request is never stored.
 - **The server has a global middleware** — any entry in `SAPI::$Middlewares`,
-  a listener on `Request\Events::Received` / `Request\Events::Handled` (one
-  registered `passive` excepted), or the request metrics (`metrics:` on, or a
-  booted `Telemetry`) turns the cache off for every route.
+  or a listener on `Request\Events::Received` / `Request\Events::Handled` (one
+  registered `passive` excepted), turns the cache off for every route. The
+  request metrics (`metrics:` on, or a booted `Telemetry`) do not: a response
+  the cache serves is recorded like any other.
 - **The request came through a proxy** — a request carrying
   `X-Forwarded-For`, `X-Forwarded-Proto` or `X-Real-IP` — or a `header`/`relay`
   a [TrustedProxy](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/overview/#trustedproxy)

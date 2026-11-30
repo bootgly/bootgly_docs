@@ -102,9 +102,7 @@ What the endpoint does:
 - **Everything a worker measures.** Turning it on turns `collectors` on (transport and loop-lag
   series), and each worker records the HTTP request metrics (`Telemetry`) unless your application
   already booted them on its registry. The registry is `Observability::$Instance`, with the
-  `Process` and `Runtime` collectors — any instrument you push onto it is exported too. While the
-  request metrics record, routes declared with `cache:` run their handler on every request (see
-  [Record HTTP request metrics](#record-http-request-metrics)).
+  `Process` and `Runtime` collectors — any instrument you push onto it is exported too.
 - **Never cached**: every scrape it answers carries `Cache-Control: no-store`.
 - **Off costs nothing measurable**: with `metrics: null` the only work left is one `null` compare per
   request.
@@ -407,8 +405,8 @@ It records `http_requests_total`, `http_responses_total{class}` (`2xx`, `4xx`, �
 >
 > Telemetry does not switch on the public `Received`/`Handled` events: its own listeners on them are
 > passive (see [Listen without switching work on](/guide/events/overview/#listen-without-switching-work-on)).
-> It does keep routes declared with `cache:` out of the route cache — a tracked request always runs
-> its handler.
+> Nor does it keep routes declared with `cache:` out of the route cache: a request served from it is
+> recorded like any other, under its status and with its own duration.
 
 ## Export a snapshot
 

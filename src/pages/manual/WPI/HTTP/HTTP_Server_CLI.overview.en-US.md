@@ -1430,10 +1430,10 @@ public function check (): bool
 Whether this exchange has already reached its terminal transition.
 
 ```php
-public function finish (null|Response $Response): bool
+public function finish (null|int $code): bool
 ```
 
-Finishes the exchange exactly once, retaining only `$Response->code`. Pass `null` for transport or scheduler cancellation. Returns `false` if it was already terminal.
+Finishes the exchange exactly once with the final response's status code. Pass `null` for transport or scheduler cancellation. Returns `false` if it was already terminal.
 
 ```php
 public static function fetch (object $Owner): null|self

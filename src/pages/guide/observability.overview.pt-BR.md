@@ -105,9 +105,7 @@ O que o endpoint faz:
 - **Tudo o que um worker mede.** Ligá-lo liga `collectors` (séries de transporte e de atraso do loop),
   e cada worker registra as métricas de requisição HTTP (`Telemetry`), a menos que a sua aplicação já
   as tenha ligado no registro dela. O registro é `Observability::$Instance`, com os collectors
-  `Process` e `Runtime` — qualquer instrumento que você empurrar nele também é exportado. Enquanto as
-  métricas de requisição registram, as rotas declaradas com `cache:` rodam o handler em toda
-  requisição (veja [Registre métricas de requisição HTTP](#registre-métricas-de-requisição-http)).
+  `Process` e `Runtime` — qualquer instrumento que você empurrar nele também é exportado.
 - **Nunca em cache**: todo scrape que ele responde leva `Cache-Control: no-store`.
 - **Desligado não custa nada mensurável**: com `metrics: null` o único trabalho que sobra é uma
   comparação com `null` por requisição.
@@ -413,8 +411,8 @@ Ele registra `http_requests_total`, `http_responses_total{class}` (`2xx`, `4xx`,
 >
 > A telemetria não liga os eventos públicos `Received`/`Handled`: os listeners dela nesses eventos
 > são passivos (veja [Escute sem ligar trabalho extra](/guide/events/overview/#escute-sem-ligar-trabalho-extra)).
-> Ela mantém as rotas declaradas com `cache:` fora do cache de rotas — uma requisição acompanhada
-> sempre roda o handler.
+> Nem tira as rotas declaradas com `cache:` do cache de rotas: uma requisição servida por ele é
+> registrada como qualquer outra, com o status e a duração dela.
 
 ## Exporte um snapshot
 
