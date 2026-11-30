@@ -309,7 +309,8 @@ bound to the resolver's and the identity's generations; `$realm` replaces the co
 of the realm (the four table names still apply). Over an SQL facade the permission reads go to
 the primary; over a `Transaction` they read its own view and are never cached. A database
 error denies (`check()` is `false`, `load()` leaves the identity untouched) and is never
-cached.
+cached. A negative `$lifetime` raises `InvalidArgumentException`; `0` applies the Cache's own
+configured `TTL`.
 
 ```php
 public function invalidate (null|Identity $Identity = null): bool

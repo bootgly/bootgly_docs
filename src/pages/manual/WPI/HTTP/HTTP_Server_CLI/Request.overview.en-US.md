@@ -635,6 +635,8 @@ Session::$httpOnly = true;
 Session::$sameSite = 'Lax';            // or 'Strict'
 ```
 
+With the Cache handler, `Session::$lifetime` is also each record's TTL and must be at least 1 second: a lower value makes every save and touch raise `InvalidArgumentException` instead of storing a session that never expires.
+
 A value you assign wins. `php.ini` — `session.gc_maxlifetime`, `session.gc_probability`/`session.gc_divisor` and the cookie params — fills only the statics still holding their declared default, so a policy written at boot is never replaced when the first session initializes; with an untouched `php.ini` that makes the cookie a browser-session one and takes PHP's GC odds. `$secure`, `$httpOnly` and `$sameSite` are never read from `php.ini`. A static assigned after the first session takes effect on the next cookie or purge.
 
 <span id="request-validation"></span>

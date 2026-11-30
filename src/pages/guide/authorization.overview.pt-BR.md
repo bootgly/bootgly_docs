@@ -310,7 +310,8 @@ segundos, presas às gerações do resolver e da identidade; `$realm` substitui 
 conexão no realm (os quatro nomes de tabela continuam valendo). Sobre uma fachada SQL as
 leituras de permissão vão ao primário; sobre uma `Transaction` leem a visão dela e nunca vão
 para o cache. Um erro de banco nega (`check()` é `false`, `load()` deixa a identidade intacta)
-e nunca vai para o cache.
+e nunca vai para o cache. Um `$lifetime` negativo lança `InvalidArgumentException`; `0` aplica o
+`TTL` configurado no próprio Cache.
 
 ```php
 public function invalidate (null|Identity $Identity = null): bool

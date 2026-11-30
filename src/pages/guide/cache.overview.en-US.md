@@ -56,6 +56,26 @@ must close.
 `remain()` reports the remaining time-to-live following Redis semantics: `-2` when the key is
 missing or expired, `-1` when it exists without an expiry, otherwise the seconds left.
 
+### TTL rules
+
+Every method that takes a `TTL` (`store`, `create`, `swap`, `renew`, `increment`, `decrement`,
+`resolve`) reads it the same way, on every driver:
+
+- `0` (or leaving it out) applies the cache's configured `TTL` — itself `0`, "never expires", by
+  default.
+- A negative `TTL` raises `InvalidArgumentException` and writes nothing.
+- `renew()` only moves an expiry: a `renew()` whose `TTL` resolves to `0` (none given on a cache
+  configured with `TTL: 0`) raises `InvalidArgumentException` and leaves the entry's deadline as it
+  was. To keep an entry forever, write it again with `store()`.
+- A `TTL` above `Cache::HORIZON` (2 147 483 647 seconds, about 68 years) is stored as
+  `Cache::HORIZON` — the longest deadline every driver keeps (APCu truncates a TTL to 32 bits) —
+  so `PHP_INT_MAX` means "as long as possible" on every driver.
+
+```php
+$Cache->renew('session:42', 900);   // slide the expiry 15 minutes ahead
+$Cache->store('flag', true, -1);    // InvalidArgumentException
+```
+
 ## Tags and invalidation
 
 Group keys with tags, then drop the whole group in one call:

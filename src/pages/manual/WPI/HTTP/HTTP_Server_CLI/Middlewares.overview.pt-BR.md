@@ -381,7 +381,7 @@ use Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\RateLimit\Algorithms;
 
 new RateLimit(
    limit: 60,                        // Maximum requests per window (default: 60)
-   window: 60,                       // Time window in seconds (default: 60)
+   window: 60,                       // Time window in seconds, at least 1 (default: 60)
    trustForwarded: false,            // Key on the proxy-resolved $Request->address (default: false)
    ipv6Prefix: 64,                   // Aggregate IPv6 keys to this prefix (default: /64)
    globalLimit: 0,                   // Optional cross-worker aggregate ceiling (default: 0 = off)
@@ -402,6 +402,8 @@ Defina `trustForwarded: true` **apenas** quando o servidor está atrás de um pr
 **Algoritmo.** `Algorithms::Sliding` (padrão) é uma janela deslizante ponderada: combina a janela atual e a anterior pela fração da janela anterior ainda em vista, de modo que um cliente não consegue enviar `2 × limit` estourando na virada de janela. `Algorithms::Fixed` é o contador clássico mais barato (uma chave, reinicia no TTL) caso você não precise do suavizamento de borda.
 
 **Escopo da política.** `scope` identifica a política lógica; `key` identifica o principal dentro dessa política. Quando `scope` é omitido, o Bootgly deriva uma identidade automática do arquivo e da linha normalizados que contêm a expressão `new RateLimit`. Assim, o mesmo local de construção compartilha contadores quando declarações lazy de rotas são construídas independentemente por workers diferentes, enquanto linhas distintas ficam isoladas. Use um escopo estável explícito em factories, subclasses, definições geradas, múltiplas políticas lógicas criadas na mesma linha física e rolling deployments críticos para segurança: reutilizar um local de construção compartilha uma política sem intenção, enquanto movê-lo altera a identidade automática e inicia uma cota nova. Valores explícitos de `scope` e `globalScope` devem conter entre 1 e 256 bytes e não podem ser vazios nem compostos apenas por espaços em branco. Um escopo de principal compartilhado ainda não mistura algoritmos ou janelas incompatíveis; essas semânticas permanecem particionadas.
+
+Uma `window` abaixo de 1 segundo lança `InvalidArgumentException` quando a política é construída — ela também é o TTL dos contadores, então nunca fecharia.
 
 **Relógio.** As janelas são contadas em segundos inteiros lidos de `clock`, um [`Clock`](/manual/ABI/Clock/overview/) — o do sistema por padrão. O `Cache` padrão dos contadores lê o mesmo Clock, então em um teste um único `Bootgly\ACI\Tests\Doubles\Fake\Clock` dirige os dois: `new RateLimit(limit: 3, window: 60, clock: $Clock)`, e então `$Clock->advance(60)` abre a próxima janela. Uma closure que retorna um timestamp Unix ainda é aceita, mas está depreciada desde a 1.1.0 e é removida na 2.0.0.
 

@@ -57,6 +57,25 @@ fechar.
 está ausente ou expirada, `-1` quando existe sem expiração, caso contrário os segundos
 restantes.
 
+### Regras do TTL
+
+Todo método que recebe um `TTL` (`store`, `create`, `swap`, `renew`, `increment`, `decrement`,
+`resolve`) o lê do mesmo jeito, em todo driver:
+
+- `0` (ou omiti-lo) aplica o `TTL` configurado no cache — que é `0`, "nunca expira", por padrão.
+- Um `TTL` negativo lança `InvalidArgumentException` e não grava nada.
+- `renew()` só move uma expiração: um `renew()` cujo `TTL` resolve para `0` (nenhum passado em um
+  cache configurado com `TTL: 0`) lança `InvalidArgumentException` e mantém o prazo da entrada
+  como estava. Para manter uma entrada para sempre, grave-a de novo com `store()`.
+- Um `TTL` acima de `Cache::HORIZON` (2 147 483 647 segundos, cerca de 68 anos) é gravado como
+  `Cache::HORIZON` — o prazo mais longo que todo driver mantém (o APCu trunca um TTL em 32 bits) —
+  então `PHP_INT_MAX` significa "o máximo possível" em todo driver.
+
+```php
+$Cache->renew('session:42', 900);   // desliza a expiração 15 minutos adiante
+$Cache->store('flag', true, -1);    // InvalidArgumentException
+```
+
 ## Tags e invalidação
 
 Agrupe chaves com tags e descarte o grupo inteiro em uma chamada:
