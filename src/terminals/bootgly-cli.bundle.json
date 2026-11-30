@@ -1,9 +1,9 @@
 {
-  "asset": "/wasm/bootgly-cli.zip?v=ea266da5",
+  "asset": "/wasm/bootgly-cli.zip?v=809331ed",
   "version": "1.4.0-dev",
   "wasm": "/wasm/e31ec3faf3e2323a2b4a448342b50307765b8217.wasm",
-  "files": 799,
-  "bytes": 1409010,
+  "files": 818,
+  "bytes": 1498568,
   "demos": {
     "1": "projects/Demo/CLI/Terminal/Input/@reading-01.demo.php",
     "2": "projects/Demo/CLI/Terminal/Output/@writing-01.demo.php",
@@ -62,6 +62,7 @@
     "60": "projects/Demo/CLI/UI/Heatmap-01.demo.php",
     "61": "projects/Demo/CLI/UI/Button-01.demo.php",
     "62": "projects/Demo/CLI/UI/Scrollbar-01.demo.php",
+    "63": "projects/Demo/CLI/UI/Separator-01.demo.php",
     "32.1": "projects/Demo/CLI/UI/Spinner-02.demo.php",
     "32.2": "projects/Demo/CLI/UI/Spinner-03.demo.php",
     "32.3": "projects/Demo/CLI/UI/Spinner-04.demo.php",

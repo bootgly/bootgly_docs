@@ -1866,6 +1866,28 @@ export default {
       }
     }
   },
+  '/CLI/UI/Base/Separator': {
+    config: {
+      icon: 'horizontal_rule',
+      status: 'done',
+      version: 'v1.4.0',
+      meta: {
+        description: {
+          'en-US': 'Full-width horizontal lines with an optional title — left, centered or right, cropped to fit, never wrapped.',
+          'pt-BR': 'Linhas horizontais de largura total com título opcional — à esquerda, ao centro ou à direita, cortado para caber, nunca quebrado.'
+        }
+      },
+      menu: {},
+      subpages: {
+        showcase: true
+      }
+    },
+    data: {
+      '*': {
+        title: 'Separator'
+      }
+    }
+  },
   '/CLI/UI/Base/Tabs': {
     config: {
       icon: 'tab',
