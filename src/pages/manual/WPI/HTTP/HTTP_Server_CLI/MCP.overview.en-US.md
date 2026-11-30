@@ -600,7 +600,7 @@ seconds a `POST`'s work may stay parked before it is answered `-32001` (`0` keep
 budget; above `0`, inside a running deferral, the work hands off to a nested one); `$sessions` the
 live sessions one authenticated principal may hold (`0`: no cap). Throws
 `InvalidArgumentException` for an origin with a path, a wildcard or no scheme, for a `$TTL` or
-`$body` below `1`, for a negative `$streams` or `$sessions`, and for a `$timeout` that is negative
+`$body` below `1`, for a `$TTL` above `Cache::HORIZON` minus 5 seconds (about 68 years: the session index outlives a session by those 5 seconds), for a negative `$streams` or `$sessions`, and for a `$timeout` that is negative
 or not finite.
 
 ```php

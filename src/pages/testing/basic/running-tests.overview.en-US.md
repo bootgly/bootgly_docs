@@ -134,6 +134,7 @@ A real run of suite `34` (`Bootgly/WPI/Nodes/HTTP_Server_CLI/Request/Session/`),
 | `assertions` | `int` | Assertions executed across the suites that ran. |
 | `duration_ms` | `float` | Wall time of the run, in milliseconds, rounded to two decimals. |
 | `failures` | `array` | **Present only when at least one case failed.** One object per failed case: `suite` (the suite's name — its directory for a suite that never loaded, or that refused an unknown targeted case), `case` (its 1-based index), `file`, `message` (the assertion's failure help, or the cause the runner saw — a Throwable's class, message and origin, a timeout, an unreachable server) and `elapsed_ms`. A Throwable that escapes a suite is a failed case too: the case that was running — or the next case without a record, when it escaped between two cases — or `case: 0` with an empty `file` when no case had started or the suite never loaded. |
+| `skips` | `array` | **Present only when a case skipped at least one assertion** (`Assertion->skip()` — a driver or service the host cannot run, say). One object per such case: `suite`, `case`, `file` and `assertions`, the skipped assertions' descriptions, one plain line each (`assertion #<n>` for one without a description). The case itself still counts as passed or failed: this key is what tells a case that ran every leg from one that skipped some. |
 
 A failing run carries that last key, and lists **every** failure — `--fail-fast` is what reduces
 it to the first one:
@@ -222,12 +223,13 @@ in `Results::$agent`. Its public data is `$cases` (every recorded case), `$suite
 `$coverage` — the outcome of a coverage gate (`null` when none ran), see below.
 
 ```php
-public static function record (string $suite, int $case, string $file, string $status, null|string $message = null, float $elapsedMs = 0): void
+public static function record (string $suite, int $case, string $file, string $status, null|string $message = null, float $elapsedMs = 0, array $skips = []): void
 ```
 
 Records one test case. `$status` is `'passed'`, `'failed'` or `'skipped'`; `$message` carries the
 failure help, or why a case was skipped without running (`not reached`, `ignored`), and stays `null`
-otherwise; `$elapsedMs` is rounded to two decimals as it is stored.
+otherwise; `$elapsedMs` is rounded to two decimals as it is stored; `$skips` lists the descriptions
+of the assertions the case skipped.
 It returns immediately while `$enabled` is `false`, so a human run pays nothing for it.
 
 ```php
@@ -235,7 +237,8 @@ public static function compile (): array
 ```
 
 Folds the recorded cases and the suite tallies into the result array — exactly the structure of the
-JSON document above, `failures` included only when a case failed. When a coverage gate ran, a
+JSON document above, `failures` included only when a case failed and `skips` only when a case
+skipped an assertion. When a coverage gate ran, a
 `coverage` key carries `$coverage` (`{"gate":"passed"|"failed"|"skipped","failures":[…]}`) and a
 failed gate turns `result` into `failed`; a coverage measurement that fails (an unreadable
 `--coverage-path`) is reported the same way, gate or not. The case counts are derived from

@@ -103,13 +103,27 @@ return new Suite(
 
 `autoBoot` also takes a closure: the suite then runs its own lifecycle — the live E2E suites start a server and drive their cases through it. Whatever drives the cases, a suite that lists cases and ends with **none of them run or recorded** fails the run with `The autoBoot of "<suite>" returned without running or recording any of its cases.` A case it skips on purpose (`$Suite->skip(...)`) counts as recorded; a case only settled as "not reached" does not. A harness that never reached its server can never pass as an empty green suite.
 
-A suite that drives an inner `Suite` of its own must fail when one of the inner cases fails, and say which: `$Suite->failures` lists each failed case on one plain line — `file: description (message)`, or `file: message` when the failing assertion has no description of its own; no color codes, no line breaks, skipped cases left out — so the outer error names it in a CI log:
+A suite whose `autoBoot` drives its cases itself (`$Suite->autoboot(__DIR__)`, `$Suite->autoinstance(true)`, `$Suite->summarize()`) needs nothing more to fail the run: each case is counted as in any other suite, and a failed one fails the run once. When that `autoBoot` turns the output off (`Display::show(Display::NONE)`, as the live E2E suites do), the runner prints each failed case itself once the suite ends, so the list still names it. `$Suite->failures` lists the failed cases, one plain line each — `file: description (message)`, or `file: message` when the failing assertion has no description of its own; no color codes, no line breaks, skipped cases left out — for a harness that reports them somewhere else.
+
+### A suite the JIT crashes
+
+`JIT: false` runs one suite's cases with the JIT off (`opcache.jit=0`) and puts the previous value back after it, so the other suites of the run keep it. It is a workaround for an engine defect that crashes that suite under the JIT, not a setting to reach for. A JIT that cannot change at runtime (disabled at startup, no JIT buffer) is left as it is: the suite then runs as the whole process does, without an error.
 
 ```php
-if ($Suite->failed > 0) {
-   $failures = implode('; ', $Suite->failures);
-   throw new RuntimeException("Metrics E2E: {$Suite->failed} nested case(s) failed: {$failures}");
-}
+return new Suite(
+   // * Config
+   autoBoot: __DIR__,
+   autoInstance: true,
+   autoReport: true,
+   autoSummarize: true,
+   exitOnFailure: true,
+   JIT: false,
+   // * Data
+   suiteName: __NAMESPACE__,
+   tests: [
+      '1.1-name',
+   ]
+);
 ```
 
 ## Test cases

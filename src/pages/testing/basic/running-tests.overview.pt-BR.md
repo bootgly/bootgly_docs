@@ -134,6 +134,7 @@ Um run real da suíte `34` (`Bootgly/WPI/Nodes/HTTP_Server_CLI/Request/Session/`
 | `assertions` | `int` | Assertions executadas nas suítes que rodaram. |
 | `duration_ms` | `float` | Tempo de parede do run, em milissegundos, arredondado a duas casas. |
 | `failures` | `array` | **Presente só quando ao menos um caso falhou.** Um objeto por caso falho: `suite` (o nome da suíte — o diretório dela, para uma suíte que nunca carregou ou que recusou um caso focado inexistente), `case` (o índice dele, começando em 1), `file`, `message` (o help da falha da assertion, ou a causa que o runner viu — classe, mensagem e origem de um Throwable, um timeout, um servidor inalcançável) e `elapsed_ms`. Um Throwable que escapa de uma suíte também é um caso falho: o caso que estava rodando — ou o próximo caso sem registro, quando escapou entre dois casos — ou `case: 0` com `file` vazio quando nenhum caso tinha começado ou a suíte nunca carregou. |
+| `skips` | `array` | **Presente só quando um caso pulou ao menos uma assertion** (`Assertion->skip()` — um driver ou serviço que o host não roda, por exemplo). Um objeto por caso assim: `suite`, `case`, `file` e `assertions`, as descrições das assertions puladas, uma linha simples cada (`assertion #<n>` para uma sem descrição). O caso em si continua contado como passou ou falhou: é esta chave que distingue um caso que rodou todas as pernas de um que pulou algumas. |
 
 Um run que falha carrega essa última chave, e lista **todas** as falhas — é o `--fail-fast` que a
 reduz à primeira:
@@ -222,13 +223,13 @@ agente em `Results::$agent`. Seus dados públicos são `$cases` (todos os casos 
 além de `$coverage` — o resultado de um gate de cobertura (`null` quando nenhum rodou), veja abaixo.
 
 ```php
-public static function record (string $suite, int $case, string $file, string $status, null|string $message = null, float $elapsedMs = 0): void
+public static function record (string $suite, int $case, string $file, string $status, null|string $message = null, float $elapsedMs = 0, array $skips = []): void
 ```
 
 Registra um caso de teste. `$status` é `'passed'`, `'failed'` ou `'skipped'`; `$message` carrega o
 help da falha, ou por que um caso foi pulado sem rodar (`not reached`, `ignored`), e fica `null`
 nos demais casos; `$elapsedMs` é arredondado a duas casas já ao ser
-guardado. Retorna de imediato enquanto `$enabled` for `false`, então um run humano não paga nada
+guardado; `$skips` lista as descrições das assertions que o caso pulou. Retorna de imediato enquanto `$enabled` for `false`, então um run humano não paga nada
 por ele.
 
 ```php
@@ -236,7 +237,8 @@ public static function compile (): array
 ```
 
 Funde os casos registrados e os totais das suítes no array de resultado — exatamente a estrutura do
-documento JSON acima, com `failures` incluída só quando um caso falhou. Quando um gate de cobertura
+documento JSON acima, com `failures` incluída só quando um caso falhou e `skips` só quando um caso
+pulou uma assertion. Quando um gate de cobertura
 rodou, a chave `coverage` traz o `$coverage` (`{"gate":"passed"|"failed"|"skipped","failures":[…]}`)
 e um gate reprovado torna o `result` `failed`; uma medição de cobertura que falha (um
 `--coverage-path` ilegível) é reportada do mesmo jeito, com gate ou sem. As contagens de casos vêm

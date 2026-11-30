@@ -605,7 +605,7 @@ bytes; `$streams`, quantos streams de escuta uma sessão pode manter abertos (`0
 respondido `-32001` (`0` mantém o orçamento do servidor inteiro; acima de `0`, dentro de um deferral
 em andamento, o trabalho é entregue a um aninhado); `$sessions`, as sessões vivas que um principal
 autenticado pode manter (`0`: sem teto). Lança `InvalidArgumentException` para um origin com path,
-wildcard ou sem scheme, para `$TTL` ou `$body` abaixo de `1`, para `$streams` ou `$sessions`
+wildcard ou sem scheme, para `$TTL` ou `$body` abaixo de `1`, para `$TTL` acima de `Cache::HORIZON` menos 5 segundos (cerca de 68 anos: o índice de sessões sobrevive a uma sessão por esses 5 segundos), para `$streams` ou `$sessions`
 negativos e para um `$timeout` negativo ou não finito.
 
 ```php

@@ -170,7 +170,7 @@ class Policy implements Middleware, Sealing
 
 **Throwing.** On the success path, a throw from `seal()` skips the remaining seals and flows into the `Recovering` boundaries, exactly as a throw after `$next()` skips the outer post-code and reaches the enclosing middleware; the error answer chosen there is then offered to the sealing pass **anew** — so seal idempotently, the way `Header->set()` naturally is. On the errored path a throwing seal is contained and reported through `Throwables::notify()`: the answer already chosen is never forfeited for a decorator.
 
-**Seal synchronously.** `wait()` is not refused, but on the success path the generation's budget deadline is still armed — a parked seal is interrupted with `Response\Timeout` exactly like the work itself.
+**Seal synchronously.** `wait()` is not refused, but on the success path the generation's budget deadline is still armed — a parked seal is interrupted with `Response\Timeout` exactly like the work itself. On the errored path (a boundary's or the Catcher's answer) the boundary walk's deadline — the same budget, counted from the error and again from each expiry — bounds the seal and the Session save: a parked seal is interrupted there too, and its `Timeout` is contained like any other throw, so the answer still goes out.
 
 ## Built-in Middlewares
 
@@ -380,7 +380,7 @@ use Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\RateLimit\Algorithms;
 
 new RateLimit(
    limit: 60,                        // Maximum requests per window (default: 60)
-   window: 60,                       // Time window in seconds, at least 1 (default: 60)
+   window: 60,                       // Time window in seconds, 1 to Cache::HORIZON / 2 (default: 60)
    trustForwarded: false,            // Key on the proxy-resolved $Request->address (default: false)
    ipv6Prefix: 64,                   // Aggregate IPv6 keys to this prefix (default: /64)
    globalLimit: 0,                   // Optional cross-worker aggregate ceiling (default: 0 = off)
@@ -402,7 +402,7 @@ Set `trustForwarded: true` **only** when the server sits behind a genuinely trus
 
 **Policy scope.** `scope` identifies the logical policy; `key` identifies the principal inside that policy. When `scope` is omitted, Bootgly derives an automatic identity from the normalized source file and line containing the `new RateLimit` expression. The same construction site therefore shares counters when lazy route declarations are built independently by different workers, while different source lines are isolated. Use an explicit stable scope for factories, subclasses, generated definitions, multiple logical policies created on one physical line, and security-critical rolling deployments: reusing a construction site unintentionally shares a policy, while moving it changes the automatic identity and starts a fresh quota. Explicit `scope` and `globalScope` values must contain between 1 and 256 bytes and cannot be empty or whitespace-only. A shared principal scope still cannot mix incompatible algorithms or windows; those semantics remain partitioned.
 
-A `window` below 1 second raises `InvalidArgumentException` when the policy is built — it is also the counters' TTL, so it could never close.
+A `window` below 1 second raises `InvalidArgumentException` when the policy is built — it is also the counters' TTL, so it could never close — and so does one above half of `Cache::HORIZON` (about 34 years): the sliding algorithm keeps its counters two windows, and `Cache::HORIZON` is the longest TTL a counter keeps.
 
 **Clock.** Windows are counted in whole seconds read from `clock`, a [`Clock`](/manual/ABI/Clock/overview/) — the system one by default. The default counter `Cache` reads the same Clock, so in a test one `Bootgly\ACI\Tests\Doubles\Fake\Clock` drives both: `new RateLimit(limit: 3, window: 60, clock: $Clock)`, then `$Clock->advance(60)` opens the next window. A closure returning a Unix timestamp is still accepted, but is deprecated since 1.1.0 and removed in 2.0.0.
 

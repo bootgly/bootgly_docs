@@ -103,13 +103,27 @@ return new Suite(
 
 O `autoBoot` também aceita uma closure: a suite então conduz o próprio ciclo de vida — as suites E2E ao vivo sobem um servidor e conduzem os casos por ele. Seja quem for que conduza os casos, uma suite que lista casos e termina com **nenhum deles executado ou registrado** reprova a execução com `The autoBoot of "<suite>" returned without running or recording any of its cases.` Um caso pulado de propósito (`$Suite->skip(...)`) conta como registrado; um caso apenas marcado como "not reached" não conta. Um harness que nunca alcançou o servidor jamais passa como uma suite verde vazia.
 
-Uma suite que conduz uma `Suite` interna própria precisa reprovar quando um dos casos internos reprova, e dizer qual: `$Suite->failures` lista cada caso reprovado em uma linha simples — `arquivo: descrição (mensagem)`, ou `arquivo: mensagem` quando a asserção reprovada não tem descrição própria; sem códigos de cor nem quebras de linha, sem os casos pulados — para que o erro externo o nomeie em um log de CI:
+Uma suite cujo `autoBoot` conduz os próprios casos (`$Suite->autoboot(__DIR__)`, `$Suite->autoinstance(true)`, `$Suite->summarize()`) não precisa de mais nada para reprovar a execução: cada caso é contado como em qualquer outra suite, e um caso reprovado reprova a execução uma vez. Quando esse `autoBoot` desliga a saída (`Display::show(Display::NONE)`, como fazem as suites E2E ao vivo), o runner imprime ele mesmo cada caso reprovado quando a suite termina, então a lista ainda o nomeia. `$Suite->failures` lista os casos reprovados, uma linha simples cada — `arquivo: descrição (mensagem)`, ou `arquivo: mensagem` quando a asserção reprovada não tem descrição própria; sem códigos de cor nem quebras de linha, sem os casos pulados — para um harness que os reporta em outro lugar.
+
+### Uma suite que o JIT derruba
+
+`JIT: false` executa os casos de uma suite com o JIT desligado (`opcache.jit=0`) e devolve o valor anterior depois dela, então as outras suites da execução continuam com ele. É um contorno para um defeito do engine que derruba aquela suite sob o JIT, não uma configuração para usar à toa. Um JIT que não pode mudar em tempo de execução (desligado na inicialização, sem buffer de JIT) fica como está: a suite então roda como o processo inteiro roda, sem erro.
 
 ```php
-if ($Suite->failed > 0) {
-   $failures = implode('; ', $Suite->failures);
-   throw new RuntimeException("Metrics E2E: {$Suite->failed} nested case(s) failed: {$failures}");
-}
+return new Suite(
+   // * Config
+   autoBoot: __DIR__,
+   autoInstance: true,
+   autoReport: true,
+   autoSummarize: true,
+   exitOnFailure: true,
+   JIT: false,
+   // * Data
+   suiteName: __NAMESPACE__,
+   tests: [
+      '1.1-name',
+   ]
+);
 ```
 
 ## Casos de teste
