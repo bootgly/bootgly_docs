@@ -47,9 +47,14 @@ era, is the same on every transport: see the **[MCP client](/manual/API/RPC/MCP_
   from `/dev/fd` elsewhere; where neither lists them, the child inherits them. Starting the child
   takes one more descriptor for each one mapped, so the soft open-files limit is raised by exactly
   that for the moment (within the hard limit) and restored right after (the child keeps the raised
-  limit). When the parent has no room for the mapping plus the three pipes even so (the soft limit
-  already equals the hard one, ext-posix is missing, or too few descriptors are free for the pipes),
-  the start fails (`Transport`, naming the limit to raise).
+  limit). When that leaves no room for the mapping (the soft limit already equals the hard one, as
+  `ulimit -n` sets it, the hard limit caps the raise, or ext-posix is missing), the descriptors are
+  closed in the child instead: a shell (`/bin/sh`, else `/bin/bash --posix`) closes them and
+  `exec`s your command, found on the parent's `PATH` as a direct start finds it, which keeps the
+  process id. On that path the server's environment gains `PWD` and `SHLVL` and loses `SHELLOPTS`
+  and `BASHOPTS`, and a program that cannot be run fails the message as the server exiting (the
+  shell's reason goes to the `Sink`). When even the three pipes find no free descriptors, or no
+  shell there can close them, the start fails (`Transport`, naming the limit to raise).
 
 The `environment` never reaches a dump: `var_dump()`, `print_r()` and Bootgly's `Dumper` show it
 redacted.
@@ -57,7 +62,8 @@ redacted.
 ## stderr and what is skipped
 
 A server writes its diagnostics to stderr. Give the transport a `Sink` closure to keep them; without
-one they are read and dropped, so a chatty server never fills its pipe and stalls. A `Reporter`
+one they are read and dropped, so a chatty server never fills its pipe and stalls. What a server
+writes as it exits (its last words, a fatal trace) reaches the `Sink` too. A `Reporter`
 closure is told of the lines the transport skips:
 
 ```php

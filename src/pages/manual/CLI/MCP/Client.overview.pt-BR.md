@@ -46,9 +46,14 @@ igual em todo transporte: veja o **[cliente MCP](/manual/API/RPC/MCP_Client/over
   `/dev/fd` nos outros sistemas; onde nenhum dos dois os lista, o filho os herda. Iniciar o filho
   toma um descritor a mais para cada um mapeado, então o limite soft de arquivos abertos sobe
   exatamente isso nesse momento (dentro do limite hard) e volta logo depois (o filho fica com o
-  limite elevado). Quando mesmo assim o pai não tem espaço para o mapeamento mais os três pipes (o
-  soft já é igual ao hard, falta a ext-posix, ou há poucos descritores livres para os pipes), o
-  início falha (`Transport`, nomeando o limite a elevar).
+  limite elevado). Quando isso não abre espaço para o mapeamento (o soft já é igual ao hard, como o
+  `ulimit -n` define, o hard corta a elevação, ou falta a ext-posix), os descritores são fechados no
+  filho: um shell (`/bin/sh`, senão `/bin/bash --posix`) os fecha e faz `exec` do seu comando,
+  achado no `PATH` do pai como um início direto o acha, que mantém o id do processo. Nesse caminho,
+  o ambiente do servidor ganha `PWD` e `SHLVL` e perde `SHELLOPTS` e `BASHOPTS`, e um programa que
+  não pode ser executado falha a mensagem como uma saída do servidor (o motivo do shell vai para o
+  `Sink`). Quando nem os três pipes acham descritores livres, ou nenhum shell ali consegue fechá-los,
+  o início falha (`Transport`, nomeando o limite a elevar).
 
 O `environment` nunca chega a um dump: `var_dump()`, `print_r()` e o `Dumper` do Bootgly o mostram
 redigido.
@@ -57,7 +62,8 @@ redigido.
 
 Um servidor escreve os diagnósticos dele no stderr. Dê ao transporte uma closure `Sink` para
 guardá-los; sem ela eles são lidos e descartados, então um servidor falante nunca enche o pipe e
-trava. Uma closure `Reporter` é avisada das linhas que o transporte pula:
+trava. O que um servidor escreve ao sair (as últimas palavras dele, o rastro de um erro fatal)
+também chega ao `Sink`. Uma closure `Reporter` é avisada das linhas que o transporte pula:
 
 ```php
 use Bootgly\API\RPC\MCP_Client\Failure;
