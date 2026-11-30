@@ -305,7 +305,8 @@ The call runs as **[deferred work](/manual/WPI/HTTP/HTTP_Server_CLI/Response/ove
 may await asynchronous I/O — a database pool, an HTTP client — without blocking the worker.
 The `Request` it receives is that work's snapshot. Reached inside a deferral that is already
 running — behind a middleware that deferred, or from deferred work — the transport runs its
-work right there, on that deferral's snapshot, instead of deferring again.
+work right there, on that deferral's snapshot, instead of deferring again (unless it has a
+`timeout` of its own — see **[Bounds](#bounds)**).
 
 To let a browser client (or the MCP Inspector) read the session and challenge headers, add the
 `CORS` middleware with `Mcp-Session-Id` exposed, as in
@@ -345,7 +346,8 @@ yield $Router->route('/mcp', new MCP($Server), [GET, POST, DELETE], middlewares:
 A request with no token gets the `401` challenge at once, without deferring; an unknown token
 (`null`) gets the `401` with `error="invalid_token"` from inside the deferral — both with
 `resource_metadata` when `metadata` is set. The identity the guard resolves is set on the
-snapshot, and the transport runs inside the same deferral on that snapshot, so the session binds
+snapshot, and the transport runs inside the same deferral on that snapshot (with a `timeout` of
+its own, in a nested deferral on a copy of it — see **[Bounds](#bounds)**), so the session binds
 to it on `POST`, `GET` and `DELETE` alike: another user's token on that session is `404`. The
 lookup is bounded by the mode's `timeout` (5 seconds by default): past it, the request is
 answered `503`. See **[Guards that wait for I/O](/manual/WPI/HTTP/HTTP_Server_CLI/Authentication/overview/)**
@@ -395,7 +397,8 @@ return $Response->defer(function (Response $Response, Request $Snapshot) use ($B
 ```
 
 The handler can do it too: it defers, resolves the identity, sets it on the snapshot and invokes
-the transport from inside — the transport runs in that deferral:
+the transport from inside — the transport runs in that deferral (or, with a `timeout` of its own,
+in a nested one):
 
 ```php
 $Transport = new MCP($Server);
@@ -419,6 +422,77 @@ yield $Router->route('/mcp', function (Request $Request, Response $Response) use
 Inside a tool, `WPI->Response` is the deferred Response the call runs on — its resources
 (`Database`, `KV`, …) included — and `WPI->Response->Request` is the same snapshot the tool gets
 as its context, so `WPI->Response->Request->identity` is the caller.
+
+## Bounds
+
+Two bounds are off by default: a budget for the work of each `POST`, and a cap on the live
+sessions of each caller.
+
+```php
+$MCP = new MCP($Server, timeout: 10, sessions: 5);
+```
+
+### A budget for each `POST`
+
+`timeout` is the number of seconds the work of one `POST` may stay parked — awaiting a database
+pool, an HTTP client, a `wait()` — counted on the clock from its first suspension: time spent
+computing before it is not counted, time spent between two waits is, and work that never suspends
+is never interrupted. Past the budget the call is answered
+`200` with the JSON-RPC error `-32603`:
+
+```json
+{"jsonrpc":"2.0","id":7,"error":{"code":-32603,"message":"Internal error"}}
+```
+
+The tool receives a `Response\Timeout` at its wait point; the server core answers it like any other
+failure of a tool and reports it only through its `Reporter` — nothing is logged unless the
+server core has one. `0` (the default) keeps the server-wide budget,
+`Response\Configs(deferredTimeout:)`, which is itself `0` — unbounded — unless you set it.
+
+- The budget covers the `POST`, not each message, and it fires once: in a batch, the messages
+  after the one it interrupted run unbounded, and work that catches the `Timeout` and parks again
+  is no longer bounded — let it propagate. A session client can therefore send a batch to go past
+  it: give the server core `batch: 0` (`new RPC\MCP(..., batch: 0)`) to refuse every batch
+  (`-32600`) — clients of revision `2025-06-18` and later never send one.
+- It is not the `timeout` of `Authentication`'s deferring mode: that one bounds the guard chain's
+  lookup and answers `503`; this one bounds the call.
+
+**Behind a middleware that deferred.** With `timeout` at `0`, a transport reached inside a running
+deferral — behind `Authentication(deferred: true)`, or from a handler that deferred — runs its
+work right there, under that deferral's budget. With a `timeout` above `0` it hands the work off
+to a nested deferral bounded by its own budget instead:
+
+- The work runs on a second copy of the request — the identity the guard set included — counted
+  against the worker's request-body memory like the first. When the worker cannot hold it, the
+  call is answered `503` before it starts.
+- The outer deferral ends at the handoff: code after `$next` in a middleware that does not
+  implement **[`Sealing`](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/overview/)**, or after the
+  transport call in a handler, no longer reaches the answer — headers it sets are dropped.
+  Middlewares that implement `Sealing` (such as `Authentication`, which re-applies the cookies its
+  guards set) still apply.
+- A handler returns the `Response` it received: the transport answers on it.
+
+### A cap on each caller's sessions
+
+`sessions` caps the live sessions one authenticated principal may hold. An `initialize` past the
+cap ends that principal's oldest session — its next request gets `404`, and its open listening
+stream closes at its next tick — and the new session is served. Principals do not share a cap;
+the anonymous principal (no identity) is never capped.
+
+- Each capped principal's live session ids are kept, oldest first, in an entry of the session
+  store, written atomically (compare-and-swap) so that concurrent `initialize` calls across
+  workers stay within the cap. The entry lives as long as the sessions it lists, costs about
+  190 + 44 × (`sessions` − 1) bytes of the store per capped principal and is rewritten on every
+  renewal.
+- Sessions that expired or were ended with `DELETE` leave the entry and do not count.
+- A store that cannot write the entry answers `initialize` with `503`, and the new session is not
+  kept; a refused `initialize` may already have ended the principal's oldest session.
+- The cap counts the sessions opened while it is on: sessions opened before it live out their
+  `TTL`. It is kept per store and session lifetime — the `TTL`, or `max(TTL, 15)` while `GET`
+  streams are enabled: routes that share a Cache (and its prefix) and that lifetime share each
+  principal's cap (the `sessions` of the route that opens the session applies), while a route
+  with another lifetime keeps a cap of its own — and answers a capped session opened on the other
+  one with `404`, so the session never outlives the entry that counts it.
 
 ## Answers: JSON or a stream
 
@@ -487,13 +561,13 @@ and a message that names the reason (the sessionless path answers with MCP error
 |---|---|
 | `400` | No `Mcp-Session-Id` after `initialize`; `MCP-Protocol-Version` other than the agreed revision |
 | `403` | An `Origin` outside `origins` |
-| `404` | A malformed, unknown, ended or expired session — or another principal's |
+| `404` | A malformed, unknown, ended or expired session — or another principal's, one ended by the `sessions` cap, or a capped session opened on a route of another session lifetime |
 | `405` | A method other than `GET`, `POST`, `DELETE`; `GET` with `streams: 0` (`Allow` lists the methods) |
 | `406` | An `Accept` that excludes both answer forms (`POST`) or the event stream (`GET`); a `POST` over HTTP/1.0 that accepts only a stream |
 | `409` | One more listening stream than `streams` |
 | `413` | A body larger than `body` |
 | `415` | A `POST` body that is not `application/json` |
-| `503` | The session store cannot hold a new session (`initialize`) or a new stream slot (`GET`) |
+| `503` | The session store cannot hold a new session or its principal's `sessions` entry (`initialize`), or a new stream slot (`GET`); the worker cannot hold the request copy of a nested deferral (`timeout` behind a middleware that deferred) |
 
 ## Reference
 
@@ -504,7 +578,9 @@ public function __construct (
    null|Cache $Cache = null,
    int $TTL = 3600,
    int $body = 1_048_576,
-   int $streams = 1
+   int $streams = 1,
+   int|float $timeout = 0,
+   int $sessions = 0
 )
 ```
 
@@ -514,9 +590,13 @@ session store (by default a `shared` Cache on a 1 MiB segment of its own, keys p
 `$TTL` the seconds a session survives without a request (an open listening stream counts as one;
 each renewal grants at least 15 while `GET` streams are enabled; a session not resumed yet lasts
 at most 60); `$body` the largest request body in bytes;
-`$streams` the listening streams one session may hold open (`0` disables `GET`). Throws
+`$streams` the listening streams one session may hold open (`0` disables `GET`); `$timeout` the
+seconds a `POST`'s work may stay parked before it is answered `-32603` (`0` keeps the server-wide
+budget; above `0`, inside a running deferral, the work hands off to a nested one); `$sessions` the
+live sessions one authenticated principal may hold (`0`: no cap). Throws
 `InvalidArgumentException` for an origin with a path, a wildcard or no scheme, for a `$TTL` or
-`$body` below `1`, and for a negative `$streams`.
+`$body` below `1`, for a negative `$streams` or `$sessions`, and for a `$timeout` that is negative
+or not finite.
 
 ```php
 public function __invoke (Request $Request, Response $Response): Response
@@ -557,6 +637,19 @@ public private(set) int $streams;
 ```
 
 Listening streams one session may hold open at once.
+
+```php
+public private(set) int|float $timeout;
+```
+
+Seconds a `POST`'s work may stay parked before it is answered `-32603`; `0` keeps the server-wide
+budget.
+
+```php
+public private(set) int $sessions;
+```
+
+Live sessions one authenticated principal may hold; `0` means no cap.
 
 ```php
 public const int TRANSPORT_ERROR = -32000;

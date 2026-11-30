@@ -722,7 +722,7 @@ Mantenha o `CORS` primeiro: assim as respostas `401`/`403` ainda carregam `Acces
 
 O guard `JWT` é um `Bearer`, então aceita o mesmo argumento `metadata:` e pode ser passado ao `Scope` do mesmo jeito. Veja a página [Authorization](/manual/WPI/HTTP/HTTP_Server_CLI/Authorization/) para o gate `Scope` e a página [Middlewares](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/) para o `CORS`.
 
-Quando a busca do token precisa esperar por I/O — um token guardado no banco de dados —, use o modo deferred, `new Authentication(new Authenticating($Bearer), deferred: true)` (veja *Guards que esperam por I/O* acima): o transporte roda dentro do mesmo deferral, sobre o snapshot que o guard autenticou. Veja **[Autenticar com um token guardado no banco de dados](/manual/WPI/HTTP/HTTP_Server_CLI/MCP/overview/)** na página do MCP.
+Quando a busca do token precisa esperar por I/O — um token guardado no banco de dados —, use o modo deferred, `new Authentication(new Authenticating($Bearer), deferred: true)` (veja *Guards que esperam por I/O* acima): o transporte roda dentro do mesmo deferral, sobre o snapshot que o guard autenticou — ou, com um `timeout` próprio, num deferral aninhado sobre uma cópia dele. Veja **[Autenticar com um token guardado no banco de dados](/manual/WPI/HTTP/HTTP_Server_CLI/MCP/overview/)** na página do MCP.
 
 ## Projeto demo
 

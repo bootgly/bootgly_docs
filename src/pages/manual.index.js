@@ -668,8 +668,8 @@ export default {
       updated: ['v1.3.1', 'v1.4.0'],
       meta: {
         description: {
-          'en-US': 'Serve an MCP server on a route over Streamable HTTP: sessions shared across workers and bound to the caller, the opt-in stateless revision 2026-07-28 without a session (headers checked against the body, MCP status codes), protocol-version and Origin checks, JSON or event-stream answers, the GET listening stream and DELETE.',
-          'pt-BR': 'Sirva um servidor MCP em uma rota via Streamable HTTP: sessões compartilhadas entre workers e vinculadas a quem chama, a revisão stateless 2026-07-28 opcional e sem sessão (headers conferidos com o corpo, códigos de status do MCP), verificação de versão do protocolo e de Origin, respostas em JSON ou event stream, o stream de escuta via GET e o DELETE.'
+          'en-US': 'Serve an MCP server on a route over Streamable HTTP: sessions shared across workers and bound to the caller, the opt-in stateless revision 2026-07-28 without a session (headers checked against the body, MCP status codes), protocol-version and Origin checks, JSON or event-stream answers, the GET listening stream and DELETE, a budget for each POST and a cap on the sessions of each caller.',
+          'pt-BR': 'Sirva um servidor MCP em uma rota via Streamable HTTP: sessões compartilhadas entre workers e vinculadas a quem chama, a revisão stateless 2026-07-28 opcional e sem sessão (headers conferidos com o corpo, códigos de status do MCP), verificação de versão do protocolo e de Origin, respostas em JSON ou event stream, o stream de escuta via GET e o DELETE, um orçamento para cada POST e um teto para as sessões de cada chamador.'
         }
       },
       menu: {},

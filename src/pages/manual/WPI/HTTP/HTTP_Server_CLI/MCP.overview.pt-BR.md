@@ -307,7 +307,7 @@ uma tool pode aguardar I/O assíncrono — um pool de banco de dados, um cliente
 o worker. O `Request` que ela recebe é o snapshot desse trabalho. Alcançado dentro de um deferral
 que já está rodando — atrás de um middleware que fez defer, ou a partir de trabalho deferred —, o
 transporte roda o seu trabalho ali mesmo, sobre o snapshot desse deferral, em vez de fazer defer de
-novo.
+novo (a menos que tenha um `timeout` próprio — veja **[Limites](#limites)**).
 
 Para que um cliente de navegador (ou o MCP Inspector) consiga ler os headers de sessão e de
 challenge, adicione o middleware `CORS` expondo `Mcp-Session-Id`, como em
@@ -347,7 +347,8 @@ yield $Router->route('/mcp', new MCP($Server), [GET, POST, DELETE], middlewares:
 Um request sem token recebe o challenge `401` na hora, sem defer; um token desconhecido (`null`)
 recebe o `401` com `error="invalid_token"` de dentro do deferral — ambos com `resource_metadata`
 quando `metadata` está definido. A identity que o guard resolve é definida no snapshot, e o
-transporte roda dentro do mesmo deferral sobre esse snapshot, então a sessão se vincula a ela em
+transporte roda dentro do mesmo deferral sobre esse snapshot (com um `timeout` próprio, num
+deferral aninhado sobre uma cópia dele — veja **[Limites](#limites)**), então a sessão se vincula a ela em
 `POST`, `GET` e `DELETE` igualmente: o token de outro usuário nessa sessão é `404`. A consulta é
 limitada pelo `timeout` do modo (5 segundos por padrão): passado esse tempo, o request é respondido
 com `503`. Veja **[Guards que esperam por I/O](/manual/WPI/HTTP/HTTP_Server_CLI/Authentication/overview/)**
@@ -397,7 +398,8 @@ return $Response->defer(function (Response $Response, Request $Snapshot) use ($B
 ```
 
 O handler também pode fazer isso: ele faz defer, resolve a identity, define-a no snapshot e invoca
-o transporte de dentro — o transporte roda nesse deferral:
+o transporte de dentro — o transporte roda nesse deferral (ou, com um `timeout` próprio, num
+aninhado):
 
 ```php
 $Transport = new MCP($Server);
@@ -421,6 +423,78 @@ yield $Router->route('/mcp', function (Request $Request, Response $Response) use
 Dentro de uma tool, `WPI->Response` é a Response deferred em que a chamada roda — com seus
 resources (`Database`, `KV`, …) — e `WPI->Response->Request` é o mesmo snapshot que a tool recebe
 como contexto, então `WPI->Response->Request->identity` é quem está chamando.
+
+## Limites
+
+Dois limites vêm desligados por padrão: um orçamento para o trabalho de cada `POST` e um teto para
+as sessões vivas de cada chamador.
+
+```php
+$MCP = new MCP($Server, timeout: 10, sessions: 5);
+```
+
+### Um orçamento para cada `POST`
+
+`timeout` é quantos segundos o trabalho de um `POST` pode ficar estacionado — aguardando um pool de
+banco de dados, um cliente HTTP, um `wait()` —, contados no relógio a partir da sua primeira
+suspensão: o tempo gasto computando antes dela não conta, o tempo entre duas esperas conta, e um
+trabalho que nunca suspende nunca é interrompido. Passado o
+orçamento, a chamada é respondida `200` com o erro JSON-RPC `-32603`:
+
+```json
+{"jsonrpc":"2.0","id":7,"error":{"code":-32603,"message":"Internal error"}}
+```
+
+A tool recebe um `Response\Timeout` no seu ponto de espera; o núcleo do servidor o responde como
+qualquer outra falha de uma tool e o reporta apenas pelo seu `Reporter` — nada é registrado em log
+a menos que o núcleo do servidor tenha um. `0` (o padrão) mantém o orçamento do servidor inteiro,
+`Response\Configs(deferredTimeout:)`, que por sua vez é `0` — sem teto — a menos que você o defina.
+
+- O orçamento cobre o `POST`, não cada mensagem, e dispara uma vez: num batch, as mensagens depois
+  da que ele interrompeu rodam sem limite, e um trabalho que captura o `Timeout` e estaciona de novo
+  não é mais limitado — deixe-o propagar. Um cliente com sessão pode, portanto, enviar um batch
+  para passar dele: dê ao núcleo do servidor `batch: 0` (`new RPC\MCP(..., batch: 0)`) para recusar
+  todo batch (`-32600`) — clientes da revisão `2025-06-18` em diante nunca enviam um.
+- Ele não é o `timeout` do modo deferring do `Authentication`: aquele limita a consulta da cadeia de
+  guards e responde `503`; este limita a chamada.
+
+**Atrás de um middleware que fez defer.** Com `timeout` em `0`, um transporte alcançado dentro de um
+deferral em andamento — atrás de `Authentication(deferred: true)`, ou a partir de um handler que fez
+defer — roda o seu trabalho ali mesmo, sob o orçamento desse deferral. Com um `timeout` acima de `0`,
+ele entrega o trabalho a um deferral aninhado, limitado pelo seu próprio orçamento:
+
+- O trabalho roda sobre uma segunda cópia do request — incluindo a identity que o guard definiu —,
+  contada na memória de corpos de request do worker como a primeira. Quando o worker não consegue
+  comportá-la, a chamada é respondida `503` antes de começar.
+- O deferral externo termina na entrega: código depois de `$next` num middleware que não implementa
+  **[`Sealing`](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/overview/)**, ou depois da chamada ao
+  transporte num handler, não chega mais à resposta — os headers que ele define são descartados.
+  Middlewares que implementam `Sealing` (como o `Authentication`, que reaplica os cookies que os
+  seus guards definem) continuam valendo.
+- Um handler retorna a `Response` que recebeu: o transporte responde nela.
+
+### Um teto para as sessões de cada chamador
+
+`sessions` limita as sessões vivas que um principal autenticado pode manter. Um `initialize` além do
+teto encerra a sessão mais antiga desse principal — o próximo request dela recebe `404`, e o seu
+stream de escuta aberto fecha no próximo tick — e a sessão nova é servida. Principais não
+compartilham um teto; o principal anônimo (sem identity) nunca é limitado.
+
+- Os ids das sessões vivas de cada principal limitado ficam, do mais antigo ao mais novo, numa
+  entrada do armazenamento de sessões, escrita de forma atômica (compare-and-swap) para que
+  `initialize`s concorrentes entre workers fiquem dentro do teto. A entrada vive tanto quanto as
+  sessões que lista, custa cerca de 190 + 44 × (`sessions` − 1) bytes do armazenamento por
+  principal limitado e é reescrita a cada renovação.
+- Sessões que expiraram ou foram encerradas com `DELETE` saem da entrada e não contam.
+- Um armazenamento que não consegue escrever a entrada responde o `initialize` com `503`, e a sessão
+  nova não é mantida; um `initialize` recusado pode já ter encerrado a sessão mais antiga do
+  principal.
+- O teto conta as sessões abertas enquanto ele está ligado: sessões abertas antes dele vivem até o
+  fim do seu `TTL`. Ele vale por armazenamento e por tempo de vida de sessão — o `TTL`, ou
+  `max(TTL, 15)` com os streams `GET` habilitados: rotas que compartilham um Cache (e o seu prefixo)
+  e esse tempo de vida compartilham o teto de cada principal (vale o `sessions` da rota que abre a
+  sessão), enquanto uma rota com outro tempo de vida mantém um teto próprio — e responde `404` a uma
+  sessão limitada aberta na outra, para que a sessão nunca sobreviva à entrada que a conta.
 
 ## Respostas: JSON ou stream
 
@@ -492,13 +566,13 @@ mensagem que diz o motivo (o caminho sem sessão responde com códigos de erro d
 |---|---|
 | `400` | Sem `Mcp-Session-Id` depois do `initialize`; `MCP-Protocol-Version` diferente da revisão acordada |
 | `403` | Um `Origin` fora de `origins` |
-| `404` | Uma sessão malformada, desconhecida, encerrada ou expirada — ou de outro principal |
+| `404` | Uma sessão malformada, desconhecida, encerrada ou expirada — ou de outro principal, uma encerrada pelo teto `sessions`, ou uma sessão limitada aberta numa rota de outro tempo de vida de sessão |
 | `405` | Um método que não seja `GET`, `POST`, `DELETE`; `GET` com `streams: 0` (o `Allow` lista os métodos) |
 | `406` | Um `Accept` que exclui os dois formatos de resposta (`POST`) ou o event stream (`GET`); um `POST` em HTTP/1.0 que só aceita stream |
 | `409` | Um stream de escuta a mais do que `streams` |
 | `413` | Um corpo maior que `body` |
 | `415` | Um corpo de `POST` que não é `application/json` |
-| `503` | O armazenamento de sessões não comporta uma sessão nova (`initialize`) ou uma nova vaga de stream (`GET`) |
+| `503` | O armazenamento de sessões não comporta uma sessão nova ou a entrada `sessions` do seu principal (`initialize`), ou uma nova vaga de stream (`GET`); o worker não comporta a cópia do request de um deferral aninhado (`timeout` atrás de um middleware que fez defer) |
 
 ## Referência
 
@@ -509,7 +583,9 @@ public function __construct (
    null|Cache $Cache = null,
    int $TTL = 3600,
    int $body = 1_048_576,
-   int $streams = 1
+   int $streams = 1,
+   int|float $timeout = 0,
+   int $sessions = 0
 )
 ```
 
@@ -520,8 +596,12 @@ chaves prefixadas por `mcp:`); `$TTL`, os segundos que uma sessão sobrevive sem
 escuta aberto conta como um; cada renovação concede pelo menos 15 com os streams `GET` habilitados;
 uma sessão ainda não retomada dura no máximo 60); `$body`, o maior corpo de request em
 bytes; `$streams`, quantos streams de escuta uma sessão pode manter abertos (`0` desabilita o
-`GET`). Lança `InvalidArgumentException` para um origin com path, wildcard ou sem scheme, para
-`$TTL` ou `$body` abaixo de `1` e para `$streams` negativo.
+`GET`); `$timeout`, os segundos que o trabalho de um `POST` pode ficar estacionado antes de ser
+respondido `-32603` (`0` mantém o orçamento do servidor inteiro; acima de `0`, dentro de um deferral
+em andamento, o trabalho é entregue a um aninhado); `$sessions`, as sessões vivas que um principal
+autenticado pode manter (`0`: sem teto). Lança `InvalidArgumentException` para um origin com path,
+wildcard ou sem scheme, para `$TTL` ou `$body` abaixo de `1`, para `$streams` ou `$sessions`
+negativos e para um `$timeout` negativo ou não finito.
 
 ```php
 public function __invoke (Request $Request, Response $Response): Response
@@ -562,6 +642,19 @@ public private(set) int $streams;
 ```
 
 Streams de escuta que uma sessão pode manter abertos ao mesmo tempo.
+
+```php
+public private(set) int|float $timeout;
+```
+
+Segundos que o trabalho de um `POST` pode ficar estacionado antes de ser respondido `-32603`; `0`
+mantém o orçamento do servidor inteiro.
+
+```php
+public private(set) int $sessions;
+```
+
+Sessões vivas que um principal autenticado pode manter; `0` significa sem teto.
 
 ```php
 public const int TRANSPORT_ERROR = -32000;
