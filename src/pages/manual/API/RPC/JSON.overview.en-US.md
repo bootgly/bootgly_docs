@@ -287,6 +287,19 @@ failures are only hidden.
 The Reporter must not throw. An exception it raises is dropped, so the response still goes out —
 and a batch still runs its remaining requests — but the failure it was reporting is lost.
 
+One failure is not internal: a method that outran its time budget. When it throws an
+`ACI\Events\Overrun` — the HTTP server's `Response\Timeout`, delivered to deferred work past its
+budget, is one — the client gets `-32001 Request timed out` with the budget in `data.timeout`, and
+the Reporter still receives it:
+
+```php
+// {"jsonrpc":"2.0","id":3,"error":{"code":-32001,"message":"Request timed out","data":{"timeout":10}}}
+```
+
+An `Overrun` of your own whose `timeout` cannot be read as a finite number (left unset, a hook that
+throws, `INF`) is still `-32001`, without `data`. A `Fault` that also implements `Overrun` keeps its
+own code.
+
 ## Limit batches
 
 One batch may carry at most `batch` requests — 100 by default. A larger batch is refused whole,
@@ -446,6 +459,7 @@ The batch limit given to the constructor: the most requests one batch may carry.
 | `JSON::METHOD_NOT_FOUND` | `-32601` | No method is registered under that name. |
 | `JSON::INVALID_PARAMS` | `-32602` | `params` is not an object or an array, or a method refused them. |
 | `JSON::INTERNAL_ERROR` | `-32603` | An internal failure; the client sees nothing of it. |
+| `JSON::REQUEST_TIMEOUT` | `-32001` | The method outran its time budget (an `Overrun`); `data.timeout` is the budget. |
 
 ### JSON\Fault
 

@@ -532,7 +532,10 @@ echo $MCP->handle('{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params":
 The Reporter must not throw: an exception it raises is dropped, so the response still goes out.
 
 Batches are accepted up to `batch` requests (100 by default). The MCP revision `2025-03-26`
-allows JSON-RPC batches and later revisions removed them; `batch: 0` refuses every batch.
+allows JSON-RPC batches and later revisions removed them; `batch: 0` refuses every batch. The
+transports know the session's revision: on a session of `2025-06-18` or later both the HTTP route
+and the stdio transport refuse a batch whole (`-32600`); `MCP::BATCHES` lists the revisions that
+keep them.
 `initialize` is never accepted inside a batch: a batch that carries it is refused whole, before
 any method runs, with a single Invalid Request:
 
@@ -945,6 +948,13 @@ public const array STATELESS = ['2026-07-28'];
 
 The stateless revisions this server speaks when `stateless` is on, newest first — what
 `server/discover` lists as `supportedVersions` and `-32022` as `supported`.
+
+```php
+public const array BATCHES = ['2025-03-26', '2024-11-05'];
+```
+
+The session revisions that still define JSON-RPC batches: a transport refuses a batch on a session
+that agreed any other revision (`-32600 Invalid Request`, the whole batch).
 
 ```php
 public const int RESOURCE_NOT_FOUND = -32002;

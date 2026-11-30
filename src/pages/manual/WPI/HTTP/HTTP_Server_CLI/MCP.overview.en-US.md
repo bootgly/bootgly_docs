@@ -276,7 +276,9 @@ yield $Router->route('/mcp', new MCP($Server), [GET, POST, DELETE], middlewares:
 ```
 
 The principal is compared by fingerprint (SHA-256): an `API\Security\Identity` by its `id`, a
-string or integer identity by its value, and no identity (`null`) as the anonymous principal.
+string or integer identity by its value — an integer and the string of its digits are two
+principals: the user `7` cannot resume the session of the user `"7"` — and no identity (`null`) as
+the anonymous principal.
 Any other identity — an array, another object, an empty string, an `Identity` with an empty
 `id`, a float or a bool — is a wiring error: the request is answered `500` before a session
 opens. A guard that stores such a value (a `Session` guard over an array identity, say) maps it
@@ -438,22 +440,24 @@ $MCP = new MCP($Server, timeout: 10, sessions: 5);
 pool, an HTTP client, a `wait()` — counted on the clock from its first suspension: time spent
 computing before it is not counted, time spent between two waits is, and work that never suspends
 is never interrupted. Past the budget the call is answered
-`200` with the JSON-RPC error `-32603`:
+`200` with the JSON-RPC error `-32001`, the budget in `data.timeout`:
 
 ```json
-{"jsonrpc":"2.0","id":7,"error":{"code":-32603,"message":"Internal error"}}
+{"jsonrpc":"2.0","id":7,"error":{"code":-32001,"message":"Request timed out","data":{"timeout":10}}}
 ```
 
-The tool receives a `Response\Timeout` at its wait point; the server core answers it like any other
-failure of a tool and reports it only through its `Reporter` — nothing is logged unless the
-server core has one. `0` (the default) keeps the server-wide budget,
+The tool receives a `Response\Timeout` at its wait point. Left uncaught, the server core answers it
+as a timed-out call — never as `-32603 Internal error`, which stays for a tool that crashes — and
+hands it to its `Reporter`; the server logs a warning (`MCP call timed out after 10s.`, with the
+method and the path, never the query string). `0` (the default) keeps the server-wide budget,
 `Response\Configs(deferredTimeout:)`, which is itself `0` — unbounded — unless you set it.
 
 - The budget covers the `POST`, not each message, and it fires once: in a batch, the messages
   after the one it interrupted run unbounded, and work that catches the `Timeout` and parks again
-  is no longer bounded — let it propagate. A session client can therefore send a batch to go past
-  it: give the server core `batch: 0` (`new RPC\MCP(..., batch: 0)`) to refuse every batch
-  (`-32600`) — clients of revision `2025-06-18` and later never send one.
+  is no longer bounded — let it propagate. Only a session of revision `2025-03-26` or `2024-11-05`
+  may send a batch (revision `2025-06-18` removed them: a batch on a later session is answered
+  `400` with `-32600`); give the server core `batch: 0` (`new RPC\MCP(..., batch: 0)`) to refuse
+  batches on those too.
 - It is not the `timeout` of `Authentication`'s deferring mode: that one bounds the guard chain's
   lookup and answers `503`; this one bounds the call.
 
@@ -559,7 +563,7 @@ and a message that names the reason (the sessionless path answers with MCP error
 
 | Status | When |
 |---|---|
-| `400` | No `Mcp-Session-Id` after `initialize`; `MCP-Protocol-Version` other than the agreed revision |
+| `400` | No `Mcp-Session-Id` after `initialize`; `MCP-Protocol-Version` other than the agreed revision; a batch on a session of revision `2025-06-18` or later (`-32600`) |
 | `403` | An `Origin` outside `origins` |
 | `404` | A malformed, unknown, ended or expired session — or another principal's, one ended by the `sessions` cap, or a capped session opened on a route of another session lifetime |
 | `405` | A method other than `GET`, `POST`, `DELETE`; `GET` with `streams: 0` (`Allow` lists the methods) |
@@ -591,7 +595,7 @@ session store (by default a `shared` Cache on a 1 MiB segment of its own, keys p
 each renewal grants at least 15 while `GET` streams are enabled; a session not resumed yet lasts
 at most 60); `$body` the largest request body in bytes;
 `$streams` the listening streams one session may hold open (`0` disables `GET`); `$timeout` the
-seconds a `POST`'s work may stay parked before it is answered `-32603` (`0` keeps the server-wide
+seconds a `POST`'s work may stay parked before it is answered `-32001` (`0` keeps the server-wide
 budget; above `0`, inside a running deferral, the work hands off to a nested one); `$sessions` the
 live sessions one authenticated principal may hold (`0`: no cap). Throws
 `InvalidArgumentException` for an origin with a path, a wildcard or no scheme, for a `$TTL` or
@@ -642,7 +646,7 @@ Listening streams one session may hold open at once.
 public private(set) int|float $timeout;
 ```
 
-Seconds a `POST`'s work may stay parked before it is answered `-32603`; `0` keeps the server-wide
+Seconds a `POST`'s work may stay parked before it is answered `-32001`; `0` keeps the server-wide
 budget.
 
 ```php

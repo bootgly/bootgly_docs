@@ -277,8 +277,9 @@ yield $Router->route('/mcp', new MCP($Server), [GET, POST, DELETE], middlewares:
 ```
 
 O principal é comparado por fingerprint (SHA-256): uma `API\Security\Identity` pelo seu `id`, uma
-identity string ou inteira pelo seu valor, e a ausência de identity (`null`) como o principal
-anônimo. Qualquer outra identity — um array, outro objeto, uma string vazia, uma `Identity` com
+identity string ou inteira pelo seu valor — um inteiro e a string dos seus dígitos são dois
+principais: o usuário `7` não retoma a sessão do usuário `"7"` — e a ausência de identity (`null`)
+como o principal anônimo. Qualquer outra identity — um array, outro objeto, uma string vazia, uma `Identity` com
 `id` vazio, um float ou um bool — é um erro de configuração: o request é respondido com `500`
 antes de uma sessão abrir. Um guard que guarda um valor assim (um guard `Session` sobre uma
 identity em array, por exemplo) o converte para o seu id antes.
@@ -439,22 +440,24 @@ $MCP = new MCP($Server, timeout: 10, sessions: 5);
 banco de dados, um cliente HTTP, um `wait()` —, contados no relógio a partir da sua primeira
 suspensão: o tempo gasto computando antes dela não conta, o tempo entre duas esperas conta, e um
 trabalho que nunca suspende nunca é interrompido. Passado o
-orçamento, a chamada é respondida `200` com o erro JSON-RPC `-32603`:
+orçamento, a chamada é respondida `200` com o erro JSON-RPC `-32001`, o orçamento em `data.timeout`:
 
 ```json
-{"jsonrpc":"2.0","id":7,"error":{"code":-32603,"message":"Internal error"}}
+{"jsonrpc":"2.0","id":7,"error":{"code":-32001,"message":"Request timed out","data":{"timeout":10}}}
 ```
 
-A tool recebe um `Response\Timeout` no seu ponto de espera; o núcleo do servidor o responde como
-qualquer outra falha de uma tool e o reporta apenas pelo seu `Reporter` — nada é registrado em log
-a menos que o núcleo do servidor tenha um. `0` (o padrão) mantém o orçamento do servidor inteiro,
+A tool recebe um `Response\Timeout` no seu ponto de espera. Sem ser capturado, o núcleo do servidor
+o responde como uma chamada que estourou o tempo — nunca como `-32603 Internal error`, que fica para
+uma tool que quebra — e o entrega ao seu `Reporter`; o servidor registra um aviso em log (`MCP call
+timed out after 10s.`, com o método e o caminho, nunca a query string). `0` (o padrão) mantém o orçamento do servidor inteiro,
 `Response\Configs(deferredTimeout:)`, que por sua vez é `0` — sem teto — a menos que você o defina.
 
 - O orçamento cobre o `POST`, não cada mensagem, e dispara uma vez: num batch, as mensagens depois
   da que ele interrompeu rodam sem limite, e um trabalho que captura o `Timeout` e estaciona de novo
-  não é mais limitado — deixe-o propagar. Um cliente com sessão pode, portanto, enviar um batch
-  para passar dele: dê ao núcleo do servidor `batch: 0` (`new RPC\MCP(..., batch: 0)`) para recusar
-  todo batch (`-32600`) — clientes da revisão `2025-06-18` em diante nunca enviam um.
+  não é mais limitado — deixe-o propagar. Só uma sessão da revisão `2025-03-26` ou `2024-11-05`
+  pode enviar um batch (a revisão `2025-06-18` os removeu: um batch numa sessão posterior é
+  respondido `400` com `-32600`); dê ao núcleo do servidor `batch: 0` (`new RPC\MCP(..., batch: 0)`)
+  para recusar batches nessas também.
 - Ele não é o `timeout` do modo deferring do `Authentication`: aquele limita a consulta da cadeia de
   guards e responde `503`; este limita a chamada.
 
@@ -564,7 +567,7 @@ mensagem que diz o motivo (o caminho sem sessão responde com códigos de erro d
 
 | Status | Quando |
 |---|---|
-| `400` | Sem `Mcp-Session-Id` depois do `initialize`; `MCP-Protocol-Version` diferente da revisão acordada |
+| `400` | Sem `Mcp-Session-Id` depois do `initialize`; `MCP-Protocol-Version` diferente da revisão acordada; um batch numa sessão da revisão `2025-06-18` em diante (`-32600`) |
 | `403` | Um `Origin` fora de `origins` |
 | `404` | Uma sessão malformada, desconhecida, encerrada ou expirada — ou de outro principal, uma encerrada pelo teto `sessions`, ou uma sessão limitada aberta numa rota de outro tempo de vida de sessão |
 | `405` | Um método que não seja `GET`, `POST`, `DELETE`; `GET` com `streams: 0` (o `Allow` lista os métodos) |
@@ -597,7 +600,7 @@ escuta aberto conta como um; cada renovação concede pelo menos 15 com os strea
 uma sessão ainda não retomada dura no máximo 60); `$body`, o maior corpo de request em
 bytes; `$streams`, quantos streams de escuta uma sessão pode manter abertos (`0` desabilita o
 `GET`); `$timeout`, os segundos que o trabalho de um `POST` pode ficar estacionado antes de ser
-respondido `-32603` (`0` mantém o orçamento do servidor inteiro; acima de `0`, dentro de um deferral
+respondido `-32001` (`0` mantém o orçamento do servidor inteiro; acima de `0`, dentro de um deferral
 em andamento, o trabalho é entregue a um aninhado); `$sessions`, as sessões vivas que um principal
 autenticado pode manter (`0`: sem teto). Lança `InvalidArgumentException` para um origin com path,
 wildcard ou sem scheme, para `$TTL` ou `$body` abaixo de `1`, para `$streams` ou `$sessions`
@@ -647,7 +650,7 @@ Streams de escuta que uma sessão pode manter abertos ao mesmo tempo.
 public private(set) int|float $timeout;
 ```
 
-Segundos que o trabalho de um `POST` pode ficar estacionado antes de ser respondido `-32603`; `0`
+Segundos que o trabalho de um `POST` pode ficar estacionado antes de ser respondido `-32001`; `0`
 mantém o orçamento do servidor inteiro.
 
 ```php

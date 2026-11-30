@@ -69,7 +69,9 @@ class — `use Bootgly\API\RPC;` and `new RPC\MCP(…)` — and both names stay 
 ## What goes where
 
 - **stdin** carries newline-delimited JSON-RPC: one message (or batch) per line, `\n` or `\r\n`.
-  Blank lines are skipped; the last line may end without a newline.
+  Blank lines are skipped; the last line may end without a newline. Once the client's
+  `initialize` agreed `2025-06-18` or later, a batch line is answered `-32600 Invalid Request`
+  (`id: null`) and none of it runs: those revisions removed batching.
 - **stdout** carries the answers, one line each, and nothing else. Notifications get no line.
 - **stderr** carries every diagnostic.
 

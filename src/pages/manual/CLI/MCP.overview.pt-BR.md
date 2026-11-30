@@ -71,6 +71,9 @@ classe — `use Bootgly\API\RPC;` e `new RPC\MCP(…)` — e os dois nomes ficam
 
 - O **stdin** carrega JSON-RPC delimitado por quebra de linha: uma mensagem (ou batch) por linha,
   `\n` ou `\r\n`. Linhas em branco são ignoradas; a última linha pode terminar sem quebra de linha.
+  Depois que o `initialize` do cliente acordou `2025-06-18` ou posterior, uma linha com batch é
+  respondida `-32600 Invalid Request` (`id: null`) e nada dela roda: essas revisões removeram os
+  batches.
 - O **stdout** carrega as respostas, uma linha cada, e nada mais. Notificações não geram linha.
 - O **stderr** carrega todo diagnóstico.
 

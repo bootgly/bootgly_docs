@@ -540,7 +540,10 @@ O Reporter não deve lançar: uma exceção que ele lança é descartada, então
 assim.
 
 Batches são aceitos até `batch` requisições (100 por padrão). A revisão MCP `2025-03-26` permite
-batches JSON-RPC e as revisões seguintes os removeram; `batch: 0` recusa todo batch. O
+batches JSON-RPC e as revisões seguintes os removeram; `batch: 0` recusa todo batch. Os
+transportes conhecem a revisão da sessão: numa sessão de `2025-06-18` em diante, tanto a rota HTTP
+quanto o transporte stdio recusam um batch inteiro (`-32600`); `MCP::BATCHES` lista as revisões
+que os mantêm. O
 `initialize` nunca é aceito dentro de um batch: um batch que o leva é recusado inteiro, antes de
 qualquer método executar, com um único Invalid Request:
 
@@ -960,6 +963,13 @@ public const array STATELESS = ['2026-07-28'];
 As revisões stateless que este servidor fala quando `stateless` está ligado, da mais nova para a
 mais antiga — o que o `server/discover` lista como `supportedVersions` e o `-32022` como
 `supported`.
+
+```php
+public const array BATCHES = ['2025-03-26', '2024-11-05'];
+```
+
+As revisões de sessão que ainda definem batches JSON-RPC: um transporte recusa um batch numa sessão
+que acordou qualquer outra revisão (`-32600 Invalid Request`, o batch inteiro).
 
 ```php
 public const int RESOURCE_NOT_FOUND = -32002;
