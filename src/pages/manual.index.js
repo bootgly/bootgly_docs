@@ -775,6 +775,31 @@ export default {
       }
     }
   },
+  '/WPI/HTTP/HTTP_Client_CLI/MCP': {
+    config: {
+      icon: 'cable',
+      status: 'new',
+      version: 'v1.4.0',
+      meta: {
+        description: {
+          'en-US': 'Call the tools of an MCP server behind a URL over Streamable HTTP: from a command or inside defer() with the deferral Response, the token hook for your OAuth, TLS options and a Resolution closure to vet destinations, timeouts and the answer bound, and what the transport refuses.',
+          'pt-BR': 'Chame as tools de um servidor MCP atrás de uma URL via Streamable HTTP: de um comando ou dentro de defer() com o Response da deferral, o hook de token para o seu OAuth, opções TLS e uma closure Resolution para conferir destinos, timeouts e o limite de resposta, e o que o transporte recusa.'
+        }
+      },
+      menu: {},
+      subpages: {
+        showcase: false
+      }
+    },
+    data: {
+      'en-US': {
+        title: 'MCP client over HTTP'
+      },
+      'pt-BR': {
+        title: 'Cliente MCP via HTTP'
+      }
+    }
+  },
   '/WPI/WS': {
     config: null,
     data: {
@@ -1233,6 +1258,31 @@ export default {
       },
       'pt-BR': {
         title: 'MCP via stdio'
+      }
+    }
+  },
+  '/CLI/MCP/Client': {
+    config: {
+      icon: 'cable',
+      status: 'new',
+      version: 'v1.4.0',
+      meta: {
+        description: {
+          'en-US': 'Launch an MCP server as a child process and call its tools over stdio: the argv command, the environment allowlist or inherit, stderr to a Sink and skipped lines to a Reporter, the probe wait, timeouts and the line bound, the child\'s life and shutdown, POSIX only.',
+          'pt-BR': 'Inicie um servidor MCP como processo filho e chame as tools dele via stdio: o comando argv, a allowlist de ambiente ou inherit, o stderr para um Sink e as linhas puladas para um Reporter, a espera da sondagem, timeouts e o limite de linha, a vida e o encerramento do filho, só POSIX.'
+        }
+      },
+      menu: {},
+      subpages: {
+        showcase: false
+      }
+    },
+    data: {
+      'en-US': {
+        title: 'MCP client over stdio'
+      },
+      'pt-BR': {
+        title: 'Cliente MCP via stdio'
       }
     }
   },

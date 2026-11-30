@@ -859,7 +859,8 @@ suas closures:
   Veja **[MCP via stdio](/manual/CLI/MCP/overview/)**.
 
 O outro lado — chamar as tools de outro servidor MCP a partir da sua aplicação, por qualquer um
-dos transportes — é o **[cliente MCP](/manual/API/RPC/MCP_Client/overview/)**.
+dos transportes — é o **[cliente MCP](/manual/API/RPC/MCP_Client/overview/)**, via
+**[HTTP](/manual/WPI/HTTP/HTTP_Client_CLI/MCP/overview/)** ou **[stdio](/manual/CLI/MCP/Client/overview/)**.
 
 ## O que fica de fora
 

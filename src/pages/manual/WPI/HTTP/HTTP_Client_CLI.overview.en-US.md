@@ -670,7 +670,8 @@ $Response->defer(function (Response $Response) {
 
 It wires `MODE_EMBEDDED`, `react()` and `schedule()` for you, and it releases the client when the deferral settles. Reach for the hand-rolled recipe only when you need a client the resource does not give you. See the [Response Resources](/manual/WPI/HTTP/HTTP_Server_CLI/Response/Resources/) page.
 
-The **[MCP client](/manual/API/RPC/MCP_Client/overview/)**'s HTTP transport (`MCP_Client_CLI`)
+The **[MCP client](/manual/API/RPC/MCP_Client/overview/)**'s HTTP transport
+(**[`MCP_Client_CLI`](/manual/WPI/HTTP/HTTP_Client_CLI/MCP/overview/)**)
 is built on this mode: inside `defer()` it mounts an HTTP response resource of its own on the
 deferral's `Response`, with redirects and retries off.
 

@@ -163,7 +163,8 @@ serving a local agent the skills of a directory with `skills/list`, `skills/get`
 - The loop blocks on stdin: the process serves its one client and nothing else.
 
 The other side — launching an MCP server as a child process and calling its tools from your
-application — is the stdio transport of the **[MCP client](/manual/API/RPC/MCP_Client/overview/)**.
+application — is the stdio transport of the **[MCP client](/manual/API/RPC/MCP_Client/overview/)**:
+see **[MCP client over stdio](/manual/CLI/MCP/Client/overview/)**.
 
 ## Reference
 

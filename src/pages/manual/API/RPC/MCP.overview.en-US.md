@@ -846,7 +846,8 @@ closures:
   See **[MCP over stdio](/manual/CLI/MCP/overview/)**.
 
 The other side — calling the tools of another MCP server from your application, over either
-transport — is the **[MCP client](/manual/API/RPC/MCP_Client/overview/)**.
+transport — is the **[MCP client](/manual/API/RPC/MCP_Client/overview/)**, over
+**[HTTP](/manual/WPI/HTTP/HTTP_Client_CLI/MCP/overview/)** or **[stdio](/manual/CLI/MCP/Client/overview/)**.
 
 ## What stays outside
 
