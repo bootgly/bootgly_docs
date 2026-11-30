@@ -452,9 +452,10 @@ hands it to its `Reporter`; the server logs a warning (`MCP call timed out after
 method and the path, never the query string). `0` (the default) keeps the server-wide budget,
 `Response\Configs(deferredTimeout:)`, which is itself `0` — unbounded — unless you set it.
 
-- The budget covers the `POST`, not each message, and it fires once: in a batch, the messages
-  after the one it interrupted run unbounded, and work that catches the `Timeout` and parks again
-  is no longer bounded — let it propagate. Only a session of revision `2025-03-26` or `2024-11-05`
+- The budget re-arms on every expiry, counted from that expiry (the first from the work's first
+  wait), and the messages of a batch share it until it expires: a message still parked then is
+  answered `-32001`, and work that catches the `Timeout` and parks again is interrupted again. A
+  batch of `n` parked calls can therefore take up to `n` budgets. Only a session of revision `2025-03-26` or `2024-11-05`
   may send a batch (revision `2025-06-18` removed them: a batch on a later session is answered
   `400` with `-32600`); give the server core `batch: 0` (`new RPC\MCP(..., batch: 0)`) to refuse
   batches on those too.

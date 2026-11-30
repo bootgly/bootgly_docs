@@ -452,9 +452,11 @@ uma tool que quebra — e o entrega ao seu `Reporter`; o servidor registra um av
 timed out after 10s.`, com o método e o caminho, nunca a query string). `0` (o padrão) mantém o orçamento do servidor inteiro,
 `Response\Configs(deferredTimeout:)`, que por sua vez é `0` — sem teto — a menos que você o defina.
 
-- O orçamento cobre o `POST`, não cada mensagem, e dispara uma vez: num batch, as mensagens depois
-  da que ele interrompeu rodam sem limite, e um trabalho que captura o `Timeout` e estaciona de novo
-  não é mais limitado — deixe-o propagar. Só uma sessão da revisão `2025-03-26` ou `2024-11-05`
+- O orçamento se rearma a cada estouro, contado a partir dele (o primeiro, a partir da primeira
+  espera do trabalho), e as mensagens de um batch o compartilham até ele estourar: uma mensagem ainda
+  estacionada nesse momento é respondida `-32001`, e um trabalho que captura o `Timeout` e estaciona
+  de novo é interrompido de novo. Um batch de `n` chamadas estacionadas pode, portanto, levar até `n`
+  orçamentos. Só uma sessão da revisão `2025-03-26` ou `2024-11-05`
   pode enviar um batch (a revisão `2025-06-18` os removeu: um batch numa sessão posterior é
   respondido `400` com `-32600`); dê ao núcleo do servidor `batch: 0` (`new RPC\MCP(..., batch: 0)`)
   para recusar batches nessas também.
