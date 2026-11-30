@@ -3,8 +3,9 @@
 O Bootgly traz uma stack de métricas nativa e sem dependências em `Bootgly\ACI\Observability`. Um
 registro central `Observability` guarda **instrumentos** (counter, gauge, histogram) e **collectors**
 (saúde de processo + runtime). Chamar `gather()` captura tudo em um `Snapshot`, que um **exporter**
-converte em bytes (JSON hoje). Duas rotas HTTP — `/health` e `/metrics` — o expõem, e um modelo de
-um-arquivo-por-worker mescla as métricas de toda a frota do servidor. Tudo é nativo — sem dependência
+converte em bytes (JSON, texto Prometheus, OTLP). O próprio servidor HTTP o expõe — uma sonda
+`/health` embutida e um endpoint `/metrics` embutido que mescla as métricas de todos os workers. Tudo
+é nativo — sem dependência
 Composer, e o coletor vive uma camada abaixo do servidor web (`WPI` alimenta o `ACI`, nunca o
 contrário).
 
@@ -40,8 +41,8 @@ O guard responde `GET`/`HEAD` no path exato configurado **antes do pipeline de
 middlewares** — RateLimit, Authentication ou qualquer middleware do usuário jamais quebra
 um probe — e sempre com `Cache-Control: no-store`. O body é deliberadamente mínimo: o
 endpoint é à prova de middleware (auth não consegue protegê-lo), então nunca vaza
-internals do processo; vitals ricos (pid, memória, conexões) vivem no conjunto de rotas
-Observability abaixo, onde a proteção por middleware se aplica. Um worker alcançável que
+internals do processo; vitals ricos (pid, memória, conexões) vivem no endpoint de métricas
+abaixo, que só os scrapers que você permitir conseguem ler. Um worker alcançável que
 aceita e serve a requisição *é* o sinal de health, o que torna um único endpoint válido
 para os dois probes do Kubernetes:
 
@@ -56,50 +57,149 @@ readinessProbe:
 
 Quando configurado, o path do framework sombreia uma rota idêntica do usuário. Readiness
 profunda (pings de banco, profundidade de fila) continua sendo responsabilidade da
-aplicação — o conjunto de rotas Observability abaixo é a opção rica.
+aplicação.
 
-## Exponha `/health` e `/metrics`
+## Sirva `/metrics`
 
-Os endpoints vêm como um conjunto de rotas no projeto demo. Ative-os adicionando `'Observability'` ao
-manifesto do router:
+O servidor HTTP serve as próprias métricas — sem rota, sem registro para montar. Ligue o endpoint com
+o parâmetro `metrics:` de `HTTP_Server_CLI\Configs`:
 
 ```php
-// projects/<seu-projeto>/router/router.index.php
-return [
-   'Database',
-   'Observability',   // ← /health + /metrics
-];
+$HTTP_Server_CLI->configure(
+   new HTTP_Server_CLI\Configs(
+      host: '0.0.0.0',
+      port: 8080,
+      workers: 4,
+      metrics: '/metrics'   // ← endpoint de métricas embutido (null = desligado, o padrão)
+   )
+);
 ```
 
-Suba o servidor e faça o scrape:
+Faça o scrape a partir do mesmo host:
 
 ```bash
-curl -s http://127.0.0.1:8082/health
-# {"status":"ok","pid":12345,"uptime_seconds":12.3,"memory_bytes":4194304,"timestamp":...}
-
-# /metrics retorna texto Prometheus por padrão (o padrão de scrape):
-curl -s http://127.0.0.1:8082/metrics
-# # TYPE http_bytes_read_total counter
-# http_bytes_read_total 28320
+# Exposição em texto Prometheus (v0.0.4) por padrão:
+curl -s http://127.0.0.1:8080/metrics
+# # HELP http_requests_total Total HTTP requests handled.
+# # TYPE http_requests_total counter
+# http_requests_total 1024
+# # TYPE server_connections_accepted_total counter
+# server_connections_accepted_total{transport="tcp"} 980
 # # TYPE process_memory_bytes gauge
 # process_memory_bytes{pid="12345"} 6291456
 # ...
 
-# …ou JSON, quando você pede:
-curl -s -H 'Accept: application/json' http://127.0.0.1:8082/metrics
-# {"timestamp":...,"metrics":{"process_memory_bytes":{...},"http_bytes_read_total":{...}, ...}}
+# …ou o documento do exporter JSON, quando você pede:
+curl -s -H 'Accept: application/json' http://127.0.0.1:8080/metrics
+# {"timestamp":...,"metrics":{"http_requests_total":{...}, ...}}
 ```
 
-`/health` é uma sonda de liveness barata em JSON (status + pid, uptime e memória deste worker).
-`/metrics` é o snapshot completo — saúde de processo & runtime mais qualquer instrumento que você
-registrar, mesclado entre os workers — servido como **texto Prometheus por padrão**, ou **JSON**
-quando a requisição envia `Accept: application/json`.
+O que o endpoint faz:
+
+- **Roda antes do pipeline de middlewares**, como a sonda de health: nenhum middleware ou rota vê
+  uma requisição a ele. O caminho casa com barras finais e com qualquer query (`/metrics/`,
+  `/metrics?x=1`); `GET` e `HEAD` fazem o scrape, qualquer outro método recebe `404`.
+- **Todos os workers, mesclados.** Um scrape cai em um worker; ele responde com as próprias métricas
+  ao vivo mais o snapshot mais recente de cada outro worker (veja *Como as métricas dos workers se
+  mesclam*, abaixo).
+- **Tudo o que um worker mede.** Ligá-lo liga `collectors` (séries de transporte e de atraso do loop),
+  e cada worker registra as métricas de requisição HTTP (`Telemetry`), a menos que a sua aplicação já
+  as tenha ligado no registro dela. O registro é `Observability::$Instance`, com os collectors
+  `Process` e `Runtime` — qualquer instrumento que você empurrar nele também é exportado.
+- **Nunca em cache**: todo scrape que ele responde leva `Cache-Control: no-store`.
+- **Desligado não custa nada mensurável**: com `metrics: null` o único trabalho que sobra é uma
+  comparação com `null` por requisição.
+
+O caminho é um único caminho absoluto exato — sem query, fragmento, espaço, segmento vazio ou barra
+final — e não pode ser o caminho de `health`; qualquer outra coisa é recusada ao montar os Configs. Na
+plataforma Web, passe as mesmas opções em `Web\App\Configs`.
+
+### Quem pode fazer scrape
+
+Por padrão só **este host** pode fazer scrape: o peer do socket precisa ser um endereço de loopback
+(`127.0.0.0/8` ou `::1`), e nenhum token é pedido. Abra-o para os seus scrapers com uma política
+`Access` — os endereços de onde eles conectam, e um token Bearer:
+
+```php
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Access;
+
+$HTTP_Server_CLI->configure(
+   new HTTP_Server_CLI\Configs(
+      host: '0.0.0.0',
+      port: 8080,
+      workers: 4,
+      metrics: '/metrics',
+      Access: new Access(
+         allow: ['10.0.0.0/8', 'fd00::/8'],     // literais de IP e faixas CIDR, IPv4 e IPv6
+         token: getenv('METRICS_TOKEN') ?: null  // ≥ 32 caracteres, ex.: bin2hex(random_bytes(32))
+      )
+   )
+);
+```
+
+```bash
+curl -s -H "Authorization: Bearer $METRICS_TOKEN" http://10.0.0.8:8080/metrics
+```
+
+- A política decide pelo **peer do socket** — nunca por um endereço que o cliente escreveu num
+  cabeçalho — e compara o token em tempo constante.
+- Um scrape que a política recusa é respondido com **`404` e corpo vazio**: nenhuma métrica, e nada
+  que distinga um token errado de um ausente. Ele ainda conta em `http_responses_total{class="4xx"}`.
+- Uma política que deixaria **qualquer** endereço fazer scrape sem token (`0.0.0.0/0`, `::/0`, ou
+  faixas que somam isso) é recusada ao montar os Configs. Com token, qualquer faixa é aceita.
+- Sem token o servidor registra um aviso ao iniciar, citando o caminho e os endereços permitidos.
+
+### Atrás de um proxy reverso
+
+Um proxy reverso conecta do próprio endereço — muitas vezes loopback — então o peer do socket que a
+política vê é o proxy, não o cliente. Duas regras mantêm o endpoint privado:
+
+1. **Uma requisição que carrega um cabeçalho de encaminhamento** (`Forwarded`, `X-Forwarded-For`,
+   `X-Real-IP`, `Via`, e as variantes de CDN como `CF-Connecting-IP`) veio por um proxy: ela só é
+   aceita **com o token**, seja qual for o peer.
+2. **Nunca encaminhe o caminho** para um servidor sem token — um proxy que não adiciona cabeçalho de
+   encaminhamento pareceria um scraper local. Bloqueie-o no proxy:
+
+```nginx
+location = /metrics { return 404; }
+```
+
+Se o Prometheus fizer o scrape através do proxy, permita o endereço do proxy e defina um token.
+
+### Em um container
+
+Dentro de um container o scraper não está no loopback: permita a rede dele e defina um token, depois
+publique a porta só onde o scraper roda.
+
+```php
+Access: new Access(allow: ['172.16.0.0/12'], token: getenv('METRICS_TOKEN') ?: null)
+```
+
+### Como as métricas dos workers se mesclam
+
+Cada worker grava o seu registro em `storage/observability/<instância>/worker-<pid>.json` a cada 5
+segundos e quando para (`<instância>` é o id de estado do servidor, ex.: `HTTP_Server_CLI.8080`, ou
+`Demo~HTTP_Server_CLI.8080` num projeto). O master cria o diretório só para o dono (`0700`) antes de
+os workers subirem, e cada arquivo é `0600`, gravado atomicamente. Um servidor cujo diretório é um
+link, pertence a outro usuário ou está aberto a outros se recusa a iniciar, dizendo o motivo; iniciado
+como root com um `user`, o diretório é criado para esse usuário.
+
+- **Contadores nunca voltam.** Quando um worker sai — reciclado, quebrado ou morto — o master dobra
+  os contadores e histogramas dele nos totais aposentados da instância, então as somas mescladas
+  continuam crescendo. O worker que responde um scrape grava antes o snapshot que expõe, então o
+  próximo scrape — seja qual for o worker que o responde — nunca mostra menos. Gauges e séries rotuladas por `pid` (os collectors de processo) saem com o
+  processo.
+- **Um worker que morre sem parar** perde no máximo os últimos 5 segundos.
+- **Um restart ou um reload começa do zero** — um reset de contador, que `rate()` lê como tal.
+- **Reciclar adiciona séries de `pid`**: cada worker novo traz as próprias séries
+  `process_*{pid=…}`. Com reciclagem agressiva de `maxRequests`, agregue-as por `sum without (pid)`.
+- Uma parada ordenada remove o diretório da instância.
 
 > [!NOTE]
-> O conjunto de rotas fica em `router/routes/Observability.routes.php`. Ele cria um `Observability` por
-> worker (os collectors padrão `Process` + `Runtime` mais contadores HTTP de socket bridgeados),
-> grava o snapshot daquele worker a cada scrape e mescla todos os arquivos de worker. Copie-o para
-> o seu projeto para assumir a convenção.
+> O projeto demo liga o endpoint (`metrics: '/metrics'`). O conjunto de rotas `Observability` dele
+> (`router/routes/Observability.routes.php`) mantém uma rota `/health` mais rica (pid, uptime e
+> memória deste worker) e faz o bridge dos contadores de socket no mesmo registro, então eles também
+> são exportados.
 
 ## Registre suas próprias métricas
 
@@ -320,48 +420,46 @@ $Snapshot = $O->gather();
 $json = $O->export(new JSON);     // atalho para (new JSON)->export($O->gather())
 ```
 
-## Agregue entre workers
+## Snapshots por conta própria
 
-Um scrape cai em um worker, então cada worker grava seu snapshot no próprio arquivo e o leitor os
-mescla. `dump()` grava de forma atômica (temp + rename); `aggregate()` faz glob dos arquivos, pula os
-obsoletos (workers mortos) e soma as séries correspondentes:
+O endpoint embutido faz a mescla por worker para você. Para guardar snapshots em outro lugar — outro
+processo, um sidecar — `dump()` grava um atomicamente (temp + rename, só para o dono `0600` por
+padrão):
 
 ```php
-use Bootgly\ACI\Observability;
 use Bootgly\ACI\Observability\Exporters\JSON;
 
-$dir = sys_get_temp_dir() . '/bootgly-observability';
-
-// em cada worker, ao ser scrapeado:
 $O->dump(new JSON, "$dir/worker-" . getmypid() . ".json");
-
-// no handler de /metrics:
-$Cluster = Observability::aggregate("$dir/worker-*.json", maxAge: 60.0);
-echo (new JSON)->export($Cluster);
 ```
 
-`merge()` soma valores de counter/gauge e adiciona buckets/sum/count de histogram para séries com o
-mesmo nome **e** labels; séries com labels diferentes ficam lado a lado.
+`Snapshot->merge()` soma valores de counter/gauge e adiciona buckets/sum/count de histogramas para
+séries com o mesmo nome **e** labels; séries com labels diferentes ficam lado a lado.
 
 > [!NOTE]
-> Com um worker isso é exato. Para vários workers, a rota do demo também registra um dump periódico
-> por-worker (um `Timer`), então cada worker atualiza num intervalo — não só quando é o que recebeu o
-> scrape. Arquivos mais antigos que `maxAge` (ex.: workers mortos) são ignorados.
+> `Observability::aggregate()` — um glob-e-merge de arquivos de dump — está depreciado desde a 1.4.0:
+> o endpoint embutido mescla os workers sozinho, e nunca deixa um contador voltar quando um worker
+> sai. Ele fica até a 2.0.
 
 ## Faça scrape com o Prometheus
 
-`/metrics` já fala Prometheus — aponte um scraper para ele:
+Aponte um job de scrape para o endpoint — com o token num arquivo, nunca no próprio job:
 
 ```yaml
 # prometheus.yml
 scrape_configs:
   - job_name: bootgly
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/bootgly.token
     static_configs:
-      - targets: ['127.0.0.1:8082']
+      - targets: ['10.0.0.8:8080']
 ```
 
-O exporter `Prometheus` também é usável diretamente — cabeçalhos `# HELP`/`# TYPE`, uma linha por
-série, histogramas expandidos em `_bucket`/`_sum`/`_count`:
+No mesmo host, com a política padrão (loopback, sem token), só `static_configs` basta.
+
+O exporter `Prometheus` também pode ser usado diretamente — cabeçalhos `# HELP`/`# TYPE`, uma linha
+por série, histogramas expandidos em `_bucket`/`_sum`/`_count`:
 
 ```php
 use Bootgly\ACI\Observability\Exporters\Prometheus;
@@ -372,12 +470,12 @@ echo $O->export(new Prometheus);
 # http_requests_total{method="GET"} 5
 ```
 
-Passe `new Prometheus(namespace: 'bootgly')` para prefixar todo nome de métrica.
+Passe `new Prometheus(namespace: 'bootgly')` para prefixar o nome de toda métrica.
 
 ## Faça push com OpenTelemetry (OTLP)
 
-Para pipelines de push, codifique o snapshot como OTLP/HTTP JSON e faça POST para um collector. O
-encoder é puro (ACI — counter → `sum`, gauge → `gauge`, histogram → `histogram`):
+Para pipelines de push, codifique o snapshot como OTLP/HTTP JSON e faça POST num collector. O encoder
+é puro (ACI — counter → `sum`, gauge → `gauge`, histogram → `histogram`):
 
 ```php
 use Bootgly\ACI\Observability\Exporters\OTLP;
@@ -385,19 +483,21 @@ use Bootgly\ACI\Observability\Exporters\OTLP;
 $body = $O->export(new OTLP(service: 'my-service'));
 ```
 
-O Bootgly traz um script de envio pronto que mescla os arquivos por-worker e faz um POST — rode-o
-num intervalo (cron / systemd-timer):
+O Bootgly traz um script de envio pronto que mescla os snapshots dos workers do servidor em execução —
+como o endpoint faz — e faz um POST. Rode-o num intervalo (cron / systemd-timer), a partir da raiz do
+Bootgly, como o usuário de runtime do servidor (o diretório de snapshots é só do dono):
 
 ```bash
-cd /caminho/para/bootgly
+cd /path/to/bootgly
 OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 \
 OTEL_SERVICE_NAME=my-service \
 php scripts/observability-ship.php
 # observability-ship: POST http://collector:4318/v1/metrics → HTTP 200
 ```
 
-O servidor mantém os arquivos por-worker frescos via o `Timer` de dump periódico, então o script
-sempre tem dados atuais — sem precisar de scrape.
+Ele lê a única instância de servidor em `storage/observability/`; com várias, nomeie a que deve ser
+enviada com `BOOTGLY_OBSERVABILITY_DIR`. O servidor precisa rodar com o endpoint de métricas ligado —
+é aí que os workers gravam os snapshots, haja scrape ou não.
 
 ## Referência
 
@@ -419,16 +519,72 @@ Observability->export (Exporter $Exporter): string
 Codifica o snapshot atual através de um exporter (atalho para `$Exporter->export($this->gather())`).
 
 ```php
-Observability->dump (Exporter $Exporter, string $path): bool
+Observability->dump (Exporter $Exporter, string $path, int $permissions = 0600, bool $durable = true): bool
 ```
-Faz gather, codifica e grava o snapshot de forma atômica em `$path` (criando o diretório). Usado por
-cada worker com um caminho por-PID.
+Faz gather, codifica e grava o snapshot de forma atômica em `$path` (temp + rename, criando o
+diretório), com modo `$permissions` (só para o dono por padrão). `$durable: false` pula a
+sincronização com o disco — para um snapshot regravado a cada poucos segundos.
 
 ```php
 Observability::aggregate (string $pattern, float $maxAge = 0.0): Snapshot
 ```
-Lê e mescla todo snapshot JSON que casa com o glob `$pattern`; quando `$maxAge > 0`, arquivos mais
-antigos que isso (em segundos) são ignorados.
+**Depreciado desde a 1.4.0** (removido na 2.0) — o endpoint de métricas do servidor HTTP mescla os
+workers sozinho. Lê e mescla todo snapshot JSON que casa com o glob `$pattern`; quando `$maxAge > 0`,
+arquivos mais antigos que isso (em segundos) são ignorados.
+
+```php
+new Bootgly\WPI\Nodes\HTTP_Server_CLI\Access (array $allow = ['127.0.0.0/8', '::1'], null|string $token = null)
+```
+Quem pode fazer scrape do endpoint de métricas (`HTTP_Server_CLI\Configs(Access:)`). `$allow` lista
+literais de IP e faixas CIDR (IPv4, IPv6, IPv4-mapeado) dos peers de socket permitidos; `$token` é o
+token Bearer que todo scrape precisa carregar — um `b64token` da RFC 6750 com pelo menos
+`Access::LENGTH` (32) caracteres. Lança `InvalidArgumentException` com `$allow` vazio ou malformado,
+um token curto ou malformado, ou faixas que cobrem todo IPv4 ou todo IPv6 sem token. O token nunca
+aparece num dump nem num trace. `$allow` é público; `$guarded` diz se um token é exigido.
+
+```php
+Access->authorize (string $peer, string $token, bool $forwarded): bool
+```
+Decide um scrape: o peer do socket precisa cair em `$allow`; com token definido, `$token` (a
+credencial Bearer que a requisição trouxe, `''` se nenhuma) precisa ser igual a ele, comparado em
+tempo constante; sem token, uma requisição `$forwarded` (que carrega um cabeçalho de encaminhamento)
+é recusada.
+
+```php
+new Bootgly\WPI\Nodes\HTTP_Server_CLI\Census (string $directory)
+```
+Os snapshots por worker de uma instância de servidor (`storage/observability/<instância>/`), como o
+endpoint e o script de envio os leem. `$directory` é público; constantes `INTERVAL` (5 s entre
+gravações), `AGE` (30 s, depois dos quais o arquivo de um worker morto guarda só os contadores),
+`KEEP` (300 s em que uma dobra é lembrada), `BYTES` (maior arquivo lido).
+
+```php
+Census->write (Snapshot $Snapshot): bool
+```
+Grava o snapshot deste worker em `worker-<pid>.json` (`0600`, atômico). Nunca cria o diretório: uma
+gravação num diretório ausente retorna `false`.
+
+```php
+Census->merge (Snapshot $Live): Snapshot
+```
+Mescla o snapshot ao vivo de um worker com o arquivo de cada outro worker e os totais aposentados.
+Fora de um worker (o script de envio), passe um `new Snapshot` vazio.
+
+```php
+Census->fold (array $PIDs): int
+```
+Só no master: dobra os contadores e histogramas de cada worker fora de `$PIDs` em `retired.json` e
+remove o arquivo dele; retorna quantos foram dobrados.
+
+```php
+Census->clear (): void
+```
+Esvazia o diretório: arquivos dos workers, totais aposentados e arquivos temporários que sobraram.
+
+```php
+Census->remove (): bool
+```
+Esvazia e remove o diretório; `true` quando ele deixou de existir.
 
 ```php
 new Counter (string $name, string $help = '', array $labels = [], null|Closure $observe = null)

@@ -30,7 +30,7 @@ return new Project(
 
 `load()` reads the standard router folder (`router/router.index.php` + `router/routes/<Name>.routes.php`) — the same convention as any WPI project. `start()` wires the events, applies the view conventions and boots the server.
 
-`configure()` takes **Configs** — the same typed value objects every WPI node takes. One `Web\App\Configs` carries every option of the underlying `HTTP_Server_CLI\Configs` (bind address, workers, TLS or Auto-TLS, privilege dropping, HTTP/2, health endpoint, connection caps, selector headroom, idle timeout, worker memory budget, worker recycling) with the platform defaults filled in — `host: '0.0.0.0'`, `port: 8080`, `workers: 2`, `health: '/health'` — plus the three shell concerns, `Middlewares`, `Resources` and `deferredTimeout`. Nothing is required: `$App->configure()` alone boots on the defaults. Named arguments only — a positional `new Configs('0.0.0.0', 8080)` raises a `TypeError`.
+`configure()` takes **Configs** — the same typed value objects every WPI node takes. One `Web\App\Configs` carries every option of the underlying `HTTP_Server_CLI\Configs` (bind address, workers, TLS or Auto-TLS, privilege dropping, HTTP/2, health endpoint, connection caps, selector headroom, idle timeout, worker memory budget, worker recycling, transport metrics and the metrics endpoint) with the platform defaults filled in — `host: '0.0.0.0'`, `port: 8080`, `workers: 2`, `health: '/health'` — plus the three shell concerns, `Middlewares`, `Resources` and `deferredTimeout`. Nothing is required: `$App->configure()` alone boots on the defaults. Named arguments only — a positional `new Configs('0.0.0.0', 8080)` raises a `TypeError`.
 
 > [!WARNING]
 > **Breaking: the flat named parameters are gone.** `configure(port: 8080, middlewares: [...])` no longer exists, with no alias — the App follows the WPI nodes, which moved to typed Configs in `1.0.0-rc.1`. Wrap the same options in a `Web\App\Configs`: `middlewares:` becomes `Middlewares:`, `resources:` becomes `Resources:`, and `secure: new AutoTLS(...)` becomes `AutoTLS: new AutoTLS(...)` (`secure:` keeps the manual TLS context only).
@@ -406,6 +406,9 @@ public function __construct (
    int $maxRequests = 0,
    float $jitter = 0.1,
    int|string $maxMemory = 0,
+   bool $collectors = false,
+   null|string $metrics = null,
+   null|Access $Access = null,
    null|array $Middlewares = null,
    null|array $Resources = null,
    null|int|float $deferredTimeout = null
@@ -433,6 +436,9 @@ Extends `HTTP_Server_CLI\Configs` and carries every one of its options — the w
 | `maxRequests` | `int` | `0` | Requests a worker dispatches before it recycles — its replacement is forked at once while it drains; `0` never recycles. |
 | `jitter` | `float` | `0.1` | Spread of each worker's own limit around `maxRequests` (`0.1` = ±10%), so workers do not recycle together; from `0` to `1`. |
 | `maxMemory` | `int\|string` | `0` | Real memory (`memory_get_usage(true)`) past which a worker recycles — bytes, or a size such as `'512M'`. Must lie between what a worker starts with and `memory_limit`, or `start()` refuses to start; `0` keeps it off. |
+| `collectors` | `bool` | `false` | Transport and event-loop-lag metrics in each worker; implied by `metrics`. |
+| `metrics` | `null\|string` | `null` | Built-in metrics endpoint path (e.g. `'/metrics'`), answered before any middleware with every worker's metrics in Prometheus text, to the scrapers `Access` allows. `null` keeps it off. See the [HTTP server](/manual/WPI/HTTP/HTTP_Server_CLI/) manual. |
+| `Access` | `null\|Access` | `null` (= loopback, no token) | Who may scrape `metrics` — socket peers and an optional Bearer token. Only with `metrics`. |
 | `Middlewares` | `null\|array<int,Middleware>` | `null` | Replaces the default middleware stack wholesale; `null` keeps it. |
 | `Resources` | `null\|array<string,Closure>` | `null` | Extra response resources (name => factory), merged with the automatic Database/KV — explicit entries win. |
 | `deferredTimeout` | `null\|int\|float` | `null` (= server default) | Seconds a deferred response may take before it is cancelled. |

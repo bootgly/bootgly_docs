@@ -30,7 +30,7 @@ return new Project(
 
 `load()` lê a pasta de router padrão (`router/router.index.php` + `router/routes/<Name>.routes.php`) — a mesma convenção de qualquer projeto WPI. `start()` conecta os eventos, aplica as convenções de views e inicializa o servidor.
 
-`configure()` recebe **Configs** — os mesmos value objects tipados que todo node WPI recebe. Um `Web\App\Configs` carrega toda opção do `HTTP_Server_CLI\Configs` subjacente (endereço de bind, workers, TLS ou Auto-TLS, privilege dropping, HTTP/2, endpoint de health, limites de conexão, headroom do selector, timeout de ociosidade, orçamento de memória do worker, reciclagem de workers) com os defaults da plataforma preenchidos — `host: '0.0.0.0'`, `port: 8080`, `workers: 2`, `health: '/health'` — mais os três concerns do shell, `Middlewares`, `Resources` e `deferredTimeout`. Nada é obrigatório: `$App->configure()` sozinho inicializa com os defaults. Apenas named arguments — um `new Configs('0.0.0.0', 8080)` posicional levanta um `TypeError`.
+`configure()` recebe **Configs** — os mesmos value objects tipados que todo node WPI recebe. Um `Web\App\Configs` carrega toda opção do `HTTP_Server_CLI\Configs` subjacente (endereço de bind, workers, TLS ou Auto-TLS, privilege dropping, HTTP/2, endpoint de health, limites de conexão, headroom do selector, timeout de ociosidade, orçamento de memória do worker, reciclagem de workers, métricas de transporte e o endpoint de métricas) com os defaults da plataforma preenchidos — `host: '0.0.0.0'`, `port: 8080`, `workers: 2`, `health: '/health'` — mais os três concerns do shell, `Middlewares`, `Resources` e `deferredTimeout`. Nada é obrigatório: `$App->configure()` sozinho inicializa com os defaults. Apenas named arguments — um `new Configs('0.0.0.0', 8080)` posicional levanta um `TypeError`.
 
 > [!WARNING]
 > **Breaking: os named parameters planos se foram.** `configure(port: 8080, middlewares: [...])` não existe mais, sem alias — o App segue os nodes WPI, que migraram para Configs tipados em `1.0.0-rc.1`. Embrulhe as mesmas opções em um `Web\App\Configs`: `middlewares:` vira `Middlewares:`, `resources:` vira `Resources:`, e `secure: new AutoTLS(...)` vira `AutoTLS: new AutoTLS(...)` (`secure:` fica só com o contexto TLS manual).
@@ -406,6 +406,9 @@ public function __construct (
    int $maxRequests = 0,
    float $jitter = 0.1,
    int|string $maxMemory = 0,
+   bool $collectors = false,
+   null|string $metrics = null,
+   null|Access $Access = null,
    null|array $Middlewares = null,
    null|array $Resources = null,
    null|int|float $deferredTimeout = null
@@ -433,6 +436,9 @@ Estende `HTTP_Server_CLI\Configs` e carrega todas as opções dele — o orçame
 | `maxRequests` | `int` | `0` | Requisições que um worker despacha antes de reciclar — o substituto é criado por fork na hora enquanto ele drena; `0` nunca recicla. |
 | `jitter` | `float` | `0.1` | Dispersão do limite próprio de cada worker em torno de `maxRequests` (`0.1` = ±10%), para que os workers não reciclem juntos; de `0` a `1`. |
 | `maxMemory` | `int\|string` | `0` | Memória real (`memory_get_usage(true)`) acima da qual um worker recicla — bytes, ou um tamanho como `'512M'`. Precisa ficar entre a memória com que um worker sobe e o `memory_limit`, senão o `start()` se recusa a subir; `0` o mantém desligado. |
+| `collectors` | `bool` | `false` | Métricas de transporte e de atraso do event loop em cada worker; implícito em `metrics`. |
+| `metrics` | `null\|string` | `null` | Caminho do endpoint de métricas embutido (ex.: `'/metrics'`), respondido antes de qualquer middleware com as métricas de todos os workers em texto Prometheus, aos scrapers que `Access` permite. `null` o mantém desligado. Veja o manual do [servidor HTTP](/manual/WPI/HTTP/HTTP_Server_CLI/). |
+| `Access` | `null\|Access` | `null` (= loopback, sem token) | Quem pode fazer scrape de `metrics` — peers de socket e um token Bearer opcional. Só junto de `metrics`. |
 | `Middlewares` | `null\|array<int,Middleware>` | `null` | Substitui a stack de middlewares padrão por inteiro; `null` a mantém. |
 | `Resources` | `null\|array<string,Closure>` | `null` | Response resources extras (nome => factory), mesclados com os Database/KV automáticos — entradas explícitas vencem. |
 | `deferredTimeout` | `null\|int\|float` | `null` (= default do servidor) | Segundos que uma resposta deferred pode levar antes de ser cancelada. |

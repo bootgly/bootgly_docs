@@ -182,7 +182,10 @@ $Server->configure(
       maxWorkerPendingBytes: 64 * 1024 * 1024, // 64 MiB (default) — worker memory budget: bodies, route cache, pending output
       maxRequests: 0,                  // 0 (default, off) — requests after which a worker is recycled
       jitter: 0.1,                     // 0.1 (default) — each worker's own limit lies within ±10% of maxRequests
-      maxMemory: 0                     // 0 (default, off) — real memory (bytes, or a size like '512M') past which a worker is recycled
+      maxMemory: 0,                    // 0 (default, off) — real memory (bytes, or a size like '512M') past which a worker is recycled
+      collectors: false,               // false (default) — transport and loop-lag metrics in each worker
+      metrics: null,                   // null — the built-in metrics endpoint is opt-in
+      Access: null                     // null — with metrics on: this host's loopback addresses, no token
    ),
    new RequestConfigs(
       maxFileSize: 500 * 1024 * 1024,         // 500 MB (default) — max size per uploaded file part
@@ -595,6 +598,58 @@ $Server->configure(
 
 > [!WARNING]
 > Tanto `user` quanto `group` requerem a extensão PHP `posix` e o processo deve ser iniciado como root.
+
+### Endpoint de métricas
+
+`metrics:` liga um endpoint embutido que serve as métricas de todos os workers, mescladas, em texto
+Prometheus (v0.0.4) — ou como o documento do exporter JSON quando o `Accept` da requisição cita
+`application/json`:
+
+```php
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Access;
+
+$Server->configure(
+   new ServerConfigs(
+      host: '0.0.0.0',
+      port: 8080,
+      workers: 4,
+      metrics: '/metrics',
+      // Quem pode fazer scrape — por padrão só os endereços de loopback deste host, sem token
+      Access: new Access(allow: ['10.0.0.0/8'], token: getenv('METRICS_TOKEN') ?: null)
+   )
+);
+```
+
+- **Antes do pipeline de middlewares.** Como em `health`, uma requisição ao caminho — com barras
+  finais e qualquer query — nunca chega a um middleware nem a uma rota. `GET` e `HEAD` fazem o
+  scrape; qualquer outro método recebe `404`. Todo scrape que ele responde leva `Cache-Control: no-store`.
+- **A política vê o peer do socket**, nunca um endereço que um cabeçalho carrega. O peer precisa cair
+  em `allow`; com token definido, a requisição precisa trazê-lo como `Authorization: Bearer <token>`
+  (comparado em tempo constante). Sem token, uma requisição que carrega um cabeçalho de
+  encaminhamento (`Forwarded`, `X-Forwarded-For`, `X-Real-IP`, `Via`, …) é recusada: ela veio por um
+  proxy, cujo próprio endereço é o peer.
+- **Um scrape recusado é um `404` com corpo vazio** — nenhuma métrica, e a mesma resposta para um
+  token errado e para um ausente.
+- **Nenhuma política que o abra para todos.** Faixas que cobrem todo IPv4 ou todo IPv6 sem token
+  lançam `InvalidArgumentException` ao montar o `Access`; um token com menos de 32 caracteres ou fora
+  do alfabeto `b64token` da RFC 6750 também. Sem token o servidor registra um aviso ao iniciar,
+  citando o caminho e os endereços permitidos.
+- **O que é exportado.** `metrics` liga `collectors`, e cada worker registra as métricas de requisição
+  HTTP (`Telemetry`), a menos que a aplicação já as tenha ligado. O registro é
+  `Observability::$Instance` — instrumentos que a aplicação empurra nele também são exportados.
+- **Os workers se mesclam por arquivos.** Cada worker grava o seu snapshot em
+  `storage/observability/<instância>/worker-<pid>.json` (`0600`, atômico) a cada 5 segundos e quando
+  para; o master cria esse diretório (`0700`) antes do fork, se recusa a iniciar quando ele é um link,
+  pertence a outro usuário ou está aberto a outros, e o remove numa parada ordenada. Um scrape mescla
+  o registro ao vivo do worker que responde — gravado antes no próprio arquivo, então o próximo
+  scrape nunca mostra menos — com os arquivos dos outros workers; os contadores e
+  histogramas de um worker que saiu são dobrados pelo master nos totais aposentados da instância,
+  então os contadores mesclados nunca voltam. Um worker que morre sem parar perde no máximo os
+  últimos 5 segundos; um restart ou reload começa os totais do zero.
+- **Desligado por padrão**, e desligado custa uma comparação com `null` por requisição.
+
+As receitas de scrape — job do Prometheus, proxy reverso, containers, push OTLP — estão no guia de
+[Observabilidade](/guide/observability).
 
 ## Eventos
 
@@ -1352,6 +1407,9 @@ O servidor em si. Somente argumentos nomeados — o primeiro slot do construtor 
 | `maxRequests` | `int` | `0` (= desligado) | Requisições após as quais um worker é reciclado — substituído na hora, enquanto drena como num reload. Cada requisição que uma conexão keep-alive carrega conta uma vez, e cada stream HTTP/2. Um substituto cujo antecessor no slot ainda drena segura a sua reciclagem até ele sair. Negativo lança `InvalidArgumentException`. Define `TCP_Server_CLI::$maxRequests`. Veja [Reciclagem de workers](#reciclagem-de-workers). |
 | `jitter` | `float` | `0.1` | Dispersão do limite próprio de cada worker em torno de `maxRequests`, como fração de `0` a `1` (`0.1` = ±10%): cada worker sorteia dentro da sua própria faixa, então os workers nunca reciclam juntos. Fora de `0`–`1` lança `InvalidArgumentException`. Define `TCP_Server_CLI::$jitter`. |
 | `maxMemory` | `int\|string` | `0` (= desligado) | Memória real (`memory_get_usage(true)`) acima da qual um worker é reciclado, verificada a cada requisição que ele despacha. Bytes, ou um tamanho em texto (`'512M'`, `'1.5 GB'`) lido por `Bootgly\ABI\Code\__String\Bytes::parse()`. Um valor negativo ou malformado lança `InvalidArgumentException`; o `start()` recusa um que não esteja acima da memória com que um worker começa ou abaixo do `memory_limit`, e um `reload` desliga um teto assim em vez disso. Um substituto cujo antecessor no slot ainda drena pode ficar acima dele até o antecessor sair. Define `TCP_Server_CLI::$maxMemory`. |
+| `collectors` | `bool` | `false` | Registra as métricas de transporte e de atraso do event loop de cada worker em `Observability::$Instance`. Veja o guia de [Observabilidade](/guide/observability). Implícito em `metrics`. |
+| `metrics` | `null\|string` | `null` | Caminho do endpoint de métricas embutido (ex.: `'/metrics'`): as métricas de todos os workers, mescladas, em texto Prometheus — ou JSON com `Accept: application/json` — respondidas antes do pipeline de middlewares aos scrapers que `Access` permite. Um único caminho absoluto exato sem query, fragmento, espaço, segmento vazio ou barra final, diferente de `health`; qualquer outra coisa lança `InvalidArgumentException`. Liga `collectors`. `null` o mantém desligado. Veja [Endpoint de métricas](#endpoint-de-métricas). |
+| `Access` | `null\|Access` | `null` (= loopback, sem token) | Quem pode fazer scrape de `metrics`: os peers de socket (`allow`) e um token Bearer opcional. Passado sem `metrics`, lança `InvalidArgumentException`. |
 
 ### `Request\Configs`
 
