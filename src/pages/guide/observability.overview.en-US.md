@@ -102,7 +102,9 @@ What the endpoint does:
 - **Everything a worker measures.** Turning it on turns `collectors` on (transport and loop-lag
   series), and each worker records the HTTP request metrics (`Telemetry`) unless your application
   already booted them on its registry. The registry is `Observability::$Instance`, with the
-  `Process` and `Runtime` collectors — any instrument you push onto it is exported too.
+  `Process` and `Runtime` collectors — any instrument you push onto it is exported too. While the
+  request metrics record, routes declared with `cache:` run their handler on every request (see
+  [Record HTTP request metrics](#record-http-request-metrics)).
 - **Never cached**: every scrape it answers carries `Cache-Control: no-store`.
 - **Off costs nothing measurable**: with `metrics: null` the only work left is one `null` compare per
   request.
@@ -362,8 +364,9 @@ one, and why a load test that "showed nothing" may simply never have filled the 
 
 ## Record HTTP request metrics
 
-`Telemetry` records per-request metrics by listening to the HTTP server's request-lifecycle events —
-one `boot()` call wires it onto a registry:
+`Telemetry` records per-request metrics through the HTTP server's request admission — the server
+hands it each request as it arrives and reports back when the request ends. One `boot()` call wires
+it onto a registry:
 
 ```php
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\Telemetry;
@@ -381,6 +384,8 @@ It records `http_requests_total`, `http_responses_total{class}` (`2xx`, `4xx`, �
 > became observable, still counts as a request: it increments `http_requests_total`, observes a
 > duration, and leaves `http_requests_in_flight`. But it has no status, and Bootgly does not
 > invent one — there is no synthetic `499` — so it adds nothing to `http_responses_total`.
+> A request a `Received` listener refuses is answered, though — `500`, or `503` for a worker
+> budget refusal — and counts under that class.
 >
 > The difference is therefore a real signal rather than a bookkeeping error:
 >
@@ -394,11 +399,16 @@ It records `http_requests_total`, `http_responses_total{class}` (`2xx`, `4xx`, �
 > both point at the same requests.
 
 > [!NOTE]
-> The server's request events are `isSet`-guarded at the emit site, so they cost **nothing** until a
-> listener is registered — the hot path is unaffected when telemetry is off. With telemetry on, the
-> per-request recording is allocation-light (counters/gauge are plain accumulators exposed by
-> *observable* instruments; only the duration histogram records per request). Duration pairs the
-> Received→Handled events and is exact for synchronous responses.
+> Until `boot()` the server admits nothing — the hot path is unaffected when telemetry is off. With
+> telemetry on, every request is tracked from its admission to its end, synchronous, deferred or
+> cancelled, so its duration is exact either way; the per-request recording is allocation-light
+> (counters/gauge are plain accumulators exposed by *observable* instruments; only the duration
+> histogram records per request).
+>
+> Telemetry does not switch on the public `Received`/`Handled` events: its own listeners on them are
+> passive (see [Listen without switching work on](/guide/events/overview/#listen-without-switching-work-on)).
+> It does keep routes declared with `cache:` out of the route cache — a tracked request always runs
+> its handler.
 
 ## Export a snapshot
 
@@ -654,10 +664,11 @@ strings. Shipped to a collector by `scripts/observability-ship.php`.
 ```php
 new Bootgly\WPI\Nodes\HTTP_Server_CLI\Telemetry (Observability $Observability)
 ```
-Registers HTTP request instruments on the registry; `boot(): void` attaches the
-`Request\Events::Received`/`Handled` listeners that record `http_requests_total`,
-`http_responses_total{class}`, `http_request_duration_seconds` and `http_requests_in_flight`. Off
-until `boot()` (the server's guarded emit sites cost nothing when no listener is attached).
+Registers HTTP request instruments on the registry; `boot(): void` registers it on the server's
+request admission — plus passive `Request\Events::Received`/`Handled` listeners for pairs your own
+code emits by hand — to record `http_requests_total`, `http_responses_total{class}`,
+`http_request_duration_seconds` and `http_requests_in_flight`. Off until `boot()` (the server admits
+no request while nothing observes admission).
 
 - **Layering** — `ACI\Observability` depends only on ABI and itself; `Collectors` read PHP builtins
   and `/proc/self`, never `ACI\Process` or any `WPI` class. The server feeds it through observable

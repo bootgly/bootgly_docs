@@ -331,8 +331,10 @@ não tivesse a opção `cache`:
   `intercept()` de um grupo. O replay do cache pula o handler, então uma rota
   cujos middlewares precisam rodar em toda requisição nunca é armazenada.
 - **O servidor tem um middleware global** — qualquer entrada em
-  `SAPI::$Middlewares`, ou um listener de `Request\Events::Received` /
-  `Request\Events::Handled`, desliga o cache para todas as rotas.
+  `SAPI::$Middlewares`, um listener de `Request\Events::Received` /
+  `Request\Events::Handled` (exceto um registrado como `passive`), ou as
+  métricas de requisição (`metrics:` ligado, ou uma `Telemetry` com `boot()`)
+  desliga o cache para todas as rotas.
 - **A requisição veio por um proxy** — uma requisição com `X-Forwarded-For`,
   `X-Forwarded-Proto` ou `X-Real-IP` — ou com um `header`/`relay` configurado num
   [TrustedProxy](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/overview/#trustedproxy),

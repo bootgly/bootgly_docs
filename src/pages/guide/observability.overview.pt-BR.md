@@ -105,7 +105,9 @@ O que o endpoint faz:
 - **Tudo o que um worker mede.** Ligá-lo liga `collectors` (séries de transporte e de atraso do loop),
   e cada worker registra as métricas de requisição HTTP (`Telemetry`), a menos que a sua aplicação já
   as tenha ligado no registro dela. O registro é `Observability::$Instance`, com os collectors
-  `Process` e `Runtime` — qualquer instrumento que você empurrar nele também é exportado.
+  `Process` e `Runtime` — qualquer instrumento que você empurrar nele também é exportado. Enquanto as
+  métricas de requisição registram, as rotas declaradas com `cache:` rodam o handler em toda
+  requisição (veja [Registre métricas de requisição HTTP](#registre-métricas-de-requisição-http)).
 - **Nunca em cache**: todo scrape que ele responde leva `Cache-Control: no-store`.
 - **Desligado não custa nada mensurável**: com `metrics: null` o único trabalho que sobra é uma
   comparação com `null` por requisição.
@@ -368,8 +370,9 @@ ter enchido as filas.
 
 ## Registre métricas de requisição HTTP
 
-`Telemetry` registra métricas por requisição ouvindo os eventos de ciclo de vida da requisição do
-servidor HTTP — uma chamada `boot()` o conecta a um registro:
+`Telemetry` registra métricas por requisição pela admissão de requisições do servidor HTTP — o
+servidor entrega cada requisição a ela quando chega e avisa quando a requisição termina. Uma chamada
+`boot()` o conecta a um registro:
 
 ```php
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\Telemetry;
@@ -387,7 +390,8 @@ Ele registra `http_requests_total`, `http_responses_total{class}` (`2xx`, `4xx`,
 > resposta se tornar observável, continua contando como requisição: incrementa
 > `http_requests_total`, tem a duração observada e sai de `http_requests_in_flight`. Mas ela não
 > tem status, e o Bootgly não inventa um — não existe `499` sintético —, então ela não soma nada
-> em `http_responses_total`.
+> em `http_responses_total`. Já uma requisição que um listener de `Received` recusa é
+> respondida — `500`, ou `503` numa recusa do orçamento do worker — e conta nessa classe.
 >
 > A diferença é, portanto, um sinal real e não um erro de contabilidade:
 >
@@ -401,12 +405,16 @@ Ele registra `http_requests_total`, `http_responses_total{class}` (`2xx`, `4xx`,
 > com o histograma de duração, já que ambos apontam para as mesmas requisições.
 
 > [!NOTE]
-> Os eventos de requisição do servidor são protegidos por `isSet` no ponto de emissão, então custam
-> **nada** até um listener ser registrado — o hot path não é afetado quando a telemetria está
-> desligada. Com a telemetria ligada, o registro por requisição é leve em alocação (counters/gauge
-> são acumuladores escalares expostos por instrumentos *observáveis*; só o histograma de duração
-> registra por requisição). A duração emparelha os eventos Received→Handled e é exata para respostas
-> síncronas.
+> Até o `boot()` o servidor não admite nada — o hot path não é afetado quando a telemetria está
+> desligada. Com a telemetria ligada, toda requisição é acompanhada da admissão até o fim, síncrona,
+> adiada ou cancelada, então a duração é exata em qualquer caso; o registro por requisição é leve em
+> alocação (counters/gauge são acumuladores escalares expostos por instrumentos *observáveis*; só o
+> histograma de duração registra por requisição).
+>
+> A telemetria não liga os eventos públicos `Received`/`Handled`: os listeners dela nesses eventos
+> são passivos (veja [Escute sem ligar trabalho extra](/guide/events/overview/#escute-sem-ligar-trabalho-extra)).
+> Ela mantém as rotas declaradas com `cache:` fora do cache de rotas — uma requisição acompanhada
+> sempre roda o handler.
 
 ## Exporte um snapshot
 
@@ -666,10 +674,11 @@ counters → `sum` cumulativo monotônico, gauges → `gauge`, histogramas → `
 ```php
 new Bootgly\WPI\Nodes\HTTP_Server_CLI\Telemetry (Observability $Observability)
 ```
-Registra os instrumentos de requisição HTTP no registro; `boot(): void` anexa os listeners de
-`Request\Events::Received`/`Handled` que registram `http_requests_total`, `http_responses_total{class}`,
-`http_request_duration_seconds` e `http_requests_in_flight`. Desligado até `boot()` (os pontos de
-emissão protegidos do servidor não custam nada quando nenhum listener está anexado).
+Registra os instrumentos de requisição HTTP no registro; `boot(): void` a registra na admissão de
+requisições do servidor — mais listeners passivos de `Request\Events::Received`/`Handled` para pares
+que o seu próprio código emite à mão — para registrar `http_requests_total`,
+`http_responses_total{class}`, `http_request_duration_seconds` e `http_requests_in_flight`. Desligado
+até `boot()` (o servidor não admite requisições enquanto nada observa a admissão).
 
 - **Camadas** — `ACI\Observability` depende apenas do ABI e de si mesmo; os `Collectors` leem builtins
   do PHP e `/proc/self`, nunca `ACI\Process` ou qualquer classe `WPI`. O servidor o alimenta através de

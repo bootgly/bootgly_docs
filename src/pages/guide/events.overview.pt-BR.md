@@ -119,6 +119,47 @@ Com o que você pode contar:
 - Quando o último listener de um evento sai, o evento volta a não ser observado: `check()`
   responde `false` e os pontos de emissão voltam ao caminho de zero alocação.
 
+## Escute sem ligar trabalho extra
+
+Alguns pontos de emissão fazem mais do que entregar quando o evento tem listener. Os
+`Received` e `Handled` do servidor HTTP são os que vêm no framework: um listener em qualquer
+um deles liga trabalho extra para **todo** request — a resposta dele é protegida e as rotas
+declaradas com `cache:` deixam de ser servidas pelo cache de rotas — e um listener de
+`Received` ainda faz cada request ser acompanhado até terminar. Quando o seu listener só
+precisa das emissões que acontecem de qualquer jeito — um par que o seu próprio código emite
+à mão, ou um que outro listener pede — registre-o como `passive`:
+
+```php
+use Bootgly\ABI\Events\Emission;
+use Bootgly\ABI\Events\Emitter;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Request\Events;
+
+Emitter::$Instance->listen(Events::Received, function (Emission $Emission) {
+   [$Request] = $Emission->payload;
+
+   error_log("received: {$Request->URI}");
+}, passive: true);
+```
+
+Um listener passivo recebe as entregas como qualquer outro — mesma ordem de prioridade, pode
+parar a propagação, `once` funciona com ele — mas não **demanda** o evento:
+
+- `emit()` entrega a ele e `check()` o conta.
+- `$Emitter->demands` não: um evento só é chave ali enquanto pelo menos um dos listeners
+  dele não é passivo. Os eventos de request do servidor leem `demands`, então só com
+  listeners passivos eles nunca são emitidos — o listener acima não registra nada até que
+  outro listener demande `Received`, ou que o seu próprio código o emita.
+
+> [!WARNING]
+> Passivo é para listeners que só observam. Um listener que decide alguma coisa — recusa o
+> request lançando, para a propagação, altera a `Response` — não pode ser passivo: só com
+> listeners passivos o servidor nunca emite `Received`, então ele nunca rodaria, e só
+> passaria a rodar quando algum outro listener por acaso demandasse o evento.
+
+A [Telemetry](/guide/observability/overview/) de requests registra os listeners de
+`Received`/`Handled` dela assim: o servidor admite cada request direto nela, então ligar as
+métricas não liga o caminho dos eventos públicos.
+
 ## Eventos nativos
 
 Cada feature possui um enum `Events` próprio (`Feature\Events implements
@@ -240,6 +281,11 @@ falha alta, por design.
 | `Received` | o corpo do request está completo, antes do roteamento | `Request` |
 | `Handled` | a resposta foi produzida para o request | `Request`, `Response` |
 
+O servidor só emite esses dois enquanto o evento tem um listener que não é passivo. Um
+listener assim faz toda resposta ser protegida e tira as rotas `cache:` do cache de rotas, e
+um de `Received` ainda faz cada request ser acompanhado até terminar — veja
+[Escute sem ligar trabalho extra](#escute-sem-ligar-trabalho-extra).
+
 `Bootgly\WPI\Nodes\HTTP_Server_CLI\Request\Session\Events`:
 
 | Evento | Quando | Payload |
@@ -307,7 +353,9 @@ O que um **throw** de listener faz depende do contrato declarado pelo evento:
   o erro é reportado — `503`, sem relatório, para uma recusa do orçamento do worker —, os
   uploads dela são apagados e a conexão dela é fechada (no HTTP/2, só o stream dela é
   recusado), enquanto o worker continua atendendo as outras conexões; um listener pós-handling que
-  lança é substituído por uma única resposta de erro delimitada).
+  lança é substituído por uma única resposta de erro delimitada). Um listener que recusa é
+  registrado demandando, nunca passivo — veja
+  [Escute sem ligar trabalho extra](#escute-sem-ligar-trabalho-extra).
 - Um evento marcado com `Bootgly\ABI\Events\Emitter\Observing` é **apenas observado**:
   cada listener é isolado, então um Throwable nunca escapa do `emit()`, nunca cega
   listeners de prioridade menor e nunca aborta a entrega — ele é reportado via
@@ -326,12 +374,13 @@ de rodar.
 `Bootgly\ABI\Events\Emitter` — o barramento canônico vive em `Emitter::$Instance`.
 
 ```php
-public function listen (Event&UnitEnum $Event, Listener|Closure $Listener, int $priority = 0, bool $once = false): self
+public function listen (Event&UnitEnum $Event, Listener|Closure $Listener, int $priority = 0, bool $once = false, bool $passive = false): self
 ```
 
 Registra um listener para um evento. `$priority` maior roda primeiro; a ordem de registro
 desempata. Com `$once` o listener é removido logo antes da primeira entrega, então roda no
-máximo uma vez. Retorna o emitter para encadeamento.
+máximo uma vez. Com `$passive` o listener recebe as entregas como qualquer outro, mas não
+põe o evento em `$demands`. Retorna o emitter para encadeamento.
 
 ```php
 public function forget (Event&UnitEnum $Event, Listener|Closure $Listener): bool
@@ -341,14 +390,16 @@ Remove todos os registros de um listener em um evento e retorna se havia algum. 
 `Listener` é reconhecido por identidade; uma `Closure` por identidade, ou por igualdade
 quando são dois first-class callables do mesmo método no mesmo objeto. O listener não
 recebe mais nenhuma entrega, nem de uma emissão em andamento. Remover o último listener de
-um evento faz `check()` responder `false`.
+um evento faz `check()` responder `false`; remover o último que não é passivo tira o evento
+de `$demands`.
 
 ```php
 public function check (Event&UnitEnum $Event): bool
 ```
 
-Retorna se o evento tem pelo menos um listener registrado. Custa um `spl_object_id()` +
-`isSet()` — sem alocação. Combine com `emit()` em hot paths:
+Retorna se o evento tem pelo menos um listener registrado — passivos inclusive, então
+responde se `emit()` entregaria. Custa um `spl_object_id()` + `isSet()` — sem alocação.
+Combine com `emit()` em hot paths:
 `$Emitter->check($Event) && $Emitter->emit($Event, ...$payload);`.
 
 ```php
@@ -360,24 +411,42 @@ Despacha o evento de forma síncrona para seus listeners em ordem de prioridade.
 A emissão entrega aos listeners registrados quando ela começa, menos os removidos desde
 então.
 
+```php
+public protected(set) array $demands
+```
+
+Os eventos com pelo menos um listener que não é passivo, como `spl_object_id()` do case do
+enum → `true`. Leia-o no lugar de `check()` em um ponto de emissão cuja emissão liga
+trabalho além da entrega — `isSet($Emitter->demands[spl_object_id($Event)])` — para que um
+listener passivo nunca faça esse ponto emitir. `listen()`, `forget()` e as entregas únicas
+o mantêm em dia.
+
 ### `Listeners`
 
 `Bootgly\ABI\Events\Emitter\Listeners` — os listeners de um evento, por trás de
 `$Emitter->Listeners` (indexado pelo `spl_object_id()` do case do enum; um evento só tem
 chave enquanto tem listener). A propriedade `$entries` é legível: cada registro pelo seu
-id, em ordem de dispatch, como `[prioridade, listener, entrega única]`. Iterar a coleção
+id, em ordem de dispatch, como `[prioridade, listener, entrega única, passivo]`. A
+propriedade `$demanded` responde se pelo menos um registro não é passivo. Iterar a coleção
 entrega os listeners como uma lista, na mesma ordem.
 
 > [!WARNING]
-> Registre e remova por `Emitter::listen()` e `Emitter::forget()`. É o emitter que tira do
-> mapa uma coleção que ficou vazia: esvazie uma diretamente com os métodos abaixo e o
-> evento dela continua respondendo ao `check()` como observado.
+> Os métodos abaixo são do emitter: registre e remova por `Emitter::listen()` e
+> `Emitter::forget()`, que mantêm `$Listeners` e `$demands` em sincronia. Esvazie uma
+> coleção diretamente e o evento dela continua respondendo ao `check()` como observado (e
+> continua em `$demands`); adicione a uma diretamente e o registro nunca põe o evento em
+> `$demands` — os eventos de request do servidor só chegam a ele enquanto um listener
+> registrado por `listen()` os demanda —, mas, quando não é passivo, mantém essa demanda
+> depois que esses listeners são esquecidos.
 
 ```php
-public function add (Listener|Closure $Listener, int $priority = 0, bool $once = false): void
+public function add (Listener|Closure $Listener, int $priority = 0, bool $once = false, bool $passive = false): void
 ```
 
-Registra um listener depois de todos os registros de prioridade maior ou igual.
+Registra um listener depois de todos os registros de prioridade maior ou igual. Um registro
+passivo não torna a coleção `$demanded`. Só o `Emitter::listen()` registra uma demanda em
+`$demands`: um registro adicionado aqui diretamente nunca registra, mas um não passivo impede
+que uma demanda já registrada seja retirada.
 
 ```php
 public function remove (Listener|Closure $Listener): bool

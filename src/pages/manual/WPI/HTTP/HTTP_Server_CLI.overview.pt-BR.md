@@ -1056,7 +1056,7 @@ As três são **pay-for-use**. Uma requisição síncrona que ninguém observa n
 
 ### O exchange: o dono terminal de uma requisição
 
-Um `Exchange` só é aberto quando algo observa a admissão da requisição — por exemplo, ao subir a `Telemetry`. Ele chega ao estado terminal exatamente uma vez, tendo a requisição terminado com resposta ou sido cancelada:
+Um `Exchange` só é aberto quando algo observa a admissão da requisição — por exemplo, ao subir a `Telemetry`, ou um listener que não é `passive` em `Request\Events::Received`. Ele chega ao estado terminal exatamente uma vez, tendo a requisição terminado com resposta ou sido cancelada:
 
 ```php
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\Request\Exchange;

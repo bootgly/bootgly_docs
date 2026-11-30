@@ -118,6 +118,46 @@ What to count on:
 - When the last listener of an event is gone, the event is unobserved again: `check()`
   answers `false` and the emit sites are back to their zero-allocation path.
 
+## Listen without switching work on
+
+Some emit sites do more than deliver when their event has a listener. The HTTP server's
+`Received` and `Handled` are the ones that ship: a listener on either one switches on extra
+work for **every** request — its response is guarded, and routes declared with `cache:` stop
+being served from the route cache — and a `Received` listener also has each request tracked
+until it ends. When your listener only needs the emissions that happen anyway — a pair your
+own code emits by hand, or one another listener asks for — register it `passive`:
+
+```php
+use Bootgly\ABI\Events\Emission;
+use Bootgly\ABI\Events\Emitter;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Request\Events;
+
+Emitter::$Instance->listen(Events::Received, function (Emission $Emission) {
+   [$Request] = $Emission->payload;
+
+   error_log("received: {$Request->URI}");
+}, passive: true);
+```
+
+A passive listener is delivered to like any other — same priority order, it can stop
+propagation, `once` works with it — but it does not **demand** its event:
+
+- `emit()` delivers to it and `check()` counts it.
+- `$Emitter->demands` does not: an event is a key there only while at least one of its
+  listeners is not passive. The server's request events read `demands`, so with passive
+  listeners alone they are never emitted — the listener above logs nothing until another
+  listener demands `Received`, or your own code emits it.
+
+> [!WARNING]
+> Passive is for listeners that only watch. A listener that decides anything — refuses the
+> request by throwing, stops propagation, changes the `Response` — must not be passive: with
+> passive listeners alone the server never emits `Received`, so it would never run, and it
+> would start running only when some other listener happens to demand the event.
+
+The request [Telemetry](/guide/observability/overview/) registers its `Received`/`Handled`
+listeners this way: the server admits each request to it directly, so turning metrics on
+does not switch on the public event path.
+
 ## Built-in events
 
 Each feature owns one `Events` enum (`Feature\Events implements Bootgly\ABI\Event`).
@@ -238,6 +278,11 @@ escapes the destructor — fail loud, by design.
 | `Received` | a request body is complete, before routing | `Request` |
 | `Handled` | the response was produced for the request | `Request`, `Response` |
 
+The server emits these two only while the event has a listener that is not passive. Such a
+listener has every response guarded and keeps `cache:` routes out of the route cache, and a
+`Received` one also has each request tracked until it ends — see
+[Listen without switching work on](#listen-without-switching-work-on).
+
 `Bootgly\WPI\Nodes\HTTP_Server_CLI\Request\Session\Events`:
 
 | Event | When | Payload |
@@ -302,7 +347,8 @@ What a listener **throw** does depends on the event's declared contract:
   error reported — `503`, unreported, for a worker budget refusal — its uploads deleted
   and its connection closed (on HTTP/2, only its stream is refused), while the worker
   keeps serving its other connections; a post-handling listener that throws is replaced by
-  one bounded error response).
+  one bounded error response). A listener that refuses is registered demanding, never
+  passive — see [Listen without switching work on](#listen-without-switching-work-on).
 - An event marked `Bootgly\ABI\Events\Emitter\Observing` is **observed only**: each
   listener is isolated, so a Throwable never escapes `emit()`, never blinds
   lower-priority listeners and never aborts delivery — it is reported through
@@ -321,12 +367,13 @@ ran.
 `Bootgly\ABI\Events\Emitter` — the canonical bus lives in `Emitter::$Instance`.
 
 ```php
-public function listen (Event&UnitEnum $Event, Listener|Closure $Listener, int $priority = 0, bool $once = false): self
+public function listen (Event&UnitEnum $Event, Listener|Closure $Listener, int $priority = 0, bool $once = false, bool $passive = false): self
 ```
 
 Registers one listener for an event. Higher `$priority` runs first; registration order
 breaks ties. With `$once` the listener is removed right before its first delivery, so it
-runs at most once. Returns the emitter for chaining.
+runs at most once. With `$passive` the listener is delivered to like any other but does not
+put its event in `$demands`. Returns the emitter for chaining.
 
 ```php
 public function forget (Event&UnitEnum $Event, Listener|Closure $Listener): bool
@@ -336,14 +383,16 @@ Removes every registration of a listener for an event and returns whether there 
 A `Listener` object matches by identity; a `Closure` by identity, or by equality for two
 first-class callables of the same method on the same object. The listener is not
 delivered to again, not even by an emission in flight. Removing the last listener of an
-event makes `check()` answer `false`.
+event makes `check()` answer `false`; removing the last one that is not passive takes the
+event out of `$demands`.
 
 ```php
 public function check (Event&UnitEnum $Event): bool
 ```
 
-Returns whether the event has at least one registered listener. Costs one
-`spl_object_id()` + `isSet()` — no allocation. Combine with `emit()` on hot paths:
+Returns whether the event has at least one registered listener — passive ones included,
+so it answers whether `emit()` would deliver. Costs one `spl_object_id()` + `isSet()` — no
+allocation. Combine with `emit()` on hot paths:
 `$Emitter->check($Event) && $Emitter->emit($Event, ...$payload);`.
 
 ```php
@@ -355,24 +404,41 @@ when the event has no listeners (zero-allocation path), otherwise the `Emission`
 emission delivers to the listeners registered when it starts, minus the ones removed
 since.
 
+```php
+public protected(set) array $demands
+```
+
+The events with at least one listener that is not passive, as `spl_object_id()` of the
+enum case → `true`. Read it instead of `check()` at an emit site whose emission switches on
+work beyond delivering it — `isSet($Emitter->demands[spl_object_id($Event)])` — so a
+passive listener never makes that site emit. `listen()`, `forget()` and one-shot deliveries
+keep it in step.
+
 ### `Listeners`
 
 `Bootgly\ABI\Events\Emitter\Listeners` — the listeners of one event, behind
 `$Emitter->Listeners` (keyed by `spl_object_id()` of the enum case; an event has a key
 only while it has a listener). Its `$entries` property is readable: each registration by
-its id, in dispatch order, as `[priority, listener, one-shot]`. Iterating the collection
-yields the listeners as a list, in the same order.
+its id, in dispatch order, as `[priority, listener, one-shot, passive]`. Its `$demanded`
+property answers whether at least one registration is not passive. Iterating the
+collection yields the listeners as a list, in the same order.
 
 > [!WARNING]
-> Register and remove through `Emitter::listen()` and `Emitter::forget()`. The emitter is
-> what drops a collection left empty from its map: empty one directly with the methods
-> below and its event keeps answering `check()` as observed.
+> The methods below are the emitter's: register and remove through `Emitter::listen()` and
+> `Emitter::forget()`, which keep `$Listeners` and `$demands` in step. Empty a collection
+> directly and its event keeps answering `check()` as observed (and stays in `$demands`);
+> add to one directly and the registration never puts its event in `$demands` — the server's
+> request events reach it only while a listener registered through `listen()` demands them —
+> yet, when it is not passive, it keeps that demand after those listeners are forgotten.
 
 ```php
-public function add (Listener|Closure $Listener, int $priority = 0, bool $once = false): void
+public function add (Listener|Closure $Listener, int $priority = 0, bool $once = false, bool $passive = false): void
 ```
 
-Registers one listener after every registration of a higher or equal priority.
+Registers one listener after every registration of a higher or equal priority. A passive
+registration does not make the collection `$demanded`. Only `Emitter::listen()` records a
+demand in `$demands`: a registration added here directly never does, though a non-passive one
+keeps a recorded demand from being taken out.
 
 ```php
 public function remove (Listener|Closure $Listener): bool

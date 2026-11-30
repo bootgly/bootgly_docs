@@ -1034,7 +1034,7 @@ All three are **pay-for-use**. A synchronous request that nothing observes alloc
 
 ### The exchange: one request's terminal owner
 
-An `Exchange` is opened only when something observes request admission — booting `Telemetry`, for instance. It reaches its terminal state exactly once, whether the request ended with a response or was cancelled:
+An `Exchange` is opened only when something observes request admission — booting `Telemetry`, for instance, or a listener that is not `passive` on `Request\Events::Received`. It reaches its terminal state exactly once, whether the request ended with a response or was cancelled:
 
 ```php
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\Request\Exchange;
