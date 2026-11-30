@@ -41,7 +41,9 @@ para quando você quer paginar por conta própria.
 A primeira requisição decide a era. O cliente envia `server/discover`: um servidor que a responde
 é chamado sem sessão, cada requisição levando a sua revisão, capacidades e informações do cliente
 no `_meta`; qualquer outra resposta cai para `initialize` e uma sessão (o header
-`Mcp-Session-Id`), que `close()` encerra com um `DELETE`. Nos dois casos o código acima não muda —
+`Mcp-Session-Id`), que `close()` encerra com um `DELETE` — assim como uma resposta de `initialize`
+que o cliente recusa (uma revisão que ele não fala, nenhuma tool), para a sessão que essa resposta
+abriu. Nos dois casos o código acima não muda —
 `$Client->revision` e `$Client->stateless` dizem qual foi acordada.
 
 O veredito fica guardado por worker pela URL do servidor, então um cliente montado a cada job não
@@ -133,13 +135,20 @@ $Client->close();
   credenciais vão aí. `inherit: true` passa o ambiente inteiro do pai.
 - **O stderr** vai para a closure `Sink` (`fn (string $chunk): void`) ou é lido e descartado, então
   um servidor falante nunca enche o pipe e trava.
+- **A espera** nos pipes é `stream_select`, então eles precisam ter número abaixo de `FD_SETSIZE`
+  (1024 por padrão): um processo que já tem tantos descritores recebe na hora uma falha
+  `Transport` que o nomeia. Um sinal que interrompe a espera não a encerra: o cliente espera de novo.
 - **Uma saída do processo** falha a mensagem em andamento; a próxima mensagem inicia um processo
   novo. Um servidor que saiu ocioso é iniciado de novo para a próxima mensagem (na era legada,
   depois de um novo `initialize`).
 - **Os descritores** que o pai mantém (os sockets, os arquivos dele) nunca chegam ao filho: cada
   um que ele herdaria vira `/dev/null` lá. Eles são lidos de `/proc/self/fd` no Linux e de
   `/dev/fd` nos outros sistemas; onde nenhum dos dois os lista, o filho os herda. Iniciar o filho
-  toma um descritor a mais para cada um mapeado, no momento do início.
+  toma um descritor a mais para cada um mapeado, então o limite soft de arquivos abertos sobe
+  exatamente isso nesse momento (dentro do limite hard) e volta logo depois (o filho fica com o
+  limite elevado). Quando mesmo assim o pai não tem espaço para o mapeamento mais os três pipes (o
+  soft já é igual ao hard, falta a ext-posix, ou há poucos descritores livres para os pipes), o
+  início falha (`Transport`, nomeando o limite a elevar).
 - **`close()`** (e a destruição) fecha o stdin, espera `Client::GRACE` segundos, depois envia
   `SIGTERM`, depois `SIGKILL`.
 
@@ -394,6 +403,15 @@ $Transport->prepare (): void
 
 Chamado antes de o cliente compor cada mensagem: um transporte cujo par terminou ocioso o libera
 aqui e muda a sua `generation` (o transporte stdio faz isso). Nada por padrão.
+
+```php
+$Transport->end (string $session, string $revision): void
+```
+
+Chamado quando o cliente recusa uma resposta de `initialize` que abriu uma sessão legada — uma
+revisão que ele não fala, ou nenhuma tool: o transporte HTTP envia o `DELETE` dessa sessão
+nomeando `$revision`, por melhor esforço. Um id que não é um `Mcp-Session-Id` válido nunca é
+passado. Nada por padrão.
 
 ```php
 Transport::decode (string $JSON): mixed

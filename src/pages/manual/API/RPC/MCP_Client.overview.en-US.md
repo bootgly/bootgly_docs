@@ -40,8 +40,9 @@ you want to page yourself.
 The first request decides the era. The client sends `server/discover`: a server that answers it
 is called without a session, every request carrying its revision, capabilities and client
 information in `_meta`; any other answer falls back to `initialize` and a session (the
-`Mcp-Session-Id` header), which `close()` ends with a `DELETE`. Either way the code above does not
-change — `$Client->revision` and `$Client->stateless` tell you which one was agreed.
+`Mcp-Session-Id` header), which `close()` ends with a `DELETE` — so does an `initialize` answer
+the client refuses (a revision it does not speak, no tools), for the session that answer opened.
+Either way the code above does not change — `$Client->revision` and `$Client->stateless` tell you which one was agreed.
 
 The verdict is remembered per worker by the server's URL, so a client built for each job does not
 probe every time. A failed probe (a `5xx`, a timeout) remembers nothing: the next client asks
@@ -130,13 +131,20 @@ $Client->close();
   credentials go there. `inherit: true` passes the whole parent environment instead.
 - **stderr** goes to the `Sink` closure (`fn (string $chunk): void`) or is read and dropped, so
   a chatty server never fills its pipe and stalls.
+- **The wait** on the pipes is `stream_select`, so they must be numbered below `FD_SETSIZE` (1024
+  by default): a process already holding that many descriptors gets a `Transport` failure naming
+  it at once. A signal that cuts the wait short is waited through.
 - **An exit** fails the message in flight; the next message starts a new process. A server
   that exited while idle is started again for the next message (in the legacy era after a new
   `initialize`).
 - **The descriptors** the parent holds (its sockets, its files) never reach the child: each one
   it would inherit is set to `/dev/null` there. They are read from `/proc/self/fd` on Linux and
   from `/dev/fd` elsewhere; where neither lists them, the child inherits them. Starting the child
-  takes one more descriptor for each one mapped, for the moment of the start.
+  takes one more descriptor for each one mapped, so the soft open-files limit is raised by exactly
+  that for the moment (within the hard limit) and restored right after (the child keeps the raised
+  limit). When the parent has no room for the mapping plus the three pipes even so (the soft limit
+  already equals the hard one, ext-posix is missing, or too few descriptors are free for the pipes),
+  the start fails (`Transport`, naming the limit to raise).
 - **`close()`** (and destruction) closes stdin, waits `Client::GRACE` seconds, then sends
   `SIGTERM`, then `SIGKILL`.
 
@@ -384,6 +392,14 @@ $Transport->prepare (): void
 
 Called before the client composes each message: a transport whose peer ended while idle releases
 it here and changes its `generation` (the stdio transport does). Nothing by default.
+
+```php
+$Transport->end (string $session, string $revision): void
+```
+
+Called when the client refuses an `initialize` answer that opened a legacy session — a revision it
+does not speak, or no tools: the HTTP transport sends that session's `DELETE` naming `$revision`,
+best effort. An id that is not a valid `Mcp-Session-Id` is never passed. Nothing by default.
 
 ```php
 Transport::decode (string $JSON): mixed
