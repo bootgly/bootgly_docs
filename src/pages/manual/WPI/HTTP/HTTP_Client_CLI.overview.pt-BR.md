@@ -670,6 +670,10 @@ $Response->defer(function (Response $Response) {
 
 Ele monta `MODE_EMBEDDED`, `react()` e `schedule()` por você, e libera o cliente quando a deferral se resolve. Recorra à receita feita à mão apenas quando você precisar de um cliente que o resource não dá. Veja a página [Response Resources](/manual/WPI/HTTP/HTTP_Server_CLI/Response/Resources/).
 
+O transporte HTTP do **[cliente MCP](/manual/API/RPC/MCP_Client/overview/)** (`MCP_Client_CLI`) é
+construído sobre este modo: dentro de `defer()` ele monta um recurso de resposta HTTP próprio no
+`Response` da deferral, com redirects e retries desligados.
+
 ## Suporte a 100-Continue
 
 O cliente trata automaticamente `Expect: 100-continue` para bodies de requisição grandes:

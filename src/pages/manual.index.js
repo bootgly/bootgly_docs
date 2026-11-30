@@ -600,6 +600,7 @@ export default {
     config: {
       icon: 'shield',
       status: 'done',
+      updated: ['v1.4.0'],
       meta: {
         description: {
           'en-US': 'Protect HTTP Server CLI routes with Basic, Bearer, JWT and Session authentication guards.',
@@ -714,6 +715,7 @@ export default {
     config: {
       icon: 'desktop_windows',
       status: 'done',
+      updated: ['v1.4.0'],
       meta: {
         description: {
           'en-US': 'Send outbound HTTP requests from the CLI with Bootgly client, decoding and connection flow.',
@@ -2488,6 +2490,31 @@ export default {
       },
       'pt-BR': {
         title: 'Servidor MCP'
+      }
+    }
+  },
+  '/API/RPC/MCP_Client': {
+    config: {
+      icon: 'cable',
+      status: 'new',
+      version: 'v1.4.0',
+      meta: {
+        description: {
+          'en-US': 'Call the tools of another MCP server from your application: Streamable HTTP from a command or inside defer(), stdio for a server you launch, both protocol eras with the probe and its per-worker cache, a token hook for your OAuth, Rejection and Failure, and what the minimal client leaves out.',
+          'pt-BR': 'Chame as tools de outro servidor MCP a partir da sua aplicação: Streamable HTTP de um comando ou dentro de defer(), stdio para um servidor que você inicia, as duas eras do protocolo com a sondagem e o cache dela por worker, um hook de token para o seu OAuth, Rejection e Failure, e o que o cliente mínimo deixa de fora.'
+        }
+      },
+      menu: {},
+      subpages: {
+        showcase: false
+      }
+    },
+    data: {
+      'en-US': {
+        title: 'MCP client'
+      },
+      'pt-BR': {
+        title: 'Cliente MCP'
       }
     }
   },

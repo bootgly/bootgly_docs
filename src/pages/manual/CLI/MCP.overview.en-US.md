@@ -160,6 +160,9 @@ serving a local agent the skills of a directory with `skills/list`, `skills/get`
   (the client went away), it stops and returns `1`.
 - The loop blocks on stdin: the process serves its one client and nothing else.
 
+The other side — launching an MCP server as a child process and calling its tools from your
+application — is the stdio transport of the **[MCP client](/manual/API/RPC/MCP_Client/overview/)**.
+
 ## Reference
 
 ```php

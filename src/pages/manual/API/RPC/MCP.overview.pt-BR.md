@@ -855,6 +855,9 @@ suas closures:
   uma mensagem por linha no stdin, uma resposta por linha no stdout, todo o resto no stderr.
   Veja **[MCP via stdio](/manual/CLI/MCP/overview/)**.
 
+O outro lado — chamar as tools de outro servidor MCP a partir da sua aplicação, por qualquer um
+dos transportes — é o **[cliente MCP](/manual/API/RPC/MCP_Client/overview/)**.
+
 ## O que fica de fora
 
 A classe é só o núcleo do protocolo. A aplicação, ou o transporte em volta dela, cuida de:

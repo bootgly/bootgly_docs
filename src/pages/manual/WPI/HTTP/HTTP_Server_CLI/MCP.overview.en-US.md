@@ -351,6 +351,21 @@ lookup is bounded by the mode's `timeout` (5 seconds by default): past it, the r
 answered `503`. See **[Guards that wait for I/O](/manual/WPI/HTTP/HTTP_Server_CLI/Authentication/overview/)**
 on the Authentication page.
 
+The metadata document you serve at the `metadata` URL MUST carry `resource` equal to this
+route's MCP URL (`"resource": "https://mcp.example.com/mcp"`, beside `authorization_servers`):
+MCP clients check it and refuse a document that names another resource. Served at
+`https://mcp.example.com/.well-known/oauth-protected-resource`, it reads:
+
+```json
+{
+   "resource": "https://mcp.example.com/mcp",
+   "authorization_servers": ["https://auth.example.com"]
+}
+```
+
+To call another MCP server from your application, see the
+**[MCP client](/manual/API/RPC/MCP_Client/overview/)**.
+
 #### Without the middleware
 
 The mode is the way to authenticate with a guard that waits. The variants below are lower

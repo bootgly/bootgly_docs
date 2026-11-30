@@ -164,6 +164,9 @@ skills de um diretório com `skills/list`, `skills/get` e `resources/read`; o co
   stdout (o cliente foi embora), ele para e retorna `1`.
 - O loop bloqueia no stdin: o processo atende o seu único cliente e nada mais.
 
+O outro lado — iniciar um servidor MCP como processo filho e chamar as tools dele a partir da sua
+aplicação — é o transporte stdio do **[cliente MCP](/manual/API/RPC/MCP_Client/overview/)**.
+
 ## Referência
 
 ```php

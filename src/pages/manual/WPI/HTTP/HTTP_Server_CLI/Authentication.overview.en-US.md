@@ -95,6 +95,24 @@ WWW-Authenticate: Bearer realm="Bootgly API", scope="demo:read", resource_metada
 
 `metadata` is the RFC 9728 protected-resource-metadata URL. It is sent as `resource_metadata="…"` after the other attributes so OAuth clients (MCP clients among them) can discover which authorization server issues tokens for this resource. Leave it empty (the default) to omit it. Empty attributes are always omitted.
 
+Bootgly sends the URL; the document behind it is yours to serve. It MUST carry `resource` — the
+resource identifier, the URL your clients call (for an MCP endpoint, the MCP URL) — beside the
+authorization servers: clients check that value and refuse a document that names another
+resource (RFC 9728 §3.3).
+
+```json
+{
+   "resource": "https://mcp.example.com/mcp",
+   "authorization_servers": ["https://auth.example.com"]
+}
+```
+
+Name the exact URL your clients call: a client that found the document through
+`resource_metadata` compares `resource` with the URL it requested (RFC 9728 §3.3). Serve one
+document per protected URL, at `/.well-known/oauth-protected-resource` plus its path — the one
+above at `/.well-known/oauth-protected-resource/mcp`. Some MCP clients (Bootgly's among them)
+also accept the origin in a document served at the root; a strict client does not.
+
 Every attribute value is written as an RFC 9110 quoted-string: `"` and `\` are escaped with a backslash, so `realm: 'Team "Ops" \ API'` becomes `realm="Team \"Ops\" \\ API"`. A value holding a control character (CR, LF, NUL, HTAB, DEL…) can never be quoted safely, so the `Bearer` (and `JWT`) constructor refuses it with `InvalidArgumentException` — a misconfigured challenge fails at boot, never at request time.
 
 The RFC 6750 attributes are narrower than a quoted-string, and the constructor enforces their character sets (RFC 6750 §3), naming the parameter in the exception message:
@@ -831,7 +849,7 @@ Creates an opaque Bearer guard. `$Resolver` receives `(string $token, Request $R
 public private(set) string $metadata
 ```
 
-The RFC 9728 protected-resource-metadata URL sent as `resource_metadata="…"` in both the `401` challenge and the `403` challenge written by `forbid()`. Empty (the default) omits it.
+The RFC 9728 protected-resource-metadata URL sent as `resource_metadata="…"` in both the `401` challenge and the `403` challenge written by `forbid()`. Empty (the default) omits it. The document the application serves at that URL MUST carry `resource` — the resource identifier — or clients refuse it.
 
 ```php
 public function forbid (object $Response, array $scopes): object

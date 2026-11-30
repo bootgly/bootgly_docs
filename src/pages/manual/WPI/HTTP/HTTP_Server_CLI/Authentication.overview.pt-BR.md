@@ -95,6 +95,24 @@ WWW-Authenticate: Bearer realm="Bootgly API", scope="demo:read", resource_metada
 
 `metadata` é a URL de metadados do recurso protegido (RFC 9728). Ela é enviada como `resource_metadata="…"` depois dos outros atributos, para que clientes OAuth (entre eles clientes MCP) descubram qual servidor de autorização emite tokens para este recurso. Deixe-a vazia (o padrão) para omiti-la. Atributos vazios são sempre omitidos.
 
+O Bootgly envia a URL; o documento atrás dela é você quem serve. Ele DEVE trazer `resource` — o
+identificador do recurso, a URL que os seus clientes chamam (para um endpoint MCP, a URL do MCP) —
+ao lado dos servidores de autorização: os clientes conferem esse valor e recusam um documento que
+nomeia outro recurso (RFC 9728 §3.3).
+
+```json
+{
+   "resource": "https://mcp.example.com/mcp",
+   "authorization_servers": ["https://auth.example.com"]
+}
+```
+
+Nomeie a URL exata que seus clientes chamam: um cliente que achou o documento pelo
+`resource_metadata` compara o `resource` com a URL que ele requisitou (RFC 9728 §3.3). Sirva um
+documento por URL protegida, em `/.well-known/oauth-protected-resource` mais o caminho dela — o de
+cima em `/.well-known/oauth-protected-resource/mcp`. Alguns clientes MCP (o do Bootgly entre eles)
+também aceitam a origem num documento servido na raiz; um cliente estrito não.
+
 Todo valor de atributo é escrito como quoted-string da RFC 9110: `"` e `\` são escapados com uma barra invertida, então `realm: 'Team "Ops" \ API'` vira `realm="Team \"Ops\" \\ API"`. Um valor com caractere de controle (CR, LF, NUL, HTAB, DEL…) nunca pode ser citado com segurança, então o construtor do `Bearer` (e do `JWT`) o recusa com `InvalidArgumentException` — um challenge mal configurado falha no boot, nunca durante a requisição.
 
 Os atributos da RFC 6750 são mais estreitos que uma quoted-string, e o construtor impõe seus conjuntos de caracteres (RFC 6750 §3), nomeando o parâmetro na mensagem da exceção:
@@ -838,7 +856,7 @@ Cria um guard Bearer opaco. `$Resolver` recebe `(string $token, Request $Request
 public private(set) string $metadata
 ```
 
-A URL de metadados do recurso protegido (RFC 9728) enviada como `resource_metadata="…"` tanto no challenge `401` quanto no challenge `403` escrito por `forbid()`. Vazia (o padrão) a omite.
+A URL de metadados do recurso protegido (RFC 9728) enviada como `resource_metadata="…"` tanto no challenge `401` quanto no challenge `403` escrito por `forbid()`. Vazia (o padrão) a omite. O documento que a aplicação serve nessa URL DEVE trazer `resource` — o identificador do recurso — ou os clientes o recusam.
 
 ```php
 public function forbid (object $Response, array $scopes): object

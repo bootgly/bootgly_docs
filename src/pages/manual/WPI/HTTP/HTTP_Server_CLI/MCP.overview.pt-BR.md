@@ -353,6 +353,21 @@ limitada pelo `timeout` do modo (5 segundos por padrão): passado esse tempo, o 
 com `503`. Veja **[Guards que esperam por I/O](/manual/WPI/HTTP/HTTP_Server_CLI/Authentication/overview/)**
 na página de Authentication.
 
+O documento de metadados que você serve na URL de `metadata` DEVE trazer `resource` igual à URL do
+MCP desta rota (`"resource": "https://mcp.example.com/mcp"`, ao lado de `authorization_servers`):
+clientes MCP conferem esse valor e recusam um documento que nomeia outro recurso. Servido em
+`https://mcp.example.com/.well-known/oauth-protected-resource`, ele fica assim:
+
+```json
+{
+   "resource": "https://mcp.example.com/mcp",
+   "authorization_servers": ["https://auth.example.com"]
+}
+```
+
+Para chamar outro servidor MCP a partir da sua aplicação, veja o
+**[cliente MCP](/manual/API/RPC/MCP_Client/overview/)**.
+
 #### Sem o middleware
 
 O modo é o jeito de autenticar com um guard que espera. As variantes abaixo são de mais baixo

@@ -842,6 +842,9 @@ closures:
   one message per line on stdin, one answer per line on stdout, everything else on stderr.
   See **[MCP over stdio](/manual/CLI/MCP/overview/)**.
 
+The other side — calling the tools of another MCP server from your application, over either
+transport — is the **[MCP client](/manual/API/RPC/MCP_Client/overview/)**.
+
 ## What stays outside
 
 The class is the protocol core only. The application, or the transport around it, owns:
