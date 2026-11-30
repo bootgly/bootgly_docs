@@ -1048,6 +1048,7 @@ $Exchange->observe(static function (Exchange $Exchange, null|int $code): void {
 - **A late observer still fires**, immediately, with the retained result — registering after the transition is not a silent no-op.
 - **Observers are contained.** One that throws cannot suppress another, nor break teardown.
 - **The exchange retains only the status code**, never the terminal `Response`. Holding the response would pin its request, body and resources for as long as any listener kept the token.
+- **It carries its own opening and end times.** `$Exchange->started` is the monotonic `hrtime(true)` stamp taken when the exchange was opened, and `$Exchange->ended` the one taken at its terminal transition, before any observer runs (`0` while it is open). A terminal observer times the exchange as `($Exchange->ended - $Exchange->started) / 1e9` seconds without keeping per-request state of its own — even when it is handed the exchange after it finished.
 
 ### Cancellation is not a status
 
@@ -1416,6 +1417,18 @@ Outbound configuration. Every parameter is optional; `null` keeps the framework 
 | `deferredTimeout` | `null\|int\|float` | `null` (= `0`, unbounded) | Seconds a deferred response (`$Response->defer()`) may stay parked on the reactor before a `Response\Timeout` is delivered at its wait point. A per-call `defer($work, timeout:)` takes precedence. A timeout that escapes the work always logs a warning; left unhandled by every `Recovering` middleware too, it answers `503 Service Unavailable`. |
 
 ### Deferred response
+
+```php
+public private(set) int $started
+```
+
+Monotonic nanoseconds (`hrtime(true)`) at which the `Exchange` was opened. Read-only from outside; a terminal observer measures the exchange's duration from it.
+
+```php
+public private(set) int $ended
+```
+
+Monotonic nanoseconds (`hrtime(true)`) at which the `Exchange` finished — stamped once, before any terminal observer runs; `0` while the exchange is open. Read-only from outside; `ended - started` is the exchange's duration.
 
 ```php
 public function observe (Closure $Observer): bool

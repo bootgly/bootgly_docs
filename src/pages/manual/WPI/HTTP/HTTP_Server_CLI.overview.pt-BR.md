@@ -1070,6 +1070,7 @@ $Exchange->observe(static function (Exchange $Exchange, null|int $code): void {
 - **Um observador tardio ainda dispara**, imediatamente, com o resultado retido — registrar depois da transição não é um no-op silencioso.
 - **Os observadores são contidos.** Um que lance exceção não suprime outro nem quebra o teardown.
 - **O exchange retém só o status code**, nunca a `Response` terminal. Segurar a resposta prenderia a requisição, o corpo e os recursos dela enquanto qualquer listener mantivesse o token.
+- **Ele carrega os próprios instantes de abertura e de fim.** `$Exchange->started` é o carimbo monotônico `hrtime(true)` tirado quando o exchange foi aberto, e `$Exchange->ended` o tirado na transição terminal, antes de qualquer observador rodar (`0` enquanto ele está aberto). Um observador terminal mede o exchange como `($Exchange->ended - $Exchange->started) / 1e9` segundos sem guardar estado por requisição — mesmo quando recebe o exchange depois de ele ter finalizado.
 
 ### Cancelamento não é um status
 
@@ -1444,6 +1445,18 @@ Configuração de saída. Todo parâmetro é opcional; `null` mantém o padrão 
 | `deferredTimeout` | `null\|int\|float` | `null` (= `0`, sem teto) | Segundos que uma resposta deferred (`$Response->defer()`) pode ficar estacionada no reactor antes de um `Response\Timeout` ser entregue no ponto de espera. Um `defer($work, timeout:)` por chamada tem precedência. Um timeout que escapa do trabalho sempre registra um warning; se nenhum middleware `Recovering` o tratar, ele responde `503 Service Unavailable`. |
 
 ### Resposta deferred
+
+```php
+public private(set) int $started
+```
+
+Nanossegundos monotônicos (`hrtime(true)`) do instante em que o `Exchange` foi aberto. Somente leitura de fora; um observador terminal mede a duração do exchange a partir dele.
+
+```php
+public private(set) int $ended
+```
+
+Nanossegundos monotônicos (`hrtime(true)`) do instante em que o `Exchange` finalizou — carimbado uma vez, antes de qualquer observador terminal rodar; `0` enquanto o exchange está aberto. Somente leitura de fora; `ended - started` é a duração do exchange.
 
 ```php
 public function observe (Closure $Observer): bool
