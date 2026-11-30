@@ -103,6 +103,15 @@ return new Suite(
 
 `autoBoot` also takes a closure: the suite then runs its own lifecycle — the live E2E suites start a server and drive their cases through it. Whatever drives the cases, a suite that lists cases and ends with **none of them run or recorded** fails the run with `The autoBoot of "<suite>" returned without running or recording any of its cases.` A case it skips on purpose (`$Suite->skip(...)`) counts as recorded; a case only settled as "not reached" does not. A harness that never reached its server can never pass as an empty green suite.
 
+A suite that drives an inner `Suite` of its own must fail when one of the inner cases fails, and say which: `$Suite->failures` lists each failed case on one plain line — `file: description (message)`, or `file: message` when the failing assertion has no description of its own; no color codes, no line breaks, skipped cases left out — so the outer error names it in a CI log:
+
+```php
+if ($Suite->failed > 0) {
+   $failures = implode('; ', $Suite->failures);
+   throw new RuntimeException("Metrics E2E: {$Suite->failed} nested case(s) failed: {$failures}");
+}
+```
+
 ## Test cases
 
 Test case files have two main structures: one for the Basic API and another for the Advanced API.

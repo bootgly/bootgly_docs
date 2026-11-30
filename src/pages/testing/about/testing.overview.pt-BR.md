@@ -103,6 +103,15 @@ return new Suite(
 
 O `autoBoot` também aceita uma closure: a suite então conduz o próprio ciclo de vida — as suites E2E ao vivo sobem um servidor e conduzem os casos por ele. Seja quem for que conduza os casos, uma suite que lista casos e termina com **nenhum deles executado ou registrado** reprova a execução com `The autoBoot of "<suite>" returned without running or recording any of its cases.` Um caso pulado de propósito (`$Suite->skip(...)`) conta como registrado; um caso apenas marcado como "not reached" não conta. Um harness que nunca alcançou o servidor jamais passa como uma suite verde vazia.
 
+Uma suite que conduz uma `Suite` interna própria precisa reprovar quando um dos casos internos reprova, e dizer qual: `$Suite->failures` lista cada caso reprovado em uma linha simples — `arquivo: descrição (mensagem)`, ou `arquivo: mensagem` quando a asserção reprovada não tem descrição própria; sem códigos de cor nem quebras de linha, sem os casos pulados — para que o erro externo o nomeie em um log de CI:
+
+```php
+if ($Suite->failed > 0) {
+   $failures = implode('; ', $Suite->failures);
+   throw new RuntimeException("Metrics E2E: {$Suite->failed} nested case(s) failed: {$failures}");
+}
+```
+
 ## Casos de teste
 
 Os arquivos de caso de teste possuem duas estruturas principais: uma para a API Básica e outra para a API Avançada.

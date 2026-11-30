@@ -6,6 +6,7 @@ O Bootgly traz seu próprio framework de testes embutido — sem PHPUnit, sem sc
 
 - PHP 8.4+
 - Bootgly instalado localmente (execute com `php bootgly`) ou globalmente (execute com `bootgly` após `php bootgly setup`)
+- Opcional: um Redis para os casos que precisam de um (Cache, Queues, KV, o limite de sessões do MCP). Eles leem `REDIS_HOST` e `REDIS_PORT` (padrão `6379`); sem Redis são pulados, e um `REDIS_HOST` que ninguém responde reprova os casos do contrato de TTL do Cache e do limite de sessões do MCP em vez de pulá-los. O caso de TLS do KV (`8.17`) só roda quando `REDIS_PORT` está definido, e reprova quando nada responde nessa porta. O CI os executa contra um Redis próprio.
 
 ## Executar todas as suítes
 

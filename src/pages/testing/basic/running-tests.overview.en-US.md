@@ -6,6 +6,7 @@ Bootgly ships its own built-in test framework — no PHPUnit, no Composer script
 
 - PHP 8.4+
 - Bootgly installed locally (run via `php bootgly`) or globally (run via `bootgly` after `php bootgly setup`)
+- Optional: a Redis for the cases that need one (Cache, Queues, KV, the MCP sessions bound). They read `REDIS_HOST` and `REDIS_PORT` (default `6379`); without a Redis they are skipped, and a `REDIS_HOST` that nothing answers fails the Cache TTL contract and the MCP sessions-bound cases instead of skipping them. The KV TLS case (`8.17`) runs only when `REDIS_PORT` is set, and fails when nothing answers on that port. The CI runs them against a Redis of its own.
 
 ## Run all suites
 
