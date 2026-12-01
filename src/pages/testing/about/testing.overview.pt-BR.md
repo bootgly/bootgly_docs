@@ -107,7 +107,7 @@ Uma suite cujo `autoBoot` conduz os próprios casos (`$Suite->autoboot(__DIR__)`
 
 ### Uma suite que o JIT derruba
 
-`JIT: false` executa os casos de uma suite com o JIT desligado (`opcache.jit=0`) e devolve o valor anterior depois dela, então as outras suites da execução continuam com ele. É um contorno para um defeito do engine que derruba aquela suite sob o JIT, não uma configuração para usar à toa. Um JIT que não pode mudar em tempo de execução (desligado na inicialização, sem buffer de JIT) fica como está: a suite então roda como o processo inteiro roda, sem erro.
+`JIT: false` executa os casos de uma suite com o JIT desligado (`opcache.jit=0`) e devolve o valor anterior depois dela — mesmo quando a suite lança uma exceção — então as outras suites da execução continuam com ele. Ele alcança o código compilado pela primeira vez enquanto a suite roda (os casos dela e o que eles carregam): o código que o processo compilou antes (classes que uma suite anterior carregou, o próprio `autoboot.php` da suite) mantém o código do JIT, então um crash dentro desse código pede a suite rodando num processo próprio iniciado com `-d opcache.jit=0`. É um contorno para um defeito do engine que derruba aquela suite sob o JIT, não uma configuração para usar à toa. Um JIT que não pode mudar em tempo de execução (desligado na inicialização, sem buffer de JIT) fica como está: a suite então roda como o processo inteiro roda, sem erro.
 
 ```php
 return new Suite(
