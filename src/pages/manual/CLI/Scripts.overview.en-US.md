@@ -54,6 +54,8 @@ Please, register it in `scripts/autoboot.php`.
 
 Registered non-`bootgly` scripts run in **external script mode**: the framework boots (autoloader, Terminal, projects) but does not route commands — your script drives the flow.
 
+An application that only installed Bootgly with Composer needs no registration: when no `bootgly` launcher defined the working directory and the script lies outside Bootgly's own root, `require 'vendor/autoload.php';` boots it in external script mode. Inside a kit, a platform or the framework repository, an unregistered script still throws.
+
 ## Running a task script from code
 
 `Scripts::execute()` runs a registered task script by filename, looking first in your project's `scripts/` and then in Bootgly's:
@@ -74,7 +76,7 @@ The scripts manager lives at `CLI->Scripts` (`Bootgly\CLI\Scripts`):
 public function validate (): int
 ```
 
-Validates the currently executing script (`$_SERVER['SCRIPT_FILENAME']` resolved against `$_SERVER['PWD']`) against the registry. Returns `1` for a globally registered script (e.g. the `bootgly` launcher — full CLI boot with command routing), `0` for a local/external registered script (framework boots, no command routing), `-1` for an unregistered script (the CLI boot throws) and `-2` when the environment does not expose a script path at all.
+Validates the currently executing script (`$_SERVER['SCRIPT_FILENAME']` resolved against `$_SERVER['PWD']`) against the registry. Returns `1` for a globally registered script (e.g. the `bootgly` launcher — full CLI boot with command routing), `0` for a local/external registered script (framework boots, no command routing), `-1` for an unregistered script (the CLI boot throws, unless no launcher defined the working directory and the script lies outside Bootgly's root — a Composer consumer, booted in external script mode) and `-2` when the environment does not expose a script path at all.
 
 ```php
 public static function execute (string $script): void

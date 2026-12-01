@@ -103,6 +103,13 @@ How it reads the text:
 - Each `://` opens an authority that runs to the next `/`; everything up to the **last** `@` in it is
   dropped, so a password that contains `@` goes whole (`https://u:p@ss@example.com/x` →
   `https://example.com/x`).
+- A password with a raw `/`, `?` or `#` (an unencoded base64 token) puts its `@` past the first
+  `/`. When what comes before that `/` cannot be `host[:port]` — it starts with a `:`, or its first
+  `:` is not followed by a port of 1 to 5 digits up to a `?`, a `#` or the `/` — the userinfo runs
+  on to the last `@` before the next white space, quote or `://` and goes whole
+  (`https://u:SYNTH/PW@example.com/x` → `https://example.com/x`). An authority that is
+  `host[:port]`, or an IPv6 literal, keeps every `@` of its path, query and fragment
+  (`https://example.com:8443/users/@me` stays as it is).
 - Extra slashes after `://` are skipped (`https:///user:SYNTH@host/p` → `https:///host/p`), except in
   a `file:` URL, where the part after its second slash is a path and is never touched
   (`file:///home/shop/user@example.com/data.txt` stays as it is).
@@ -111,12 +118,20 @@ How it reads the text:
 - No regular expression runs: a malformed or hostile text costs one linear pass and can never come
   back unredacted because a pattern gave up.
 
+It cannot see a raw `/`, `?` or `#` with no `:` before it in the userinfo (a token alone:
+`https://tok/en@example.com/x`), a password whose part before it is a port
+(`https://u:123/x@example.com`) or holds an `@` (`https://u:p@ss/x@example.com`), a userinfo that
+starts with `[`, or a white space, a quote or a `://` between the password and its `@`.
+Percent-encode such a password (`%2F`, `%3F`, `%23`, `%40`): an encoded userinfo always goes.
+
 It errs on the safe side. An `@` after a `?` or a `#` but before the next `/` still cuts, and so does
-a later `@` on the same line when no `/` comes in between — the text in between goes with it:
+a later `@` on the same line when no `/` comes in between; and an `@` past the first `/` goes when
+the port is empty or longer than 5 digits — the text in between goes with it:
 
 ```php
 URI::redact('https://h/?a@b');      // 'https://h/?a@b' — the `/` ended the authority
 URI::redact('https://h?x@y/z');     // 'https://y/z'
+URI::redact('https://h:/a@b');      // 'https://b' — an empty port is no port
 URI::redact('Pulled from https://git.example.com, mail ops@example.com');
 // 'Pulled from https://example.com'
 ```
@@ -145,9 +160,11 @@ public static function redact (string $text): string
 ```
 
 Removes the userinfo of every URL in a text, for display: for each `://`, everything up to the last
-`@` before the next `/` is dropped (in a `file:` URL, the part after its second slash is a path and
-is kept). Lexical and linear, with no regular expression; the text comes back unchanged when it has
-no `@` or no `://`. It neither validates nor dials anything — never parse or connect with the result.
+`@` before the next `/` is dropped — or, when what precedes that `/` cannot be `host[:port]` (a
+password with a raw `/`, `?` or `#`), up to the last `@` before the next white space, quote or
+`://` (in a `file:` URL, the part after its second slash is a path and is kept). Lexical and
+linear, with no regular expression; the text comes back unchanged when it has no `@` or no `://`.
+It neither validates nor dials anything — never parse or connect with the result.
 
 ```php
 public function resolve (string $reference): null|self

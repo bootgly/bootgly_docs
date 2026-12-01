@@ -131,7 +131,7 @@ Registre callbacks de runtime com `on()`:
 | Evento | Assinatura | Finalidade |
 |---|---|---|
 | `Events::WorkerStarted` | `Closure(TCP_Client_CLI $Client)` | Executa quando um worker inicializa; útil para lógica customizada de conexão. |
-| `Events::ClientConnect` | `Closure($Socket, $Connection)` | Executa quando o objeto de conexão está estabelecido e pronto. |
+| `Events::ClientConnect` | `Closure($Socket, $Connection)` | Executa uma vez por discagem, quando o objeto de conexão está estabelecido e pronto. Fechar a conexão aqui encerra a discagem: `connect()` retorna `false` e, com um resolvedor, nenhum outro endereço é tentado. |
 | `Events::ClientDisconnect` | `Closure($Connection)` | Executa depois que o socket é fechado e removido do pool do cliente. |
 | `Events::DataWrite` | `Closure($Socket, $Connection, $Package)` | Executa depois da escrita; normalmente muda o socket para leitura. |
 | `Events::DataRead` | `Closure($Socket, $Connection, $Package)` | Executa após a leitura de dados de entrada. |
@@ -268,7 +268,7 @@ $Client->Resolution = new DNS_Client_CLI()->resolve(...);
 
 - disca um literal IP — `192.0.2.10`, `[2001:db8::1]`, um `2001:db8::1` sem colchetes — como foi dado, sem perguntar ao resolvedor;
 - resolve um nome e disca `tcp://{endereço}:{porta}` (um endereço IPv6 entre colchetes), enquanto o TLS continua verificando o nome: com `secure` definido, `peer_name` assume `host` por padrão, então o nome de servidor enviado (SNI) e o nome que o certificado precisa ter são o nome configurado, nunca o endereço;
-- tenta os endereços na ordem do resolvedor com as famílias alternando (IPv6, IPv4, IPv6, …), e passa ao próximo endereço quando um recusa, não é alcançável ou fica em silêncio durante a sua fatia do orçamento; uma falha de TLS, o orçamento esgotado ou uma falha local (um bridge que parou de suspender, um reactor que recusou o socket) encerra a discagem;
+- tenta os endereços na ordem do resolvedor com as famílias alternando (IPv6, IPv4, IPv6, …), e passa ao próximo endereço quando um recusa, não é alcançável ou fica em silêncio durante a sua fatia do orçamento; uma falha de TLS, o orçamento esgotado ou uma falha local (um bridge que parou de suspender, um reactor que recusou o socket, um hook `Events::ClientConnect` que fechou a conexão que recebeu) encerra a discagem — o hook roda uma vez por discagem, e nenhum endereço é rebaixado por causa dele;
 - tenta por último, nas discagens dos próximos 10 segundos, um endereço que falhou (uma memória por processo, por endereço e porta; uma discagem que o alcança o limpa) — rebaixado, nunca pulado;
 - gasta um único orçamento na discagem inteira: `connectTimeout` (estreitado por `$deadline` e `$monotonicDeadline`) é tomado antes do lookup, o connect TCP de cada endereço recebe o tempo restante dividido pelos endereços restantes, no mínimo 2 segundos, e o handshake TLS recebe o que sobra.
 

@@ -184,7 +184,9 @@ array, as in [Pick a facade](#pick-a-facade). Every key is optional, and a key l
 default of a local PostgreSQL, whatever the facade
 (**[Keys and defaults](/manual/ADI/Database/Config/overview/#keys-and-defaults)**). A bare
 `new SQL` reads no config at all: its first query dials PostgreSQL at `127.0.0.1:5432` as
-`postgres`.
+`postgres`. A standalone script of an application that installed Bootgly with Composer only needs
+`require 'vendor/autoload.php';` — it does not have to be registered in `scripts/autoboot.php`
+(**[The validation gate](/manual/CLI/Scripts/overview/#the-validation-gate)**).
 
 ## Create a facade by name
 

@@ -189,6 +189,14 @@ como root com um `user`, o diretório é criado para esse usuário.
   continuam crescendo. O worker que responde um scrape grava antes o snapshot que expõe, então o
   próximo scrape — seja qual for o worker que o responde — nunca mostra menos. Gauges e séries rotuladas por `pid` (os collectors de processo) saem com o
   processo.
+- **Um worker que não consegue gravar o seu snapshot** (o diretório removido ou somente leitura,
+  um disco cheio) responde os scrapes que chegam a ele com `503` (corpo vazio, `no-store`) até uma
+  gravação dar certo, e registra um aviso citando o diretório e a causa — um por sequência de
+  falhas, e mais um só quando a causa muda (um disco cheio é uma causa só, por mais gravações que
+  recuse) — alerte sobre scrapes que falham, não só sobre séries ausentes.
+- **Uma amostra `NaN` ou infinita não é falha.** O texto mostra `NaN`, `+Inf` ou `-Inf`; JSON não
+  guarda esse número, então o documento JSON grava o mesmo token como string (`"value": "NaN"`) e
+  se marca com `"finite": false`.
 - **Um worker que morre sem parar** perde no máximo os últimos 5 segundos.
 - **Um restart ou um reload começa do zero** — um reset de contador, que `rate()` lê como tal.
 - **Reciclar adiciona séries de `pid`**: cada worker novo traz as próprias séries
@@ -560,15 +568,43 @@ tempo constante; sem token, uma requisição `$forwarded` (que carrega um cabeç
 new Bootgly\WPI\Nodes\HTTP_Server_CLI\Census (string $directory)
 ```
 Os snapshots por worker de uma instância de servidor (`storage/observability/<instância>/`), como o
-endpoint e o script de envio os leem. `$directory` é público; constantes `INTERVAL` (5 s entre
-gravações), `AGE` (30 s, depois dos quais o arquivo de um worker morto guarda só os contadores),
-`KEEP` (300 s em que uma dobra é lembrada), `BYTES` (maior arquivo lido).
+endpoint e o script de envio os leem. `$directory` e `$failure` (a causa da última gravação deste
+worker que falhou — `no such directory`, `Permission denied`, `No space left on device`, … — ou
+`null`) são públicos; constantes `INTERVAL` (5 s entre gravações), `AGE` (30 s,
+depois dos quais o arquivo de um worker morto guarda só os contadores), `KEEP` (300 s em que uma
+dobra é lembrada), `BYTES` (maior arquivo lido).
+
+```php
+Census::encode (Snapshot $Snapshot): string
+```
+Codifica um snapshot como uma linha JSON — o documento `{timestamp, metrics}` do exporter JSON,
+como o arquivo de um worker o guarda e como o endpoint responde a `Accept: application/json`. JSON
+não guarda `NaN` nem infinito: só quando o snapshot tem um, cada valor ou soma de histograma não
+finito é gravado como o token que a exposição em texto imprime (`"NaN"`, `"+Inf"`, `"-Inf"`), num
+documento marcado com `"finite": false`, que o census lê de volta como o número. Um snapshot
+finito é codificado exatamente como o exporter JSON o codifica. Retorna `''` quando o snapshot não
+vira JSON nem assim (UTF-8 inválido, ou um número não finito fora de um valor ou de uma soma de
+histograma).
 
 ```php
 Census->write (Snapshot $Snapshot): bool
 ```
 Grava o snapshot deste worker em `worker-<pid>.json` (`0600`, atômico). Nunca cria o diretório: uma
-gravação num diretório ausente retorna `false`.
+gravação num diretório ausente retorna `false`. Uma amostra não finita é gravada como o seu token
+(`Census::encode()`): não é falha. Uma gravação que falha define `$failure` com a causa e registra
+um aviso por sequência de falhas, e mais um só quando a causa muda. A causa é o motivo do PHP sem a
+contagem de bytes que uma gravação recusada cita, então um disco cheio gera um aviso, não um por
+gravação. A próxima gravação que der certo, ou uma recusada pelo tamanho, encerra a sequência e
+limpa `$failure`. Um snapshot maior que `BYTES` é recusado sem aviso e deixa `$failure` em `null`.
+
+```php
+Census->Published: null|Snapshot
+```
+O último snapshot que este worker gravou: `Census->write()` o define só quando o arquivo é gravado,
+então ele é `null` até a primeira gravação dar certo. Uma gravação que falha, ou uma recusada pelo
+tamanho (`BYTES`), o deixa como estava. Quando o snapshot do próprio scrape é recusado pelo
+tamanho, o endpoint mescla este no lugar dele (um snapshot vazio enquanto ainda for `null`).
+Somente leitura: só `write()` o define.
 
 ```php
 Census->merge (Snapshot $Live): Snapshot
@@ -667,7 +703,10 @@ new Observability\Exporters\OTLP (string $service = 'bootgly', string $scope = '
 Implementa `Exporter`. Renderiza uma requisição de métricas OTLP/HTTP em JSON (sem protobuf):
 counters → `sum` cumulativo monotônico, gauges → `gauge`, histogramas → `histogram` com
 `bucketCounts` de-cumulados + `explicitBounds`; campos int64 (`timeUnixNano`, `count`,
-`bucketCounts`) são strings. Enviado a um collector por `scripts/observability-ship.php`.
+`bucketCounts`) são strings. Enviado a um collector por `scripts/observability-ship.php`. Um double
+`NaN` ou infinito é gravado como a string que o mapeamento JSON do proto3 dá a ele (`"NaN"`,
+`"Infinity"`, `"-Infinity"`); `export()` retorna `''` só para um snapshot que não vira JSON nem
+assim (UTF-8 inválido).
 
 ```php
 new Bootgly\WPI\Nodes\HTTP_Server_CLI\Telemetry (Observability $Observability)

@@ -782,10 +782,34 @@ recursive, subdirectories as `inode/directory`) and exists only with `directoryR
 
 - A skill is walked without following symbolic links: links, dot entries (`.git`, `.env`) and
   anything that is not a regular file or a directory are left out. A skill with more than 512
-  entries, directories nested deeper than 8 levels or more than 16 MiB in all is left out whole.
+  entries, directories nested deeper than 8 levels or more than 16 MiB in all is left out whole,
+  and so is a skill whose directory, or a directory inside it, is swapped (for a link or for
+  another directory) while it is walked. The walk enters each directory and reads it from inside,
+  once it has checked that the directory it entered is the very one it found, so every file it
+  records is an entry of the skill's own directories — never a file that a link or a stale path
+  led to.
 - A `skill://` URI is matched exactly against the files walked (each path segment
   percent-encoded): `..`, an encoded `%2e%2e`, an absolute path or a URI that reaches another
-  skill is answered as an unknown skill, and the file opened must be the file walked.
+  skill is answered as an unknown skill, and the file served must be the file walked: whatever
+  path PHP resolves when it opens it (a link swapped in since, a stale entry of PHP's realpath
+  cache), the handle opened is refused unless it is that very file (same device and inode), so a
+  file from outside the skill is never served nor hashed.
+- A walk enters the skill's directories one by one, so it changes the worker's working directory.
+  It comes back to it before answering: by its name, and only while that name still leads to the
+  very directory it left (same device and inode); no `Authorizer` or `Reporter` runs in between.
+  A working directory the worker cannot read, or cannot enter again by its name, does not stop
+  Skills. That happens when it was removed by a later deploy, when it is closed to the user the
+  worker runs as (itself or a directory above it, as with a server started as root from a home
+  directory and dropped to another user), or when it is outside `open_basedir`. The skill is
+  served, the worker is left at `/` (at the skills root when `open_basedir` keeps it out of `/`),
+  and relative paths resolve from there on. The `Reporter` hears it once: "MCP Skills: the
+  working directory '…' cannot be read or entered again (…), so the walks leave the worker at
+  '/' — relative paths resolve from there on." If the working directory is removed while a skill
+  is walked, or its name comes to lead to another directory, that call fails with
+  `Internal error` and the worker is left at `/`: never in the directory the name leads to now,
+  never inside a skill. To keep relative paths where they were, start the server from a directory
+  its workers can enter, or use absolute paths. A thread-safe (ZTS) PHP build is refused when
+  `Skills` is constructed.
 - The frontmatter is a YAML subset in which every value is a string: plain, quoted or `|`/`>`
   block scalars, comments, and one level of nested mapping (`metadata`). A plain value YAML would
   read as another type — `yes`, `no`, `on`, `null`, `~`, `1.0`, `12`, a date — must be quoted,
@@ -793,10 +817,11 @@ recursive, subdirectories as `inode/directory`) and exists only with `directoryR
   letter or `_` and are not YAML words (`true:`, `no:`). Flow collections, anchors, tags and
   sequences are refused, and only the whole lines within the first 64 KiB of a `SKILL.md` are
   read for its frontmatter — the body is never loaded.
-- A skill left out — a bound passed, a bad frontmatter, a file that cannot be read — is simply
-  absent from the answers. Give a `Reporter`
+- A skill left out — a bound passed, a bad frontmatter, a file that cannot be read, a directory
+  that changed while it was walked — is simply absent from the answers. Give a `Reporter`
   (`fn (Throwable $Throwable, array $request, mixed $context): void`) to hear why: it is called
-  once per file and modification time.
+  once per file and modification time, and once for a working directory the walks cannot come
+  back to.
 
 ### Scope skills by caller
 
@@ -1137,8 +1162,11 @@ Serves the skills under `$root`, one subdirectory each. `$directoryRead` adds
 the `ttlMs` and `cacheScope` of every answer; `$Authorizer`
 (`fn (string $name, mixed $context): bool`) decides which skills a call may see; `$Reporter`
 (`fn (Throwable $Throwable, array $request, mixed $context): void`) hears why a skill was left
-out. Throws `InvalidArgumentException` for a root that is not a directory, an Authorizer with the
-`public` scope, a negative `$TTL` or another scope.
+out, and, once, that a walk cannot come back to the worker's working directory (the worker is
+left at `/`, or at the skills root under `open_basedir`). Throws `InvalidArgumentException` for a
+root that is not a directory, an Authorizer with the `public` scope, a negative `$TTL` or another
+scope. Throws `RuntimeException` on a thread-safe (ZTS) PHP build, where PHP resolves relative
+paths itself and no walk could be anchored to its directories.
 
 ```php
 public private(set) string $root;

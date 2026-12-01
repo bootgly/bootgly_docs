@@ -186,6 +186,14 @@ for that user.
   its counters and histograms into the instance's retired totals, so the merged sums keep growing.
   The worker that answers a scrape writes the snapshot it exposes first, so the next scrape —
   whichever worker answers it — never shows less. Gauges and series labelled by `pid` (the process collectors) leave with the process.
+- **A worker that cannot write its snapshot** (its directory gone or read-only, a full disk)
+  answers the scrapes that reach it with `503` (empty body, `no-store`) until a write lands, and
+  logs one warning naming the directory and the cause — one per failure streak, and one more only
+  when the cause changes (a full disk is one cause, however many writes it refuses) — alert on
+  failed scrapes, not only on missing series.
+- **A `NaN` or infinite sample is no failure.** The text shows `NaN`, `+Inf` or `-Inf`; JSON holds
+  no such number, so the JSON document writes the same token as a string (`"value": "NaN"`) and
+  marks itself `"finite": false`.
 - **A worker that dies without stopping** loses at most its last 5 seconds.
 - **A restart or a reload starts from zero** — a counter reset, which `rate()` reads as one.
 - **Recycling adds `pid` series**: each new worker brings its own `process_*{pid=…}` series. With
@@ -552,15 +560,41 @@ one, a `$forwarded` request (one carrying a forwarding header) is refused.
 new Bootgly\WPI\Nodes\HTTP_Server_CLI\Census (string $directory)
 ```
 The per-worker snapshots of one server instance (`storage/observability/<instance>/`), as the
-endpoint and the ship script read them. Public `$directory`; constants `INTERVAL` (5 s between
-writes), `AGE` (30 s, after which a dead worker's file keeps only its counters), `KEEP` (300 s a
-fold is remembered), `BYTES` (largest file read).
+endpoint and the ship script read them. Public `$directory` and `$failure` (the cause of this
+worker's last failed write — `no such directory`, `Permission denied`, `No space left on device`,
+… — or `null`); constants `INTERVAL` (5 s between writes), `AGE` (30 s, after which a
+dead worker's file keeps only its counters), `KEEP` (300 s a fold is remembered), `BYTES` (largest
+file read).
+
+```php
+Census::encode (Snapshot $Snapshot): string
+```
+Encodes a snapshot as one JSON line — the JSON exporter's `{timestamp, metrics}` document, as a
+worker file holds it and as the endpoint answers `Accept: application/json`. JSON holds no `NaN`
+or infinity: only when the snapshot holds one is each non-finite value or histogram sum written as
+the token the text exposition prints (`"NaN"`, `"+Inf"`, `"-Inf"`), in a document marked
+`"finite": false`, which the census reads back as the number. A finite snapshot is encoded exactly
+as the JSON exporter encodes it. Returns `''` when the snapshot cannot be JSON even so (invalid
+UTF-8, or a non-finite number outside a value or a histogram sum).
 
 ```php
 Census->write (Snapshot $Snapshot): bool
 ```
 Writes this worker's snapshot to `worker-<pid>.json` (`0600`, atomic). It never creates the
-directory: a write into a missing one returns `false`.
+directory: a write into a missing one returns `false`. A non-finite sample is written as its token
+(`Census::encode()`): it is no failure. A write that fails sets `$failure` to its cause and logs
+one warning per failure streak, and one more only when the cause changes. The cause is PHP's
+reason without the byte count a refused write names, so a full disk logs once, not once per write.
+The next write that lands, or one refused for its size, ends the streak and clears `$failure`. A
+snapshot larger than `BYTES` is refused without a warning and leaves `$failure` `null`.
+
+```php
+Census->Published: null|Snapshot
+```
+The last snapshot this worker wrote: `Census->write()` sets it only when the file lands, so it is
+`null` until the first write does. A write that fails, or one refused for its size (`BYTES`),
+leaves it as it was. When a scrape's own snapshot is refused for its size, the endpoint merges this
+one in its place (an empty snapshot while it is still `null`). Read-only: only `write()` sets it.
 
 ```php
 Census->merge (Snapshot $Live): Snapshot
@@ -657,7 +691,9 @@ new Observability\Exporters\OTLP (string $service = 'bootgly', string $scope = '
 Implements `Exporter`. Renders an OTLP/HTTP metrics request as JSON (no protobuf): counters →
 monotonic cumulative `sum`, gauges → `gauge`, histograms → `histogram` with de-cumulated
 `bucketCounts` + `explicitBounds`; int64 fields (`timeUnixNano`, `count`, `bucketCounts`) are
-strings. Shipped to a collector by `scripts/observability-ship.php`.
+strings. Shipped to a collector by `scripts/observability-ship.php`. A `NaN` or infinite double is
+written as the string the proto3 JSON mapping names for it (`"NaN"`, `"Infinity"`, `"-Infinity"`);
+`export()` returns `''` only for a snapshot that cannot be JSON even so (invalid UTF-8).
 
 ```php
 new Bootgly\WPI\Nodes\HTTP_Server_CLI\Telemetry (Observability $Observability)

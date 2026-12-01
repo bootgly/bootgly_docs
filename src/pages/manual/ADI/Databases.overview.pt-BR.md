@@ -185,7 +185,9 @@ array, como em [Escolha uma fachada](#escolha-uma-fachada). Toda chave é opcion
 omitida assume o padrão de um PostgreSQL local, seja qual for a fachada
 (**[Chaves e padrões](/manual/ADI/Database/Config/overview/#chaves-e-padrões)**). Um `new SQL` sem
 argumentos não lê config nenhuma: a sua primeira query conecta no PostgreSQL em `127.0.0.1:5432`
-como `postgres`.
+como `postgres`. Um script avulso de uma aplicação que instalou o Bootgly com o Composer só precisa
+de `require 'vendor/autoload.php';` — não precisa ser registrado no `scripts/autoboot.php`
+(**[O portão de validação](/manual/CLI/Scripts/overview/#o-portão-de-validação)**).
 
 ## Crie uma fachada pelo nome
 

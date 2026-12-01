@@ -279,10 +279,13 @@ The principal is compared by fingerprint (SHA-256): an `API\Security\Identity` b
 string or integer identity by its value — an integer and the string of its digits are two
 principals: the user `7` cannot resume the session of the user `"7"` — and no identity (`null`) as
 the anonymous principal.
-Any other identity — an array, another object, an empty string, an `Identity` with an empty
-`id`, a float or a bool — is a wiring error: the request is answered `500` before a session
-opens. A guard that stores such a value (a `Session` guard over an array identity, say) maps it
-to its id first.
+A user row binds by its `id` too — an array with an `id` key, or an object with a public `id`
+property: a non-empty string `id` binds as an `Identity` with that id would (the row and the
+`Identity` resume each other's session; the bare string does not), and an integer `id` as that
+integer, so `['id' => 7]` and `['id' => '7']` stay two principals. Any other identity — an array
+or object without such an `id` (none, empty, a float, a bool, a private or magic property), an
+empty string, an `Identity` with an empty `id`, a float or a bool — is a wiring error: the
+request is answered `500` before a session opens.
 
 Each call reaches your closures with the **`Request`** as its context — the last argument of
 the `Lister`, the `Caller` and the others — so a tool can read who is calling:
@@ -368,7 +371,7 @@ MCP clients check it and refuse a document that names another resource. Served a
 ```
 
 To call another MCP server from your application, see the
-**[MCP client](/manual/API/RPC/MCP_Client/overview/)**.
+**[MCP client over HTTP](/manual/WPI/HTTP/HTTP_Client_CLI/MCP/overview/)**.
 
 #### Without the middleware
 

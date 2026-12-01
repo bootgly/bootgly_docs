@@ -131,7 +131,7 @@ Register runtime callbacks through `on()`:
 | Event | Signature | Purpose |
 |---|---|---|
 | `Events::WorkerStarted` | `Closure(TCP_Client_CLI $Client)` | Runs when a worker instance boots, useful for custom connect logic. |
-| `Events::ClientConnect` | `Closure($Socket, $Connection)` | Runs when the connection object is established and ready. |
+| `Events::ClientConnect` | `Closure($Socket, $Connection)` | Runs once per dial, when the connection object is established and ready. Closing the connection here ends the dial: `connect()` returns `false` and, with a resolver, no other address is tried. |
 | `Events::ClientDisconnect` | `Closure($Connection)` | Runs after the socket is closed and removed from the client pool. |
 | `Events::DataWrite` | `Closure($Socket, $Connection, $Package)` | Runs after data is written, typically to switch the socket into read mode. |
 | `Events::DataRead` | `Closure($Socket, $Connection, $Package)` | Runs after inbound data is read. |
@@ -268,7 +268,7 @@ $Client->Resolution = new DNS_Client_CLI()->resolve(...);
 
 - dials an IP literal — `192.0.2.10`, `[2001:db8::1]`, a bare `2001:db8::1` — as given, without asking the resolver;
 - resolves a name and dials `tcp://{address}:{port}` (an IPv6 address in brackets), while TLS keeps checking the name: with `secure` set, `peer_name` defaults to `host`, so the server name sent (SNI) and the name the certificate must carry are the configured name, never the address;
-- tries the addresses in the resolver's order with the families alternating (IPv6, IPv4, IPv6, …), and moves to the next address when one refuses, cannot be reached or stays silent through its share of the budget; a TLS failure, a spent budget or a local fault (a bridge that stopped suspending, a reactor that refused the socket) ends the dial;
+- tries the addresses in the resolver's order with the families alternating (IPv6, IPv4, IPv6, …), and moves to the next address when one refuses, cannot be reached or stays silent through its share of the budget; a TLS failure, a spent budget or a local fault (a bridge that stopped suspending, a reactor that refused the socket, an `Events::ClientConnect` hook that closed the connection it was given) ends the dial — the hook runs once per dial, and no address is demoted for it;
 - tries an address that failed last on the dials of the next 10 seconds (one memory per process, by address and port; a dial that reaches it clears it) — demoted, never skipped;
 - spends one budget on the whole dial: `connectTimeout` (narrowed by `$deadline` and `$monotonicDeadline`) is taken before the lookup, each address's TCP connect gets the time left divided by the addresses left, at least 2 seconds, and the TLS handshake gets what remains.
 

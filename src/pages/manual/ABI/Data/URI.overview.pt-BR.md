@@ -103,6 +103,13 @@ Como ele lê o texto:
 - Cada `://` abre uma autoridade que vai até a próxima `/`; tudo até o **último** `@` dela é
   removido, então uma senha que contém `@` sai inteira (`https://u:p@ss@example.com/x` →
   `https://example.com/x`).
+- Uma senha com `/`, `?` ou `#` raw (um token base64 não codificado) põe o seu `@` depois da
+  primeira `/`. Quando o que vem antes dessa `/` não pode ser `host[:port]` — começa com `:`, ou o
+  seu primeiro `:` não é seguido de uma porta de 1 a 5 dígitos até um `?`, um `#` ou a `/` —, o
+  userinfo vai até o último `@` antes do próximo espaço em branco, aspa ou `://` e sai inteiro
+  (`https://u:SYNTH/PW@example.com/x` → `https://example.com/x`). Uma autoridade que é
+  `host[:port]`, ou um literal IPv6, mantém todo `@` do caminho, da query e do fragmento
+  (`https://example.com:8443/users/@me` fica como está).
 - Barras extras depois de `://` são puladas (`https:///user:SYNTH@host/p` → `https:///host/p`),
   exceto em uma URL `file:`, em que a parte depois da segunda barra é um caminho e nunca é tocada
   (`file:///home/shop/user@example.com/data.txt` fica como está).
@@ -111,13 +118,21 @@ Como ele lê o texto:
 - Nenhuma expressão regular roda: um texto malformado ou hostil custa uma passada linear e nunca
   volta sem ocultação porque um padrão desistiu.
 
+Ele não enxerga um `/`, `?` ou `#` raw sem `:` antes dele no userinfo (um token sozinho:
+`https://tok/en@example.com/x`), uma senha cuja parte antes dele é uma porta
+(`https://u:123/x@example.com`) ou contém `@` (`https://u:p@ss/x@example.com`), um userinfo que
+começa com `[`, nem um espaço em branco, uma aspa ou um `://` entre a senha e o seu `@`. Codifique
+uma senha assim (`%2F`, `%3F`, `%23`, `%40`): um userinfo codificado sempre sai.
+
 Ele erra para o lado seguro. Um `@` depois de um `?` ou de um `#` mas antes da próxima `/` ainda
-corta, assim como um `@` mais adiante na mesma linha quando nenhuma `/` vem entre eles — o texto do
-meio vai junto:
+corta, assim como um `@` mais adiante na mesma linha quando nenhuma `/` vem entre eles; e um `@`
+depois da primeira `/` sai quando a porta é vazia ou tem mais de 5 dígitos — o texto do meio vai
+junto:
 
 ```php
 URI::redact('https://h/?a@b');      // 'https://h/?a@b' — a `/` encerrou a autoridade
 URI::redact('https://h?x@y/z');     // 'https://y/z'
+URI::redact('https://h:/a@b');      // 'https://b' — porta vazia não é porta
 URI::redact('Pulled from https://git.example.com, mail ops@example.com');
 // 'Pulled from https://example.com'
 ```
@@ -148,9 +163,11 @@ public static function redact (string $text): string
 ```
 
 Remove o userinfo de toda URL de um texto, para exibição: para cada `://`, tudo até o último `@`
-antes da próxima `/` é removido (em uma URL `file:`, a parte depois da segunda barra é um caminho e
-é mantida). Léxico e linear, sem expressão regular; o texto volta inalterado quando não tem `@` ou
-não tem `://`. Não valida nem disca nada — nunca interprete o resultado nem conecte com ele.
+antes da próxima `/` é removido — ou, quando o que precede essa `/` não pode ser `host[:port]` (uma
+senha com `/`, `?` ou `#` raw), até o último `@` antes do próximo espaço em branco, aspa ou `://`
+(em uma URL `file:`, a parte depois da segunda barra é um caminho e é mantida). Léxico e linear,
+sem expressão regular; o texto volta inalterado quando não tem `@` ou não tem `://`. Não valida nem
+disca nada — nunca interprete o resultado nem conecte com ele.
 
 ```php
 public function resolve (string $reference): null|self

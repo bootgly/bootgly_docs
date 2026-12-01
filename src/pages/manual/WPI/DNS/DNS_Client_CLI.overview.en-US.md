@@ -132,7 +132,8 @@ The `Answer` carries:
 - `Outcome` — `Answered` (records came back), `Absent` (the name does not exist), `Empty` (the
   name exists without records of that type) or `Failed` (no usable answer: timeouts, server
   failures, a broken CNAME chain);
-- `name` — the canonical name, at the end of any CNAME chain;
+- `name` — the canonical name, at the end of any CNAME chain, in presentation form: a byte outside
+  `!`–`~` reads as `\DDD` (`foo\032bar.test`);
 - `Records` — the records of the type asked, as `Bootgly\ABI\Data\DNS\Message\Record` (copies:
   changing one never changes the cached answer);
 - `TTL` — seconds the answer stays valid.
@@ -169,8 +170,17 @@ than 8 KiB is returned but never kept.
   on the worker is unresolved at once, and nothing is cached.
 - A wait bridge that does not suspend (one that returns at once) is noticed after a few wakes, and
   the lookup ends unresolved instead of spinning.
-- A name is refused without a lookup when it is empty, longer than 253 characters, holds a NUL
-  byte, `%` or a stray bracket, or has an empty label or one longer than 63 characters.
+- A name is refused without a lookup when it is empty, holds a NUL byte, `%` or a stray bracket,
+  has a malformed escape, an empty label or a label longer than 63 bytes, or takes more than 255
+  bytes on the wire (253 characters of plain text).
+
+Names are read in presentation form: `\DDD` (a byte in decimal) and `\X` escape a byte; any other
+byte stands for itself. DNS and its cache see the canonical form: lowercased, with every byte
+outside `!`–`~` written as `\DDD` (and a `.` or a `\` inside a label as `\.` or `\\`). So
+`Foo Bar.test`, `foo\ bar.test` and `FOO\032bar.TEST.` are one name, asked and cached once. The
+machine's own host name is read the same way: when `myhostname` (or `resolve`) comes before `dns`,
+every spelling of it goes to the system resolver, even one holding a space or a UTF-8 byte. The
+hosts file and the system resolver read the name as given.
 
 ## Configure
 
@@ -235,9 +245,9 @@ public function query (string $name, int $type, null|Closure $Wait = null): Answ
 ```
 
 Asks DNS for the records of `$type` (`DNS::TYPE_MX`, `DNS::TYPE_TXT`, …) at the absolute name
-`$name` (a trailing dot is optional). Fresh answers come from the cache; a failed lookup (or a
-cached failure) returns an expired answer from the last 5 minutes when there is one. `invalid` and
-`*.invalid` are `Absent`, and `*.local` with an mDNS source configured is `Failed`, without a
+`$name`, in presentation form (a trailing dot is optional). Fresh answers come from the cache; a
+failed lookup (or a cached failure) returns an expired answer from the last 5 minutes when there
+is one. `invalid` and `*.invalid` are `Absent`, and `*.local` with an mDNS source configured is `Failed`, without a
 query. `$Wait` as in `resolve()`. Returns an
 `Answer`; a refused name or a type outside `1`–`65535` is `Failed` at once.
 

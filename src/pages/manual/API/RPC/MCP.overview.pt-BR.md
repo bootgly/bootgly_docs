@@ -792,11 +792,36 @@ pode vir curta e ainda trazer um cursor — continue paginando enquanto o `nextC
 
 - Uma skill é percorrida sem seguir links simbólicos: links, entradas com ponto (`.git`, `.env`)
   e o que não for arquivo regular ou diretório ficam de fora. Uma skill com mais de 512 entradas,
-  diretórios aninhados em mais de 8 níveis ou mais de 16 MiB no total fica de fora inteira.
+  diretórios aninhados em mais de 8 níveis ou mais de 16 MiB no total fica de fora inteira, assim
+  como uma skill cujo diretório, ou um diretório dentro dela, é trocado (por um link ou por outro
+  diretório) enquanto é percorrida. O percurso entra em cada diretório e o lê por dentro, depois
+  de confirmar que o diretório em que entrou é o mesmo que encontrou, então todo arquivo que ele
+  registra é uma entrada dos próprios diretórios da skill — nunca um arquivo a que um link ou um
+  caminho obsoleto levou.
 - Uma URI `skill://` é comparada exatamente com os arquivos percorridos (cada segmento do caminho
   em percent-encoding): `..`, um `%2e%2e` codificado, um caminho absoluto ou uma URI que alcança
-  outra skill é respondida como skill desconhecida, e o arquivo aberto tem de ser o arquivo
-  percorrido.
+  outra skill é respondida como skill desconhecida, e o arquivo servido tem de ser o arquivo
+  percorrido: seja qual for o caminho que o PHP resolver ao abri-lo (um link trocado desde então,
+  uma entrada obsoleta do cache de realpath do PHP), o handle aberto é recusado a menos que seja
+  aquele mesmo arquivo (mesmo device e inode), então um arquivo de fora da skill nunca é servido
+  nem tem o hash calculado.
+- Um percurso entra nos diretórios da skill um a um, então muda o diretório de trabalho do worker.
+  Ele volta para esse diretório antes de responder: pelo nome, e só enquanto esse nome ainda leva
+  ao mesmo diretório que deixou (mesmo device e inode); nenhum `Authorizer` ou `Reporter` roda
+  nesse meio-tempo. Um diretório de trabalho que o worker não consegue ler, ou em que não consegue
+  entrar de novo pelo nome, não impede as Skills. Isso acontece quando ele foi removido por um
+  deploy posterior, quando está fechado para o usuário com que o worker roda (ele mesmo ou um
+  diretório acima dele, como num servidor iniciado como root a partir de um diretório home e
+  rebaixado para outro usuário), ou quando está fora do `open_basedir`. A skill é servida, o
+  worker fica em `/` (na raiz das skills quando o `open_basedir` o mantém fora de `/`) e os
+  caminhos relativos passam a ser resolvidos a partir dali. O `Reporter` é avisado uma vez: "MCP
+  Skills: the working directory '…' cannot be read or entered again (…), so the walks leave the
+  worker at '/' — relative paths resolve from there on." Se o diretório de trabalho for removido
+  enquanto uma skill é percorrida, ou se o nome dele passar a levar a outro diretório, aquela
+  chamada falha com `Internal error` e o worker fica em `/`: nunca no diretório ao qual o nome
+  leva agora, nunca dentro de uma skill. Para manter os caminhos relativos onde estavam, inicie o
+  servidor a partir de um diretório em que os workers possam entrar, ou use caminhos absolutos.
+  Um build thread-safe (ZTS) do PHP é recusado quando `Skills` é construído.
 - O frontmatter é um subconjunto de YAML em que todo valor é string: escalares plain, entre aspas
   ou em bloco `|`/`>`, comentários e um nível de mapeamento aninhado (`metadata`). Um valor plain
   que o YAML leria como outro tipo — `yes`, `no`, `on`, `null`, `~`, `1.0`, `12`, uma data — tem de
@@ -805,9 +830,10 @@ pode vir curta e ainda trazer um cursor — continue paginando enquanto o `nextC
   âncoras, tags e sequências são recusadas, e só as linhas inteiras dentro dos primeiros 64 KiB de
   um `SKILL.md` são lidas para o frontmatter — o corpo nunca é carregado.
 - Uma skill deixada de fora — um limite ultrapassado, um frontmatter ruim, um arquivo que não pode
-  ser lido — simplesmente some das respostas. Passe um `Reporter`
-  (`fn (Throwable $Throwable, array $request, mixed $context): void`) para saber o porquê: ele é
-  chamado uma vez por arquivo e data de modificação.
+  ser lido, um diretório que mudou enquanto era percorrido — simplesmente some das respostas.
+  Passe um `Reporter` (`fn (Throwable $Throwable, array $request, mixed $context): void`) para
+  saber o porquê: ele é chamado uma vez por arquivo e data de modificação, e uma vez para um
+  diretório de trabalho ao qual os percursos não conseguem voltar.
 
 ### Restringir skills por quem chama
 
@@ -1152,8 +1178,11 @@ Serve as skills sob `$root`, um subdiretório cada. `$directoryRead` acrescenta
 `ttlMs` e o `cacheScope` de toda resposta; `$Authorizer`
 (`fn (string $name, mixed $context): bool`) decide quais skills uma chamada pode ver; `$Reporter`
 (`fn (Throwable $Throwable, array $request, mixed $context): void`) fica sabendo por que uma skill
-ficou de fora. Lança `InvalidArgumentException` para uma raiz que não é diretório, um Authorizer
-com o scope `public`, um `$TTL` negativo ou outro scope.
+ficou de fora e, uma vez, que um percurso não consegue voltar ao diretório de trabalho do worker
+(o worker fica em `/`, ou na raiz das skills sob `open_basedir`). Lança `InvalidArgumentException`
+para uma raiz que não é diretório, um Authorizer com o scope `public`, um `$TTL` negativo ou outro
+scope. Lança `RuntimeException` num build thread-safe (ZTS) do PHP, que resolve caminhos relativos
+por conta própria e onde nenhum percurso poderia ser ancorado aos seus diretórios.
 
 ```php
 public private(set) string $root;

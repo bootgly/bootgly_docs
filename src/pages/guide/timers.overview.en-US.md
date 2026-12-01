@@ -174,8 +174,12 @@ Registers `$Callback` to run every `$interval` seconds on the monotonic clock an
 identifier. Each run receives the instant it was due at — its grid point, in monotonic
 `hrtime(true)` nanoseconds — so `static function (int $due): void` can measure how late the loop
 reached it; a callback that does not need it declares no parameter (wrap a built-in function that
-takes no argument, such as `gc_collect_cycles`, in a closure; a loop that implements `Repeating`
-passes the instant to every run). With a `$slack`, in seconds,
+takes no argument, such as `gc_collect_cycles`, in a closure — passed as `gc_collect_cycles(...)`
+it throws `ArgumentCountError`; a loop that implements `Repeating` passes the instant to every
+run). A callback whose first parameter is optional raises no error: it receives the instant in
+that parameter — `function (bool $force = false)` gets `true`, an `int` parameter a large number —
+so give such a callback a first parameter for the instant, or wrap it in a closure that takes no
+argument. With a `$slack`, in seconds,
 the first run moves up to the next multiple of it on the loop's clock, so timers of the same slack
 share their wakeups. Throws
 `InvalidArgumentException` for an interval that is zero, negative, not a number, infinite or

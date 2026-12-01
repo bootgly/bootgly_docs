@@ -137,7 +137,8 @@ O `Answer` traz:
 - `Outcome` — `Answered` (vieram registros), `Absent` (o nome não existe), `Empty` (o nome existe
   sem registros desse tipo) ou `Failed` (nenhuma resposta usável: timeouts, falhas do servidor, uma
   cadeia de CNAME quebrada);
-- `name` — o nome canônico, no fim de qualquer cadeia de CNAME;
+- `name` — o nome canônico, no fim de qualquer cadeia de CNAME, na forma de apresentação: um byte
+  fora de `!`–`~` aparece como `\DDD` (`foo\032bar.test`);
 - `Records` — os registros do tipo pedido, como `Bootgly\ABI\Data\DNS\Message\Record` (cópias:
   alterar um nunca altera a resposta guardada);
 - `TTL` — segundos que a resposta continua válida.
@@ -174,8 +175,17 @@ respostas); uma resposta maior que 8 KiB é retornada, mas nunca guardada.
   busca no worker fica sem resolução na hora, e nada é cacheado.
 - Uma ponte de espera que não suspende (que retorna na hora) é percebida após alguns despertares, e
   a busca termina sem resolução em vez de girar em falso.
-- Um nome é recusado sem busca quando é vazio, tem mais de 253 caracteres, contém um byte NUL, `%`
-  ou um colchete solto, ou tem um rótulo vazio ou com mais de 63 caracteres.
+- Um nome é recusado sem busca quando é vazio, contém um byte NUL, `%` ou um colchete solto, tem
+  um escape malformado, um rótulo vazio ou com mais de 63 bytes, ou ocupa mais de 255 bytes no fio
+  (253 caracteres de texto simples).
+
+Nomes são lidos na forma de apresentação: `\DDD` (um byte em decimal) e `\X` escapam um byte;
+qualquer outro byte vale por si. O DNS e o seu cache veem a forma canônica — em minúsculas, com
+todo byte fora de `!`–`~` escrito `\DDD` (e um `.` ou uma `\` dentro de um rótulo como `\.` ou
+`\\`) —, então `Foo Bar.test`, `foo\ bar.test` e `FOO\032bar.TEST.` são um só nome, perguntado e
+cacheado uma vez. O próprio nome da máquina é lido do mesmo jeito: quando `myhostname` (ou
+`resolve`) vem antes de `dns`, toda grafia dele vai para o resolvedor do sistema, mesmo uma com
+espaço ou um byte UTF-8. O arquivo hosts e o resolvedor do sistema leem o nome como foi dado.
 
 ## Configurar
 
@@ -240,9 +250,9 @@ public function query (string $name, int $type, null|Closure $Wait = null): Answ
 ```
 
 Pede ao DNS os registros do tipo `$type` (`DNS::TYPE_MX`, `DNS::TYPE_TXT`, …) no nome absoluto
-`$name` (o ponto final é opcional). Respostas frescas vêm do cache; uma busca que falha (ou uma
-falha guardada) retorna uma resposta expirada dos últimos 5 minutos quando houver. `invalid` e
-`*.invalid` são `Absent`, e `*.local` com uma fonte mDNS configurada é `Failed`, sem consulta. `$Wait` como em `resolve()`. Retorna um
+`$name`, na forma de apresentação (o ponto final é opcional). Respostas frescas vêm do cache; uma
+busca que falha (ou uma falha guardada) retorna uma resposta expirada dos últimos 5 minutos quando
+houver. `invalid` e `*.invalid` são `Absent`, e `*.local` com uma fonte mDNS configurada é `Failed`, sem consulta. `$Wait` como em `resolve()`. Retorna um
 `Answer`; um nome recusado ou um tipo fora de `1`–`65535` é `Failed` na hora.
 
 ```php

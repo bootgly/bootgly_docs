@@ -646,6 +646,14 @@ $Server->configure(
   histogramas de um worker que saiu são dobrados pelo master nos totais aposentados da instância,
   então os contadores mesclados nunca voltam. Um worker que morre sem parar perde no máximo os
   últimos 5 segundos; um restart ou reload começa os totais do zero.
+- **Um snapshot que não pode ser gravado não passa em silêncio.** Quando um worker não consegue
+  gravar o seu snapshot — o diretório removido ou só de leitura, um disco cheio, UTF-8 inválido —,
+  ele registra um aviso citando o diretório e a causa por sequência de falhas, e mais um só quando a
+  causa muda, e todo scrape que esse worker responde até uma gravação voltar a dar certo é um `503`
+  com corpo vazio e `Cache-Control: no-store`, nunca um `200` congelado. Uma amostra `NaN` ou
+  infinita não é falha: é gravada como o token que a exposição em texto imprime (`NaN`, `+Inf`,
+  `-Inf`). Um snapshot maior que 4 MiB continua recusado sem aviso: o scrape segue expondo o último
+  snapshot gravado do worker.
 - **Desligado por padrão**, e desligado custa uma comparação com `null` por requisição.
 
 As receitas de scrape — job do Prometheus, proxy reverso, containers, push OTLP — estão no guia de
@@ -1471,10 +1479,10 @@ public function check (): bool
 Se este exchange já alcançou sua transição terminal.
 
 ```php
-public function finish (null|int $code): bool
+public function finish (null|int|Response $Response): bool
 ```
 
-Finaliza o exchange exatamente uma vez, com o código de status da resposta final. Passe `null` para cancelamento de transporte ou scheduler. Retorna `false` se ele já era terminal.
+Finaliza o exchange exatamente uma vez, com o código de status da resposta final — ou com a própria `Response` final (a forma da 1.3, posicional ou nomeada `Response:`), cujo `code` é lido; a Response nunca é retida. Passe `null` para cancelamento de transporte ou scheduler. Retorna `false` se ele já era terminal.
 
 ```php
 public static function fetch (object $Owner): null|self

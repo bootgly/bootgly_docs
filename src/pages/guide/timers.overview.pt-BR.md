@@ -178,8 +178,12 @@ Registra `$Callback` para rodar a cada `$interval` segundos no relógio monotôn
 seu identificador. Cada execução recebe o instante em que era devida — seu ponto da grade, em
 nanossegundos monotônicos de `hrtime(true)` — para que `static function (int $due): void` meça o
 quanto a loop a atrasou; um callback que não precisa dele não declara parâmetro (envolva numa
-closure uma função nativa que não recebe argumento, como `gc_collect_cycles`; uma loop que
-implementa `Repeating` entrega o instante a toda execução). Com um `$slack`,
+closure uma função nativa que não recebe argumento, como `gc_collect_cycles` — passada como
+`gc_collect_cycles(...)` ela lança `ArgumentCountError`; uma loop que implementa `Repeating`
+entrega o instante a toda execução). Um callback cujo primeiro parâmetro é opcional não dá erro
+nenhum: recebe o instante nesse parâmetro — `function (bool $force = false)` recebe `true`, um
+parâmetro `int` recebe um número grande —, então dê a esse callback um primeiro parâmetro para o
+instante, ou envolva-o numa closure que não recebe argumento. Com um `$slack`,
 em segundos, a primeira execução sobe para o próximo múltiplo dele no relógio da loop, de modo que
 timers com o mesmo slack compartilham os despertares. Lança `InvalidArgumentException` para um intervalo zero, negativo, não numérico,
 infinito ou maior que o horizonte da loop, e para um slack negativo, não numérico ou infinito.

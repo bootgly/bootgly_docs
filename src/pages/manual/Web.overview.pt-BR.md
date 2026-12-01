@@ -38,6 +38,8 @@ if (defined('Bootgly') === true) {
 }
 ```
 
+Esse script não precisa de entrada no `scripts/autoboot.php`: sem um launcher `bootgly` definindo o diretório de trabalho, um script fora da raiz do próprio Bootgly sobe em modo de script externo (**[O portão de validação](/manual/CLI/Scripts/overview/#o-portão-de-validação)**).
+
 Essa ordem é tarde demais para comandos: o Bootgly roteia o comando enquanto sobe, antes de o `autoboot.php` da plataforma rodar. Um lançador que roda comandos inclui o `autoboot.php` da plataforma antes do Bootgly, como fazem os lançadores das plataformas e do kit. Um Bootgly anterior à 1.1 não tem `mount()`, então a plataforma o recusa com uma `LogicException`.
 
 Uma plataforma cujo `autoboot.php` não rodou (não instalada) é pulada, uma constante `Web` que já existe é deixada como está (uma release da plataforma anterior à 1.1.0 ainda cria a própria raiz; essa tolerância sai na 2.0.0), e uma classe raiz que não pode ser carregada ou não implementa `Bootgly\API\Platform` interrompe o boot com uma `Exception` que a nomeia.

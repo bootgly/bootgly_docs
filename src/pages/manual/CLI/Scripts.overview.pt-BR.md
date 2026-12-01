@@ -54,6 +54,8 @@ Please, register it in `scripts/autoboot.php`.
 
 Scripts registrados que não são o `bootgly` executam em **modo de script externo**: o framework inicializa (autoloader, Terminal, projects) mas não roteia comandos — seu script conduz o fluxo.
 
+Uma aplicação que apenas instalou o Bootgly com o Composer não precisa registrar nada: quando nenhum launcher `bootgly` definiu o diretório de trabalho e o script está fora da raiz do próprio Bootgly, o `require 'vendor/autoload.php';` o inicializa em modo de script externo. Dentro de um kit, de uma plataforma ou do repositório do framework, um script não registrado continua lançando a exceção.
+
 ## Executando um script de tarefa a partir do código
 
 O `Scripts::execute()` executa um script de tarefa registrado pelo nome do arquivo, procurando primeiro no `scripts/` do seu projeto e depois no do Bootgly:
@@ -74,7 +76,7 @@ O gerenciador de scripts vive em `CLI->Scripts` (`Bootgly\CLI\Scripts`):
 public function validate (): int
 ```
 
-Valida o script atualmente em execução (`$_SERVER['SCRIPT_FILENAME']` resolvido contra `$_SERVER['PWD']`) contra o registro. Retorna `1` para um script registrado globalmente (ex.: o launcher `bootgly` — boot completo do CLI com roteamento de comandos), `0` para um script local/externo registrado (o framework inicializa, sem roteamento de comandos), `-1` para um script não registrado (o boot do CLI lança exceção) e `-2` quando o ambiente não expõe um caminho de script.
+Valida o script atualmente em execução (`$_SERVER['SCRIPT_FILENAME']` resolvido contra `$_SERVER['PWD']`) contra o registro. Retorna `1` para um script registrado globalmente (ex.: o launcher `bootgly` — boot completo do CLI com roteamento de comandos), `0` para um script local/externo registrado (o framework inicializa, sem roteamento de comandos), `-1` para um script não registrado (o boot do CLI lança exceção, a menos que nenhum launcher tenha definido o diretório de trabalho e o script esteja fora da raiz do Bootgly — um consumidor via Composer, inicializado em modo de script externo) e `-2` quando o ambiente não expõe um caminho de script.
 
 ```php
 public static function execute (string $script): void

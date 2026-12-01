@@ -37,7 +37,11 @@ era, is the same on every transport: see the **[MCP client](/manual/API/RPC/MCP_
 ## The command and its environment
 
 - **The command** is an argv list of strings, run without a shell, in `directory` (the parent's
-  when null).
+  when null). The first (the program) must not be empty. No argument, no `directory` and no
+  `environment` name or value may hold a NUL byte, and the `environment` maps string names to
+  string values. The constructor refuses anything else (`InvalidArgumentException`, naming no
+  value). If PHP still refuses the start, the message fails as `Transport` with PHP's reason
+  alone: the environment never reaches an exception trace.
 - **The environment** is an allowlist of the parent's (`Client::ENVIRONMENT`: `PATH`, `HOME`,
   `USER`, `LOGNAME`, `SHELL`, `TERM`, `LANG`, `TMPDIR`) plus the `environment` you give —
   credentials go there. `inherit: true` passes the whole parent environment instead. The
@@ -91,6 +95,12 @@ $Transport = new Client(
 Every line the child writes to stdout is one of these:
 
 - **The awaited answer** — the response with the request's id: returned to the client.
+- **A refusal that names no request** — `id: null` with Parse error (`-32700`) or Invalid Request
+  (`-32600`). A server answers this for a line it could not read; the Bootgly server answers it
+  for a line past its bound. It is the awaited request's refusal, and the call fails at once with
+  a `Rejection`. While a request given up on — past its timeout, or failed on an answer line past
+  `line` — has seen neither its own answer nor a later request's, the refusal may belong to that
+  request instead: it is dropped, and the awaited request waits for its own answer.
 - **A notification** — skipped.
 - **A server request** — in the session era a `ping` is answered `{}` and any other request
   Method not found (sampling, elicitation and roots included: the client declares no
@@ -113,10 +123,13 @@ checked against guesses. A client built for each job does not probe the same ser
 
 ## Timeouts and the line bound
 
-- **`timeout`** (30 seconds) is how long one request waits for its answer, from the moment its
-  message is queued. Past it the call fails (`Timeout`) — the tool **may have run** — and the
-  client tells the server with `notifications/cancelled`, best effort and within
-  `MCP_Client::CANCEL` seconds. The process keeps running; its late answer is dropped.
+- **`timeout`** (30 seconds) is how long one request waits for its answer, from the moment it is
+  sent, including the start of a child it needs. A span past the monotonic clock's range (`INF`,
+  `PHP_INT_MAX`) waits without a deadline, as on HTTP. A timeout that is not a positive number
+  (`NAN`) is refused when the transport is built. Past the timeout the call fails (`Timeout`) —
+  the tool **may have run** — and the client tells the server with `notifications/cancelled`,
+  best effort and within `MCP_Client::CANCEL` seconds. The process keeps running; its late answer
+  is dropped.
 - **`line`** (4 MiB, the Bootgly server's own bound) is the longest line read, in bytes, the
   newline excluded. An answer line past it fails the request (`Protocol`); the rest of that line
   is skipped and the process keeps running.
@@ -162,17 +175,21 @@ over the allowlist; `$inherit` passes the parent's whole environment instead of 
 `$timeout` the seconds one request waits; `$line` the longest line read, in bytes; `$Sink`
 (`fn (string $chunk): void`) receives the child's stderr; `$Reporter`
 (`fn (Failure $Failure): void`) is told of what the transport skips. Throws `RuntimeException` on
-Windows, and `InvalidArgumentException` for an empty command, one that is not a list or holds a
-non-string, a non-positive `$timeout` or a `$line` below `1`.
+Windows, and `InvalidArgumentException` for: an empty command or program; a command that is not a
+list or holds a non-string; an argument, `$directory` or `$environment` name or value holding a
+NUL byte; an `$environment` name or value that is not a string; a `$timeout` that is not a
+positive number (`NAN`); or a `$line` below `1`. A `$timeout` past the clock's range (`INF`) waits
+without a deadline.
 
 ```php
 public function send (Exchange $Exchange): Reply
 ```
 
 Writes one message to the child — starting it first when none runs — and, for a request, reads
-until the answer with its id arrives. Called by the client, not by your code. Throws `Failure` of
-kind `Transport` (the child cannot start, exited or closed its stdin), `Timeout` (past the
-deadline) or `Protocol` (an answer line past `$line`).
+until the answer with its id arrives, or a refusal that names no request (`id: null`, Parse error
+or Invalid Request) and can only be its own. Called by the client, not by your code. Throws
+`Failure` of kind `Transport` (the child exited, closed its stdin or cannot start — the last with
+PHP's reason only), `Timeout` (past the deadline) or `Protocol` (an answer line past `$line`).
 
 ```php
 public function prepare (): void
@@ -209,7 +226,8 @@ Whether the child gets the parent's whole environment instead of the allowlist.
 public private(set) int|float $timeout;
 ```
 
-The seconds one request waits for its answer.
+The seconds one request waits for its answer; `INF` (any span past the monotonic clock's range)
+means no deadline.
 
 ```php
 public private(set) int $line;

@@ -629,6 +629,14 @@ $Server->configure(
   histograms of a worker that is gone are folded by the master into the instance's retired totals,
   so the merged counters never go back. A worker that dies without stopping loses at most its last
   5 seconds; a restart or reload starts the totals from zero.
+- **A snapshot that cannot be written is loud.** When a worker cannot write its snapshot — the
+  directory removed or read-only, a full disk, invalid UTF-8 — it logs one warning naming the
+  directory and the cause per failure streak, and one more only when the cause changes, and every
+  scrape that worker answers until a write lands again is a `503` with an empty body and
+  `Cache-Control: no-store`, never a frozen `200`. A `NaN` or infinite sample is no failure: it is
+  written as the token the text exposition prints (`NaN`, `+Inf`, `-Inf`). A snapshot larger than
+  4 MiB is still refused without a warning: the scrape keeps exposing the worker's last written
+  snapshot.
 - **Off by default**, and off it costs one `null` compare per request.
 
 Scrape recipes — Prometheus job, reverse proxy, containers, OTLP push — are in the
@@ -1443,10 +1451,10 @@ public function check (): bool
 Whether this exchange has already reached its terminal transition.
 
 ```php
-public function finish (null|int $code): bool
+public function finish (null|int|Response $Response): bool
 ```
 
-Finishes the exchange exactly once with the final response's status code. Pass `null` for transport or scheduler cancellation. Returns `false` if it was already terminal.
+Finishes the exchange exactly once with the final response's status code — or with the final `Response` itself (the 1.3 form, positional or named `Response:`), whose `code` is read; the Response is never kept. Pass `null` for transport or scheduler cancellation. Returns `false` if it was already terminal.
 
 ```php
 public static function fetch (object $Owner): null|self

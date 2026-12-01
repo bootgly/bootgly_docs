@@ -36,7 +36,11 @@ igual em todo transporte: veja o **[cliente MCP](/manual/API/RPC/MCP_Client/over
 ## O comando e o ambiente dele
 
 - **O comando** é uma lista argv de strings, executada sem shell, em `directory` (o do pai quando
-  null).
+  null). O primeiro item (o programa) não pode ser vazio. Nenhum argumento, nem `directory`, nem
+  um nome ou valor de `environment` pode conter um byte NUL, e o `environment` mapeia nomes string
+  para valores string. O construtor recusa todo o resto (`InvalidArgumentException`, sem citar
+  nenhum valor). Se o PHP ainda assim recusar o início, a mensagem falha como `Transport` só com o
+  motivo do PHP: o ambiente nunca chega ao trace de uma exceção.
 - **O ambiente** é uma allowlist do ambiente do pai (`Client::ENVIRONMENT`: `PATH`, `HOME`,
   `USER`, `LOGNAME`, `SHELL`, `TERM`, `LANG`, `TMPDIR`) mais o `environment` que você passar — as
   credenciais vão aí. `inherit: true` passa o ambiente inteiro do pai. As variáveis que você
@@ -90,6 +94,13 @@ $Transport = new Client(
 Cada linha que o filho escreve no stdout é uma destas:
 
 - **A resposta esperada** — a resposta com o id da requisição: devolvida ao cliente.
+- **Uma recusa que não nomeia nenhuma requisição** — `id: null` com Parse error (`-32700`) ou
+  Invalid Request (`-32600`). Um servidor responde isso para uma linha que não conseguiu ler; o
+  servidor Bootgly responde isso para uma linha além do limite dele. É a recusa da requisição
+  esperada, e a chamada falha na hora com uma `Rejection`. Enquanto uma requisição abandonada —
+  depois do timeout dela, ou por uma linha de resposta além de `line` — não viu nem a própria
+  resposta nem a de uma requisição posterior, a recusa pode ser dela: é descartada, e a requisição
+  esperada aguarda a própria resposta.
 - **Uma notificação** — pulada.
 - **Uma requisição do servidor** — na era com sessão um `ping` é respondido `{}` e qualquer outra
   requisição recebe Method not found (sampling, elicitation e roots incluídos: o cliente não
@@ -116,10 +127,12 @@ vez.
 ## Timeouts e o limite de linha
 
 - **`timeout`** (30 segundos) é quanto uma requisição espera pela resposta, a partir do momento em
-  que a mensagem dela entra na fila. Além dele a chamada falha (`Timeout`) — a tool **pode ter
-  rodado** — e o cliente avisa o servidor com `notifications/cancelled`, por melhor esforço e
-  dentro de `MCP_Client::CANCEL` segundos. O processo continua rodando; a resposta atrasada dele é
-  descartada.
+  que é enviada, incluindo a partida de um processo filho de que precise. Um intervalo além do
+  alcance do relógio monotônico (`INF`, `PHP_INT_MAX`) espera sem deadline, como no HTTP. Um
+  timeout que não é um número positivo (`NAN`) é recusado quando o transporte é montado. Além do
+  timeout a chamada falha (`Timeout`) — a tool **pode ter rodado** — e o cliente avisa o servidor
+  com `notifications/cancelled`, por melhor esforço e dentro de `MCP_Client::CANCEL` segundos. O
+  processo continua rodando; a resposta atrasada dele é descartada.
 - **`line`** (4 MiB, o limite do próprio servidor Bootgly) é a linha mais longa lida, em bytes, sem
   contar a quebra de linha. Uma linha de resposta além dele falha a requisição (`Protocol`); o
   resto dessa linha é pulado e o processo continua rodando.
@@ -167,17 +180,22 @@ cima da allowlist; `$inherit` passa o ambiente inteiro do pai em vez da allowlis
 segundos que uma requisição espera; `$line` a linha mais longa lida, em bytes; `$Sink`
 (`fn (string $chunk): void`) recebe o stderr do filho; `$Reporter`
 (`fn (Failure $Failure): void`) é avisado do que o transporte pula. Lança `RuntimeException` no
-Windows, e `InvalidArgumentException` para um comando vazio, um que não é lista ou tem um item que
-não é string, um `$timeout` não positivo ou um `$line` abaixo de `1`.
+Windows, e `InvalidArgumentException` para: um comando ou programa vazio; um comando que não é
+lista ou tem um item que não é string; um argumento, `$directory` ou nome ou valor de
+`$environment` com um byte NUL; um nome ou valor de `$environment` que não é string; um `$timeout`
+que não é um número positivo (`NAN`); ou um `$line` abaixo de `1`. Um `$timeout` além do alcance
+do relógio (`INF`) espera sem deadline.
 
 ```php
 public function send (Exchange $Exchange): Reply
 ```
 
 Escreve uma mensagem no filho — iniciando-o antes quando nenhum roda — e, para uma requisição, lê
-até a resposta com o id dela chegar. Chamado pelo cliente, não pelo seu código. Lança `Failure` do
-tipo `Transport` (o filho não pode iniciar, saiu ou fechou o stdin), `Timeout` (além do prazo) ou
-`Protocol` (uma linha de resposta além de `$line`).
+até a resposta com o id dela chegar, ou uma recusa que não nomeia nenhuma requisição (`id: null`,
+Parse error ou Invalid Request) e só pode ser dela. Chamado pelo cliente, não pelo seu código.
+Lança `Failure` do tipo `Transport` (o filho saiu, fechou o stdin ou não pode iniciar — este
+último só com o motivo do PHP), `Timeout` (além do prazo) ou `Protocol` (uma linha de resposta
+além de `$line`).
 
 ```php
 public function prepare (): void
@@ -215,7 +233,8 @@ Se o filho recebe o ambiente inteiro do pai em vez da allowlist.
 public private(set) int|float $timeout;
 ```
 
-Os segundos que uma requisição espera pela resposta.
+Os segundos que uma requisição espera pela resposta; `INF` (qualquer intervalo além do alcance do
+relógio monotônico) significa sem deadline.
 
 ```php
 public private(set) int $line;

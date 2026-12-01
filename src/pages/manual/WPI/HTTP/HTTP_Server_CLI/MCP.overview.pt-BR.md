@@ -279,10 +279,14 @@ yield $Router->route('/mcp', new MCP($Server), [GET, POST, DELETE], middlewares:
 O principal é comparado por fingerprint (SHA-256): uma `API\Security\Identity` pelo seu `id`, uma
 identity string ou inteira pelo seu valor — um inteiro e a string dos seus dígitos são dois
 principais: o usuário `7` não retoma a sessão do usuário `"7"` — e a ausência de identity (`null`)
-como o principal anônimo. Qualquer outra identity — um array, outro objeto, uma string vazia, uma `Identity` com
-`id` vazio, um float ou um bool — é um erro de configuração: o request é respondido com `500`
-antes de uma sessão abrir. Um guard que guarda um valor assim (um guard `Session` sobre uma
-identity em array, por exemplo) o converte para o seu id antes.
+como o principal anônimo. Uma linha de usuário também se vincula pelo seu `id` — um array com a
+chave `id`, ou um objeto com uma propriedade pública `id`: um `id` string não vazio se vincula como
+uma `Identity` com esse id se vincularia (a linha e a `Identity` retomam a sessão uma da outra; a
+string pura não), e um `id` inteiro como esse inteiro, então `['id' => 7]` e `['id' => '7']`
+continuam sendo dois principais. Qualquer outra identity — um array ou objeto sem um `id` assim
+(ausente, vazio, um float, um bool, uma propriedade privada ou mágica), uma string vazia, uma
+`Identity` com `id` vazio, um float ou um bool — é um erro de configuração: o request é respondido
+com `500` antes de uma sessão abrir.
 
 Cada chamada chega às suas closures com o **`Request`** como contexto — o último argumento do
 `Lister`, do `Caller` e dos demais —, então uma tool consegue ler quem está chamando:
@@ -368,7 +372,7 @@ clientes MCP conferem esse valor e recusam um documento que nomeia outro recurso
 ```
 
 Para chamar outro servidor MCP a partir da sua aplicação, veja o
-**[cliente MCP](/manual/API/RPC/MCP_Client/overview/)**.
+**[Cliente MCP via HTTP](/manual/WPI/HTTP/HTTP_Client_CLI/MCP/overview/)**.
 
 #### Sem o middleware
 
