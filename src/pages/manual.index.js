@@ -1058,7 +1058,7 @@ export default {
   '/WPI/DNS/DNS_Client_CLI': {
     config: {
       icon: 'public',
-      status: 'done',
+      status: 'new',
       version: 'v1.4.0',
       meta: {
         description: {
@@ -1919,7 +1919,7 @@ export default {
   '/CLI/UI/Base/Separator': {
     config: {
       icon: 'horizontal_rule',
-      status: 'done',
+      status: 'new',
       version: 'v1.4.0',
       meta: {
         description: {
@@ -3702,7 +3702,7 @@ export default {
   '/ABI/Data/DNS': {
     config: {
       icon: 'dns',
-      status: 'done',
+      status: 'new',
       version: 'v1.4.0',
       meta: {
         description: {
@@ -3822,7 +3822,7 @@ export default {
   '/ABI/IO/Resolver': {
     config: {
       icon: 'dns',
-      status: 'done',
+      status: 'new',
       version: 'v1.4.0',
       meta: {
         description: {
