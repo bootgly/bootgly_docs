@@ -82,6 +82,12 @@ $Request->queries; // Array ( [query] => abc [query2] => xyz )
 $Request->Header->get('X-Requested-With'); // Get value of X-Requested-With Header
 ```
 
+`Header->remove()` drops one field from `Header->get()` and `headers` for the rest of the request — `true` when it was there. The cookies already parsed stay parsed (and paid for), unless the field removed is `Cookie` itself — then they are dropped, and on deferred work what they were charged stays charged until the request is cleaned. The raw header block is not rewritten, and values already read from the field stay as they were: removing `Authorization` after `$Request->token` was read leaves that token readable.
+
+```php
+$Request->Header->remove('X-Debug'); // true; Header->get('X-Debug') is null from now on
+```
+
 `headers`: The HTTP Headers in array.
 
 ```php

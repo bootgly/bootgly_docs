@@ -82,6 +82,12 @@ $Request->queries; // Array ( [query] => abc [query2] => xyz )
 $Request->Header->get('X-Requested-With'); // Get value of X-Requested-With Header
 ```
 
+`Header->remove()` remove um campo de `Header->get()` e de `headers` pelo resto da requisição — `true` quando ele existia. Os cookies já lidos continuam lidos (e pagos), a menos que o campo removido seja o próprio `Cookie` — então são descartados, e num trabalho diferido o que foi cobrado por eles continua cobrado até a requisição ser limpa. O bloco bruto de cabeçalhos não é reescrito, e valores já lidos do campo continuam como estavam: remover `Authorization` depois de ler `$Request->token` deixa esse token legível.
+
+```php
+$Request->Header->remove('X-Debug'); // true; Header->get('X-Debug') é null daqui em diante
+```
+
 `headers`: Cabeçalhos HTTP em Array.
 
 ```php
