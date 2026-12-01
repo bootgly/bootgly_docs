@@ -194,9 +194,10 @@ the transport.
 
 The rules below are the HTTP side of the protocol: they hold whatever the era.
 
-- **No redirect, no retry.** A `3xx` fails the call (`Protocol`). A `5xx` fails it (`Transport`,
-  whatever its body says; a JSON-RPC error in that body is kept as the failure's previous
-  exception, a `Rejection`). A `401`/`403` fails it (`Authentication`).
+- **No redirect, no retry.** A `3xx` fails the call (`Protocol`). A `5xx`, a `408` or a `429`
+  fails it (`Transport`, whatever its body says; a JSON-RPC error in that body is kept as the
+  failure's previous exception, a `Rejection`): trying again may help, after a pause of your own
+  on a `429` (its `Retry-After` is not surfaced). A `401`/`403` fails it (`Authentication`).
 - **Only the MCP answer.** A `200` whose media type is neither `application/json` nor
   `text/event-stream`, or an event stream without the response to the request, fails the call
   (`Protocol`).
@@ -207,9 +208,9 @@ The rules below are the HTTP side of the protocol: they hold whatever the era.
   server breaks the protocol.
 - **The probe's answer.** `server/discover` settles the stateless era when it is answered `200`
   with a discovery, or `400` with a modern refusal (`-32020`, `-32021`, or `-32022` with the
-  revisions the server speaks). A redirect, a `5xx`, a `406`, `413` or `415`, a `401`/`403` or no
-  answer at all (a failed connection, a timeout) fails the call and remembers nothing — the next
-  client asks again. Any other answer means the legacy era.
+  revisions the server speaks). A redirect, a `5xx`, a `408` or `429`, a `406`, `413` or `415`, a
+  `401`/`403` or no answer at all (a failed connection, a timeout) fails the call and remembers
+  nothing — the next client asks again. Any other answer means the legacy era.
 
 ## Limits
 

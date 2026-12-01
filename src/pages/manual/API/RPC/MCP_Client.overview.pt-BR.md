@@ -57,7 +57,7 @@ também recebe, para a sessão que essa resposta abriu. Nos dois casos o código
 
 O veredito fica guardado por worker pelo par do transporte — a URL do servidor no HTTP, o comando
 e o ambiente dele no stdio —, então um cliente montado a cada job não sonda toda vez. Uma sondagem
-que falha (um `5xx`, um timeout) não guarda nada: o próximo cliente pergunta de novo. Um servidor
+que falha (um `5xx`, um `408` ou `429`, um timeout) não guarda nada: o próximo cliente pergunta de novo. Um servidor
 guardado como legado que agora recusa o `initialize` (ele passou para a era stateless) é sondado de
 novo, uma vez; assim como um servidor stateless que responde uma chamada com `-32022` (uma revisão
 que ele não fala mais), e a chamada é enviada de novo. O que cada transporte lê como a resposta da
@@ -105,8 +105,8 @@ Duas exceções, uma regra: **um erro JSON-RPC do servidor é uma `Rejection`, q
   `$data`.
 - **`MCP_Client\Failure`** — nenhuma resposta MCP: decida pelo `$kind`
   (`MCP_Client\Failure\Kinds`):
-  - `Transport` — nenhuma resposta: a conexão falhou ou caiu, um `5xx`, o servidor stdio saiu.
-    Tentar de novo pode ajudar.
+  - `Transport` — nenhuma resposta: a conexão falhou ou caiu, um `5xx`, um `408` ou um `429`, o
+    servidor stdio saiu. Tentar de novo pode ajudar.
   - `Timeout` — o prazo passou. A tool **pode ter rodado**: repetir às cegas pode rodá-la duas
     vezes.
   - `Protocol` — uma resposta que não é a resposta MCP: um redirect, um status ou media type
@@ -232,7 +232,9 @@ O erro JSON-RPC do servidor: o código, a mensagem e o `data` decodificado (null
 $Failure->kind   // MCP_Client\Failure\Kinds
 ```
 
-`Transport`, `Timeout`, `Protocol`, `Authentication` ou `Version`.
+`Transport`, `Timeout`, `Protocol`, `Authentication` ou `Version`. Cada caso tem como valor o seu
+nome em minúsculas (`Kinds::Transport->value` é `'transport'`), então um kind que você guarda ou
+registra em log volta com `Kinds::from()`.
 
 ```php
 $Failure->status   // int

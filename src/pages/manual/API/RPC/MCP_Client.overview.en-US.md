@@ -56,7 +56,7 @@ tools) also gets, for the session that answer opened. Either way the code above 
 
 The verdict is remembered per worker by the transport's peer — the server's URL on HTTP, the
 command and its environment on stdio — so a client built for each job does not probe every time.
-A failed probe (a `5xx`, a timeout) remembers nothing: the next client asks again. A server
+A failed probe (a `5xx`, a `408` or `429`, a timeout) remembers nothing: the next client asks again. A server
 remembered as legacy that now refuses `initialize` (it moved to the stateless era) is probed
 again, once; so is a stateless server that answers a call with `-32022` (a revision it no longer
 speaks), and the call is sent again. What each transport reads as the probe's answer, and the
@@ -102,8 +102,8 @@ Two exceptions, one rule: **a server's JSON-RPC error is a `Rejection`, anything
 - **`MCP_Client\Rejection`** — the server answered an error: `getCode()`, `getMessage()` and
   `$data`.
 - **`MCP_Client\Failure`** — no MCP answer: branch on `$kind` (`MCP_Client\Failure\Kinds`):
-  - `Transport` — no answer: the connection failed or dropped, a `5xx`, the stdio server exited.
-    Trying again may help.
+  - `Transport` — no answer: the connection failed or dropped, a `5xx`, a `408` or a `429`, the
+    stdio server exited. Trying again may help.
   - `Timeout` — the deadline passed. The tool **may have run**: retrying blindly may run it twice.
   - `Protocol` — an answer that is not the MCP answer: a redirect, an unexpected status or media
     type, a malformed message, too many `input_required` rounds, a walk past its bounds.
@@ -224,7 +224,9 @@ The server's JSON-RPC error: its code, message and decoded `data` (null when non
 $Failure->kind   // MCP_Client\Failure\Kinds
 ```
 
-`Transport`, `Timeout`, `Protocol`, `Authentication` or `Version`.
+`Transport`, `Timeout`, `Protocol`, `Authentication` or `Version`. Each case is backed by its
+lowercase name (`Kinds::Transport->value` is `'transport'`), so a kind you store or log reads back
+with `Kinds::from()`.
 
 ```php
 $Failure->status   // int

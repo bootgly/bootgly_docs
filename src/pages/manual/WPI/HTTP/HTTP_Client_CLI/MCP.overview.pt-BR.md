@@ -202,9 +202,11 @@ montar o transporte.
 
 As regras abaixo são o lado HTTP do protocolo: valem qualquer que seja a era.
 
-- **Nenhum redirect, nenhuma repetição.** Um `3xx` falha a chamada (`Protocol`). Um `5xx` também
-  (`Transport`, diga o corpo o que disser; um erro JSON-RPC nesse corpo fica como a exceção
-  anterior da falha, uma `Rejection`). Um `401`/`403` falha com `Authentication`.
+- **Nenhum redirect, nenhuma repetição.** Um `3xx` falha a chamada (`Protocol`). Um `5xx`, um
+  `408` ou um `429` também (`Transport`, diga o corpo o que disser; um erro JSON-RPC nesse corpo
+  fica como a exceção anterior da falha, uma `Rejection`): tentar de novo pode ajudar, depois de
+  uma pausa sua num `429` (o `Retry-After` dele não é exposto). Um `401`/`403` falha com
+  `Authentication`.
 - **Só a resposta MCP.** Um `200` cujo media type não é nem `application/json` nem
   `text/event-stream`, ou um event stream sem a resposta à requisição, falha a chamada
   (`Protocol`).
@@ -215,9 +217,9 @@ As regras abaixo são o lado HTTP do protocolo: valem qualquer que seja a era.
   que ele rodou a veria duas vezes: esse servidor quebra o protocolo.
 - **A resposta da sondagem.** `server/discover` assenta a era stateless quando é respondido `200`
   com uma descoberta, ou `400` com uma recusa moderna (`-32020`, `-32021`, ou `-32022` com as
-  revisões que o servidor fala). Um redirect, um `5xx`, um `406`, `413` ou `415`, um `401`/`403` ou
-  nenhuma resposta (uma conexão que falhou, um timeout) falha a chamada e não guarda nada — o
-  próximo cliente pergunta de novo. Qualquer outra resposta significa a era legada.
+  revisões que o servidor fala). Um redirect, um `5xx`, um `408` ou `429`, um `406`, `413` ou `415`,
+  um `401`/`403` ou nenhuma resposta (uma conexão que falhou, um timeout) falha a chamada e não
+  guarda nada — o próximo cliente pergunta de novo. Qualquer outra resposta significa a era legada.
 
 ## Limites
 
