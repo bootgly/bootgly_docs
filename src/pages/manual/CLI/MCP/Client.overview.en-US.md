@@ -44,17 +44,24 @@ era, is the same on every transport: see the **[MCP client](/manual/API/RPC/MCP_
   variables you give win over the parent's.
 - **The descriptors** the parent holds (its sockets, its files) never reach the child: each one
   it would inherit is set to `/dev/null` there. They are read from `/proc/self/fd` on Linux and
-  from `/dev/fd` elsewhere; where neither lists them, the child inherits them. Starting the child
-  takes one more descriptor for each one mapped, so the soft open-files limit is raised by exactly
-  that for the moment (within the hard limit) and restored right after (the child keeps the raised
-  limit). When that leaves no room for the mapping (the soft limit already equals the hard one, as
-  `ulimit -n` sets it, the hard limit caps the raise, or ext-posix is missing), the descriptors are
-  closed in the child instead: a shell (`/bin/sh`, else `/bin/bash --posix`) closes them and
-  `exec`s your command, found on the parent's `PATH` as a direct start finds it, which keeps the
-  process id. On that path the server's environment gains `PWD` and `SHLVL` and loses `SHELLOPTS`
-  and `BASHOPTS`, and a program that cannot be run fails the message as the server exiting (the
-  shell's reason goes to the `Sink`). When even the three pipes find no free descriptors, or no
-  shell there can close them, the start fails (`Transport`, naming the limit to raise).
+  from `/dev/fd` elsewhere. Starting the child takes one more descriptor for each one mapped, so
+  the soft open-files limit is raised by exactly that for the moment (within the hard limit) and
+  restored right after (the child keeps the raised limit). When that leaves no room for the
+  mapping (the soft limit already equals the hard one, as `ulimit -n` sets it, the hard limit caps
+  the raise, or ext-posix is missing — in any language the system speaks), or when the descriptors
+  cannot be listed (an `open_basedir` that leaves out `/proc` and `/dev`), they are closed in the
+  child instead: a shell (`/bin/sh`, else `/bin/bash --posix`) closes every descriptor above 2 it
+  finds open and `exec`s your command, which keeps the process id. A program named without a `/`
+  is found on the parent's `PATH` as a direct start finds it: relative entries are read from
+  `directory`. On that path the server's environment gains `PWD` and `SHLVL` and loses
+  `SHELLOPTS`, `BASHOPTS`, the `BASH_FUNC_*` functions and any `BOOTGLY_L_*` variable (the
+  launcher's own names), and a program that cannot be run fails
+  the message as the server exiting (the shell's reason goes to the `Sink`) — so does a shell
+  that cannot list the descriptors either (no `/proc/self/fd`, no `/dev/fd`): it runs nothing
+  rather than let them through. When even the three
+  pipes find no free descriptors, the start fails (`Transport`, naming the limit to raise). A host
+  whose only shell cannot close descriptors above 9 (`dash` without `bash`) cannot take that path:
+  there the start fails too, saying why.
 
 The `environment` never reaches a dump: `var_dump()`, `print_r()` and Bootgly's `Dumper` show it
 redacted.

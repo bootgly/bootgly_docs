@@ -43,17 +43,24 @@ igual em todo transporte: veja o **[cliente MCP](/manual/API/RPC/MCP_Client/over
   passa prevalecem sobre as do pai.
 - **Os descritores** que o pai mantém (os sockets, os arquivos dele) nunca chegam ao filho: cada
   um que ele herdaria vira `/dev/null` lá. Eles são lidos de `/proc/self/fd` no Linux e de
-  `/dev/fd` nos outros sistemas; onde nenhum dos dois os lista, o filho os herda. Iniciar o filho
-  toma um descritor a mais para cada um mapeado, então o limite soft de arquivos abertos sobe
-  exatamente isso nesse momento (dentro do limite hard) e volta logo depois (o filho fica com o
-  limite elevado). Quando isso não abre espaço para o mapeamento (o soft já é igual ao hard, como o
-  `ulimit -n` define, o hard corta a elevação, ou falta a ext-posix), os descritores são fechados no
-  filho: um shell (`/bin/sh`, senão `/bin/bash --posix`) os fecha e faz `exec` do seu comando,
-  achado no `PATH` do pai como um início direto o acha, que mantém o id do processo. Nesse caminho,
-  o ambiente do servidor ganha `PWD` e `SHLVL` e perde `SHELLOPTS` e `BASHOPTS`, e um programa que
-  não pode ser executado falha a mensagem como uma saída do servidor (o motivo do shell vai para o
-  `Sink`). Quando nem os três pipes acham descritores livres, ou nenhum shell ali consegue fechá-los,
-  o início falha (`Transport`, nomeando o limite a elevar).
+  `/dev/fd` nos outros sistemas. Iniciar o filho toma um descritor a mais para cada um mapeado,
+  então o limite soft de arquivos abertos sobe exatamente isso nesse momento (dentro do limite
+  hard) e volta logo depois (o filho fica com o limite elevado). Quando isso não abre espaço para
+  o mapeamento (o soft já é igual ao hard, como o `ulimit -n` define, o hard corta a elevação, ou
+  falta a ext-posix — em qualquer idioma que o sistema fale), ou quando os descritores não podem
+  ser listados (um `open_basedir` que deixa `/proc` e `/dev` de fora), eles são fechados no filho:
+  um shell (`/bin/sh`, senão `/bin/bash --posix`) fecha todo descritor acima de 2 que achar aberto
+  e faz `exec` do seu comando, o que mantém o id do processo. Um programa nomeado sem `/` é achado
+  no `PATH` do pai como um início direto o acha: entradas relativas são lidas a partir de
+  `directory`. Nesse caminho, o ambiente do servidor ganha `PWD` e `SHLVL` e perde `SHELLOPTS`,
+  `BASHOPTS`, as funções `BASH_FUNC_*` e qualquer variável `BOOTGLY_L_*` (os nomes do
+  próprio launcher), e um programa que não pode ser executado falha a mensagem
+  como uma saída do servidor (o motivo do shell vai para o `Sink`) — assim como um shell que também
+  não consegue listar os descritores (sem `/proc/self/fd`, sem `/dev/fd`): ele não executa nada em
+  vez de deixá-los passar. Quando nem os três pipes acham
+  descritores livres, o início falha (`Transport`, nomeando o limite a elevar). Um host cujo único
+  shell não consegue fechar descritores acima de 9 (`dash` sem `bash`) não tem esse caminho: lá o
+  início também falha, dizendo por quê.
 
 O `environment` nunca chega a um dump: `var_dump()`, `print_r()` e o `Dumper` do Bootgly o mostram
 redigido.
