@@ -259,21 +259,27 @@ acontece depois da drenagem — limitado pelo orçamento de saída pendente do w
 pelo deadline de stall de escrita. No HTTP/2 a mesma ordenação vale para o frame
 `GOAWAY` de encerramento, que sempre chega em uma fronteira limpa de frame.
 
-Uma rejeição decidida pelo head da requisição (um `413` para um `Content-Length` acima do
-limite, um `414`, um `boundary` multipart malformado) costuma chegar a um cliente que ainda
-está enviando o corpo. Por isso o servidor não larga o socket de imediato: com o status
-enviado, ele fecha o seu lado de envio e continua lendo — e descartando — o que o cliente
-ainda manda, até o cliente fechar, 64 KiB ou 2 segundos, o que vier primeiro (um
-*lingering close*, RFC 9112 §9.6). O cliente lê o status em vez de um reset da conexão. Uma
-conexão TLS ainda é fechada de imediato.
+Uma resposta que encerra a sua conexão pode chegar a um cliente que ainda está enviando: uma
+rejeição decidida pelo head da requisição (um `413` para um `Content-Length` acima do limite,
+um `414`, um `boundary` multipart malformado) costuma chegar com o corpo ainda a caminho, e um
+cliente pode encadear uma requisição atrás de uma `Connection: close`. Por isso, depois de uma
+resposta que encerra a conexão (`Connection: close`, uma rejeição), o servidor não larga o
+socket de imediato: com a resposta enviada, ele fecha o
+seu lado de envio e continua lendo — e descartando — o que o cliente ainda manda, até o
+cliente fechar, 64 KiB ou 2 segundos, o que vier primeiro (um *lingering close*, RFC 9112
+§9.6). O cliente lê a resposta inteira em vez de um reset da conexão. Sobre TLS o servidor
+envia antes o seu `close_notify`, então o cliente lê a resposta e depois um fim limpo do
+fluxo TLS.
 
 Uma resposta que encerra a sua conexão (`Connection: close`) e ainda está sendo escrita para
 um cliente lento encerra também a leitura: uma requisição que o cliente envia em pipeline
 atrás dela é lida e descartada, nunca tratada nem respondida (RFC 9112 §9.6). E um cliente que
 fecha o seu lado de envio depois da requisição (um *half-close*) ainda recebe os bytes de
 resposta que o servidor já tinha enfileirado para ele quando o *half-close* chegou; depois a
-conexão fecha. Uma resposta adiada ainda não escrita nesse momento é cancelada, como quando o
-cliente sai.
+conexão fecha. O TCP não distingue um *half-close* de um cliente que saiu, então o servidor o
+trata como a saída do cliente: uma resposta adiada ainda estacionada quando a conexão fecha é
+cancelada (veja *Quando o cliente vai embora*), e as requisições encadeadas atrás dela não são
+respondidas.
 
 ### Orçamento de memória
 

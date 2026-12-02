@@ -256,20 +256,25 @@ worker's pending-output budget and the write stall deadline. On HTTP/2 the same
 ordering applies to the closing `GOAWAY` frame, so it always lands on a clean frame
 boundary.
 
-A rejection decided from the request head (a `413` for a `Content-Length` over the limit, a
-`414`, a malformed multipart `boundary`) usually reaches a client that is still sending the
-body. So the server does not drop the socket at once: once the status is out, it shuts its
-sending side and keeps reading — and discarding — what the client still sends, until the
-client closes, 64 KiB or 2 seconds, whichever comes first (a lingering close, RFC 9112 §9.6).
-The client reads the status instead of a connection reset. A TLS connection still closes at
-once.
+A response that ends its connection may reach a client that is still sending: a rejection
+decided from the request head (a `413` for a `Content-Length` over the limit, a `414`, a
+malformed multipart `boundary`) usually arrives while the body is on its way, and a client may
+pipeline a request behind a `Connection: close` one. So after a response that ends the
+connection (`Connection: close`, a rejection), the server does not drop the socket at once:
+once the response is out, it shuts its sending side and keeps reading —
+and discarding — what the client still sends, until the client closes, 64 KiB or 2 seconds,
+whichever comes first (a lingering close, RFC 9112 §9.6). The client reads the whole response
+instead of a connection reset. Over TLS the server first sends its `close_notify`, so the
+client reads the response and then a clean end of the TLS stream.
 
 A response that ends its connection (`Connection: close`) and is still being written to a
 slow client ends the reading too: a request the client pipelines behind it is read and
 dropped, never handled nor answered (RFC 9112 §9.6). And a client that shuts its sending
 side after its request (a half-close) still receives the response bytes the server had
-already queued for it when the half-close arrived; then the connection closes. A deferred
-response not yet written at that moment is cancelled, as when the client leaves.
+already queued for it when the half-close arrived; then the connection closes. TCP cannot
+tell a half-close from a client that left, so the server treats it as the client leaving: a
+deferral still parked when the connection closes is cancelled (see *When the client leaves*),
+and the requests pipelined behind it are not answered.
 
 ### Memory budget
 
