@@ -289,6 +289,11 @@ output a slow client has not read yet. All of them draw on one budget per worker
 | Cache | route cache entries (`cache: ['TTL' => ...]`) | a quarter of the budget |
 | Output | pending output, partial request heads, the requests an HTTP/1.1 client pipelines behind a parked `defer()` (up to one 64 KiB read per connection, charged as the whole read), HTTP/2 connection state and decoded heads | the rest — never less than a quarter |
 
+A body that arrives whole in the same read as its head — with `Content-Length` or chunked — is never
+held between events while it is received, so it draws nothing from the budget then; only a body
+that is still arriving is charged, together with the parsed head it keeps (a parked `defer()`
+charges the request it keeps, body included — see Bodies above).
+
 Bytes are charged at what PHP's allocator spends to keep them, not at their length: a string over
 about 680 KiB is charged a whole 2 MiB chunk (strings that size pack poorly once they grow), and a
 10 MB body costs 10 MB plus one page. That is what `memory_limit` counts, so the budget holds what

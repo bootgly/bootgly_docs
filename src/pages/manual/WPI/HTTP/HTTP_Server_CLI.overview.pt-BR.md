@@ -294,6 +294,11 @@ repetir e a saída que um cliente lento ainda não leu. Todos eles usam um únic
 | Cache | entradas do cache de rotas (`cache: ['TTL' => ...]`) | um quarto do orçamento |
 | Saída | saída pendente, cabeçalhos de requisição parciais, as requisições que um cliente HTTP/1.1 envia em pipeline atrás de um `defer()` estacionado (até uma leitura de 64 KiB por conexão, cobrada como a leitura inteira), estado de conexão HTTP/2 e cabeçalhos decodificados | o resto — nunca menos de um quarto |
 
+Um corpo que chega inteiro na mesma leitura que o seu cabeçalho — com `Content-Length` ou chunked —
+não é mantido entre eventos enquanto é recebido, então não consome nada do orçamento nesse
+momento; só um corpo que ainda está chegando é cobrado, junto com o cabeçalho parseado que ele
+guarda (um `defer()` estacionado cobra a requisição que guarda, corpo incluído — veja Corpos acima).
+
 Os bytes são cobrados pelo que o alocador do PHP gasta para mantê-los, não pelo seu tamanho: uma
 string acima de cerca de 680 KiB é cobrada como um chunk inteiro de 2 MiB (strings desse tamanho se
 acomodam mal quando crescem), e um corpo de 10 MB custa 10 MB mais uma página. É isso que o `memory_limit` conta, então o orçamento segura o que o worker gasta de fato.
