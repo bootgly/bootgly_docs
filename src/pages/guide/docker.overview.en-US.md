@@ -757,7 +757,7 @@ The framework image exposes the same set plus `8084` (the benchmark pair `8083`/
 /bootgly            WORKDIR · symlinked to /usr/local/bin/bootgly
 /bootgly/Bootgly    the framework, inside the kit image
 /bootgly_benchmarks the benchmark cases (benchmark images only)
-/usr/local/etc/php/conf.d/zz-bootgly.ini   opcache + JIT tuning
+/usr/local/etc/php/conf.d/zz-bootgly.ini   opcache + JIT tuning, production assertions
 ```
 
 ### Environment variables
@@ -841,8 +841,10 @@ set; the benchmark images carry none.
 
 Built in: `pcntl`, `sockets`, `shmop`, `sysvshm`, `sysvsem`, `opcache` and `mbstring`, plus
 `openssl`, `posix` and `readline` from the base image. `zz-bootgly.ini` enables opcache for
-the CLI SAPI and the tracing JIT (256 MB buffer), with a 256 MB memory limit. Override any
-value at run time with `-d`.
+the CLI SAPI and the tracing JIT (256 MB buffer), with a 256 MB memory limit, and runs PHP in
+production mode: `zend.assertions=-1`, so `assert()` calls are compiled out. Override any
+value at run time with `-d` — `php -d zend.assertions=1 …` turns assertions back on (`bootgly
+test` does it by itself).
 
 ### Notes
 
