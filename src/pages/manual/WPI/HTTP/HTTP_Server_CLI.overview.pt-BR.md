@@ -267,6 +267,14 @@ ainda manda, até o cliente fechar, 64 KiB ou 2 segundos, o que vier primeiro (u
 *lingering close*, RFC 9112 §9.6). O cliente lê o status em vez de um reset da conexão. Uma
 conexão TLS ainda é fechada de imediato.
 
+Uma resposta que encerra a sua conexão (`Connection: close`) e ainda está sendo escrita para
+um cliente lento encerra também a leitura: uma requisição que o cliente envia em pipeline
+atrás dela é lida e descartada, nunca tratada nem respondida (RFC 9112 §9.6). E um cliente que
+fecha o seu lado de envio depois da requisição (um *half-close*) ainda recebe os bytes de
+resposta que o servidor já tinha enfileirado para ele quando o *half-close* chegou; depois a
+conexão fecha. Uma resposta adiada ainda não escrita nesse momento é cancelada, como quando o
+cliente sai.
+
 ### Orçamento de memória
 
 Um worker mantém alguns bytes em memória entre eventos: os corpos de requisição que ainda está

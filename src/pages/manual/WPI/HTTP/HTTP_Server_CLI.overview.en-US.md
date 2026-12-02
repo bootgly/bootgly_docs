@@ -264,6 +264,13 @@ client closes, 64 KiB or 2 seconds, whichever comes first (a lingering close, RF
 The client reads the status instead of a connection reset. A TLS connection still closes at
 once.
 
+A response that ends its connection (`Connection: close`) and is still being written to a
+slow client ends the reading too: a request the client pipelines behind it is read and
+dropped, never handled nor answered (RFC 9112 §9.6). And a client that shuts its sending
+side after its request (a half-close) still receives the response bytes the server had
+already queued for it when the half-close arrived; then the connection closes. A deferred
+response not yet written at that moment is cancelled, as when the client leaves.
+
 ### Memory budget
 
 A worker keeps some bytes in memory between events: the request bodies it is still receiving,
