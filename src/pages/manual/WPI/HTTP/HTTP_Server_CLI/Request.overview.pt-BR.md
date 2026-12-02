@@ -230,6 +230,19 @@ parser nativo do PHP faria: o registro carrega `error` = `UPLOAD_ERR_NO_FILE` (4
 Verifique `$file['error'] === UPLOAD_ERR_OK` antes de tratar um registro como um
 upload de verdade.
 
+Quando um nome repetido junta um input de arquivo vazio a um upload de verdade — dois campos
+`<input type="file" name="doc">`, só um deles preenchido — o upload de verdade fica com o
+nome, seja qual for a part que vem primeiro; entre inputs vazios apenas, o último é mantido,
+como no PHP. Dois uploads de verdade sob um mesmo nome simples são recusados com
+**`400 Bad Request`**; um nome com um segmento `[]` (`docs[]`, `rows[][doc]`) acrescenta
+todas as parts, inputs vazios inclusive, e cada linha mantém a sua posição.
+
+Um corpo multipart também pode chegar com `Transfer-Encoding: chunked` — um cliente que envia
+um upload em streaming sem saber o tamanho. As parts chegam a `files` e `fields` exatamente
+como com `Content-Length`. O limite é outro: um corpo chunked é reunido em memória até
+`maxBodySize` antes de as parts serem gravadas, enquanto um corpo com `Content-Length` vai
+em streaming para o disco até `maxFileSize`.
+
 ### Persistir um upload (store)
 
 `store()` move um upload finalizado do seu arquivo temporário para um disco do

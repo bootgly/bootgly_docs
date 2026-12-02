@@ -256,6 +256,14 @@ worker's pending-output budget and the write stall deadline. On HTTP/2 the same
 ordering applies to the closing `GOAWAY` frame, so it always lands on a clean frame
 boundary.
 
+A rejection decided from the request head (a `413` for a `Content-Length` over the limit, a
+`414`, a malformed multipart `boundary`) usually reaches a client that is still sending the
+body. So the server does not drop the socket at once: once the status is out, it shuts its
+sending side and keeps reading — and discarding — what the client still sends, until the
+client closes, 64 KiB or 2 seconds, whichever comes first (a lingering close, RFC 9112 §9.6).
+The client reads the status instead of a connection reset. A TLS connection still closes at
+once.
+
 ### Memory budget
 
 A worker keeps some bytes in memory between events: the request bodies it is still receiving,

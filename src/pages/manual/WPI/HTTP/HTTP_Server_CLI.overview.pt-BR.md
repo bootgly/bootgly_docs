@@ -259,6 +259,14 @@ acontece depois da drenagem — limitado pelo orçamento de saída pendente do w
 pelo deadline de stall de escrita. No HTTP/2 a mesma ordenação vale para o frame
 `GOAWAY` de encerramento, que sempre chega em uma fronteira limpa de frame.
 
+Uma rejeição decidida pelo head da requisição (um `413` para um `Content-Length` acima do
+limite, um `414`, um `boundary` multipart malformado) costuma chegar a um cliente que ainda
+está enviando o corpo. Por isso o servidor não larga o socket de imediato: com o status
+enviado, ele fecha o seu lado de envio e continua lendo — e descartando — o que o cliente
+ainda manda, até o cliente fechar, 64 KiB ou 2 segundos, o que vier primeiro (um
+*lingering close*, RFC 9112 §9.6). O cliente lê o status em vez de um reset da conexão. Uma
+conexão TLS ainda é fechada de imediato.
+
 ### Orçamento de memória
 
 Um worker mantém alguns bytes em memória entre eventos: os corpos de requisição que ainda está

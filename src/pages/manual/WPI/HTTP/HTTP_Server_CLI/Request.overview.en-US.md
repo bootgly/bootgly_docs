@@ -226,6 +226,19 @@ record carries `error` = `UPLOAD_ERR_NO_FILE` (4) with empty `name`, `type` and
 `tmp_name`, and **no temp file is created** for it. Gate on
 `$file['error'] === UPLOAD_ERR_OK` before treating a record as an actual upload.
 
+When a repeated name pairs an empty file input with a real upload — two
+`<input type="file" name="doc">` fields, only one of them filled — the real upload keeps the
+name, whichever part comes first; between empty inputs alone, the last one is kept, as PHP
+does. Two real uploads under one plain name are refused with **`400 Bad Request`**; a name
+with a `[]` segment (`docs[]`, `rows[][doc]`) appends every part, empty inputs included, so
+each row keeps its position.
+
+A multipart body may also arrive with `Transfer-Encoding: chunked` — a client that streams an
+upload without knowing its length. Its parts reach `files` and `fields` exactly as with
+`Content-Length`. The bound differs: a chunked body is gathered in memory up to
+`maxBodySize` before its parts are written out, while a `Content-Length` body streams to disk
+up to `maxFileSize`.
+
 ### Persist an upload (store)
 
 `store()` moves a finished upload from its temp file into a [Storage](/guide/storage/overview/)
