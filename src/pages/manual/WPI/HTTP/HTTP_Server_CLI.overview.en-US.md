@@ -449,6 +449,9 @@ what is in flight — but it does not wait for idle clients:
 - an **idle HTTP/1 keep-alive connection** (between two requests, nothing pending on it) is closed at
   once, and every other one as soon as its work ends; a request that arrives on one meanwhile is
   answered with `Connection: close` — a deferred response, a stream or an error response included;
+- a **connection that lingers** after its last response (the lingering close above: its sending side
+  shut, what the client still sends discarded) is left to it — it ends within 2 seconds — so a client
+  still sending is not answered with a connection reset;
 - an **HTTP/2 connection** gets a GOAWAY at once: its open streams finish, a stream it opens after is
   refused (`REFUSED_STREAM`, which clients retry on a new connection) — never counted toward the
   rapid-reset budget, however many a busy client sent before it read the GOAWAY, and no later GOAWAY

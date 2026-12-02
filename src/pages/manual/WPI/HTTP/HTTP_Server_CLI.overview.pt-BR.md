@@ -463,6 +463,9 @@ para de aceitar e termina o que está em andamento — mas não espera clientes 
   hora, e cada uma das outras assim que o seu trabalho termina; uma requisição que chegar numa delas
   enquanto isso é respondida com `Connection: close` — inclusive uma resposta deferred, um stream ou
   uma resposta de erro;
+- uma **conexão em fechamento gradual** depois da sua última resposta (o lingering close acima: o seu
+  lado de envio fechado, o que o cliente ainda envia descartado) é deixada com ele — termina em até 2
+  segundos — para que um cliente que ainda envia não receba um reset da conexão;
 - uma **conexão HTTP/2** recebe um GOAWAY na hora: os seus streams abertos terminam, um stream que ela
   abrir depois é recusado (`REFUSED_STREAM`, que os clientes repetem numa conexão nova) — nunca contado
   no orçamento contra rapid reset, por mais que um cliente ocupado tenha enviado antes de ler o GOAWAY,
