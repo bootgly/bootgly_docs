@@ -199,7 +199,9 @@ dica, nunca uma prova: qualquer coisa pode se declarar `image/png`. Para aceitar
 realmente é, valide-o com a [regra `MIME`](/manual/ADI/Validators/overview/#mime), que
 inspeciona os bytes. `tmp_name` fica em `BOOTGLY_UPLOADS_DIR` (`BOOTGLY_STORAGE_DIR .
 'temp/files/downloaded/'`), uma pasta que pertence ao servidor: persista o upload com `store()`
-antes de a requisição terminar.
+antes de a requisição terminar. Numa inicialização como root com um `user` de runtime, o servidor
+entrega essa pasta ao `user` antes do fork dos workers, ou diz por que não consegue (veja o
+[Rebaixamento de privilégios](/manual/WPI/TCP/TCP_Server_CLI/overview/#rebaixamento-de-privilégios)).
 
 O bloco de cabeçalhos de cada part é interpretado pela gramática multipart (RFC 7578): os
 parâmetros do `Content-Disposition` podem vir em qualquer ordem, com ou sem aspas, com ou sem

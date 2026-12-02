@@ -198,7 +198,8 @@ $Request->files; // Array ( [file_name] => file_attributes )
 anything can claim `image/png`. To accept a file by what it really is, validate it with the
 [`MIME` rule](/manual/ADI/Validators/overview/#mime), which sniffs the bytes.
 `tmp_name` lives in `BOOTGLY_UPLOADS_DIR` (`BOOTGLY_STORAGE_DIR . 'temp/files/downloaded/'`), a folder
-the server owns: persist an upload with `store()` before the request ends.
+the server owns: persist an upload with `store()` before the request ends. On a root launch with a
+runtime `user`, the server hands that folder to the `user` before the workers fork, or says why it cannot (see [Privilege Dropping](/manual/WPI/TCP/TCP_Server_CLI/overview/#privilege-dropping)).
 
 Each part's header block is parsed by the multipart grammar (RFC 7578): the
 `Content-Disposition` parameters may come in any order, quoted or not, with or without a space

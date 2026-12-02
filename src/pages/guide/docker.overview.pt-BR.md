@@ -180,6 +180,16 @@ privado em vez de impedir a subida). Com um `storage/` criado por você no host,
 `bootgly` podem confiar na árvore, então os dois guardam seus caches num diretório `bootgly-<uid>/`
 privado no diretório temporário do container.
 
+Os uploads de arquivos multipart ficam em `storage/temp/files/downloaded`, escritos pelos workers
+como `bootgly`. Numa inicialização como root, o servidor prepara esse diretório com as mesmas
+regras: cria os `temp/` e `temp/files/` ausentes como do root (`0755`) e entrega `downloaded/` a
+`bootgly` (`0700`). Um diretório deixado por uma execução cujos workers ficaram como root —
+`downloaded/` do root, ou um `temp/` ou `temp/files/` do root em que `bootgly` não consegue entrar —
+impede o servidor de subir, com o `chmod` e o `chown` a rodar numa só mensagem, em vez de subir com
+todo upload falhando. Um `temp/` que já pertence a `bootgly` fica com ele: os workers criam o resto.
+Um `temp/` de outra conta — criado por você no host — só gera um aviso com o `chown -R bootgly:` a
+rodar: o servidor sobe, mas os uploads falham até você rodá-lo.
+
 O armazenamento de sessões também recusa um caminho cujos ancestrais outra conta poderia
 substituir — um diretório que não é do root nem de `bootgly`, ou gravável pelo grupo ou por
 todos. Um `storage/` criado por você no host pertence à sua conta do host, então numa

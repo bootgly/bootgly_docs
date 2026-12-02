@@ -175,6 +175,16 @@ cache in a private temporary directory instead of refusing to start). With a `st
 created on the host, neither root nor `bootgly` can trust the tree, so both keep their caches
 in a private `bootgly-<uid>/` directory of the container's temporary directory.
 
+Multipart file uploads land in `storage/temp/files/downloaded`, written by the workers as
+`bootgly`. On a root launch the server prepares that directory under the same rules: it creates
+the missing `temp/` and `temp/files/` as root's (`0755`) and hands `downloaded/` to `bootgly`
+(`0700`). A directory left by a run whose workers kept root — `downloaded/` owned by root, or a
+root `temp/` or `temp/files/` that `bootgly` cannot enter — stops the server with the `chmod` and
+`chown` to run, all in one message, instead of starting with every upload failing. A `temp/` that
+already belongs to `bootgly` is left to it: the workers create the rest themselves. A `temp/` of
+another account — one you created on the host — only gets a warning with the `chown -R bootgly:`
+to run: the server starts, but uploads fail until you run it.
+
 The session store also refuses a path whose ancestors another account could replace — a
 directory owned by neither root nor `bootgly`, or writable by its group or by everyone. A
 `storage/` you created on the host belongs to your host account, so on a root launch the
