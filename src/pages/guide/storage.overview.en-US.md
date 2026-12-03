@@ -201,6 +201,7 @@ $Storage = new Storage([
          // 'endpoint'   => 'https://…',
          // 'path_style' => true,
          // 'insecure'   => true,   // required to allow http:// or verify => false (test/MinIO only)
+         // 'timeout'    => 30,     // seconds to wait for the store (a completion or a copy waits at least 120)
       ],
    ],
 ]);
@@ -208,6 +209,24 @@ $Storage = new Storage([
 $Storage->open('cdn')->write('logo.png', fopen('logo.png', 'r'), ['type' => 'image/png']);
 $Storage->open('cdn')->read('logo.png', fopen('php://output', 'w'));
 ```
+
+The options of an `s3` disk:
+
+| Option | Default | What it sets |
+|---|---|---|
+| `bucket` | — | The bucket every path is in. |
+| `region` | `us-east-1` | The signing region (and the AWS host). |
+| `key`, `secret` | — | The access key pair. |
+| `token` | — | The session token of temporary credentials. |
+| `endpoint` | the AWS host | The URL of an S3-compatible store (MinIO, R2, Wasabi). |
+| `path_style` | `false` (`true` with an `endpoint`) | Address the bucket in the path (`/bucket/key`) instead of the host. |
+| `service` | `s3` | The signing service. |
+| `verify` | `true` | Verify the store's TLS certificate. |
+| `insecure` | `false` | Allow `http://` or `verify => false` (development only). |
+| `timeout` | `30` | Seconds (`int` or `float`, from 0.001) the disk waits to connect and for each read or write of the socket; a Multipart Upload's completion and a copy wait at least 120. |
+
+Raise `timeout` for a store that answers slowly; a value that is not a number of seconds from
+0.001 to 2147483647 is refused when the disk opens (`InvalidArgumentException`).
 
 Pass `type` (Content-Type) and `meta` (a `x-amz-meta-*` map) as write options so the stored
 object is served correctly; Local/Memory ignore them. When an operation returns `false`, the

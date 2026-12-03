@@ -208,6 +208,7 @@ $Storage = new Storage([
          // 'endpoint'   => 'https://…',
          // 'path_style' => true,
          // 'insecure'   => true,   // exigido para permitir http:// ou verify => false (teste/MinIO)
+         // 'timeout'    => 30,     // segundos de espera pelo serviço (uma conclusão ou cópia espera ao menos 120)
       ],
    ],
 ]);
@@ -215,6 +216,24 @@ $Storage = new Storage([
 $Storage->open('cdn')->write('logo.png', fopen('logo.png', 'r'), ['type' => 'image/png']);
 $Storage->open('cdn')->read('logo.png', fopen('php://output', 'w'));
 ```
+
+As opções de um disk `s3`:
+
+| Opção | Padrão | O que define |
+|---|---|---|
+| `bucket` | — | O bucket em que ficam todos os caminhos. |
+| `region` | `us-east-1` | A região da assinatura (e do host da AWS). |
+| `key`, `secret` | — | O par de chaves de acesso. |
+| `token` | — | O token de sessão de credenciais temporárias. |
+| `endpoint` | o host da AWS | A URL de um serviço compatível com S3 (MinIO, R2, Wasabi). |
+| `path_style` | `false` (`true` com um `endpoint`) | Endereça o bucket no caminho (`/bucket/key`) em vez do host. |
+| `service` | `s3` | O serviço da assinatura. |
+| `verify` | `true` | Verifica o certificado TLS do serviço. |
+| `insecure` | `false` | Permite `http://` ou `verify => false` (só em desenvolvimento). |
+| `timeout` | `30` | Segundos (`int` ou `float`, a partir de 0.001) que o disk espera para conectar e por cada leitura ou escrita do socket; a conclusão de um Multipart Upload e uma cópia esperam ao menos 120. |
+
+Aumente o `timeout` para um serviço que responde devagar; um valor que não é um número de
+segundos de 0.001 a 2147483647 é recusado ao abrir o disk (`InvalidArgumentException`).
 
 Passe `type` (Content-Type) e `meta` (um mapa `x-amz-meta-*`) como opções de escrita para o
 objeto ser servido corretamente; Local/Memory ignoram. Quando uma operação retorna `false`, o
