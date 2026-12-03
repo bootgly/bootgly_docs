@@ -989,7 +989,8 @@ return $Response->defer(function (Response $Response) use ($bytes): void {
 
 `write()` takes a string or a readable stream, and the `type` and `meta` options of the driver.
 `read()` returns the object — or a window of it, with an offset and a length — as a string;
-`check()` tells whether it exists; `delete()` removes it:
+`check()` tells whether it exists; `inspect()` reads its size, modification time, stored
+Content-Type, ETag and `x-amz-meta-*` metadata; `delete()` removes it:
 
 ```php
 return $Response->defer(function (Response $Response): void {
@@ -997,9 +998,10 @@ return $Response->defer(function (Response $Response): void {
 
    $head = $S3->read('reports/2026.csv', 0, 1024);   // the first 1024 bytes
    $exists = $S3->check('reports/2025.csv');
+   $object = $S3->inspect('reports/2025.csv');      // ['size' => …, 'type' => …, 'etag' => …, …] or false
    $removed = $S3->delete('reports/draft.csv');
 
-   $Response->JSON->send(['head' => $head, 'exists' => $exists, 'removed' => $removed]);
+   $Response->JSON->send(['head' => $head, 'exists' => $exists, 'type' => $object['type'] ?? null, 'removed' => $removed]);
 });
 ```
 
@@ -1135,8 +1137,21 @@ check (string $path): bool
 ```
 
 Whether an object exists. `false` both when it does not — no failure is recorded — and when the
-store could not tell, with the failure on `$Failure`. Throws `LogicException` outside a live
+store could not tell, with the failure on `$Failure`; on AWS, credentials without `s3:ListBucket`
+get a `403` for a missing key, which keeps its failure. Throws `LogicException` outside a live
 deferred context.
+
+```php
+inspect (string $path): array|false
+```
+
+An object's metadata, as the S3 driver's `inspect()` reads it: `['size' => int, 'modified' => int,
+'type' => string, 'etag' => string, 'meta' => array]` — the size in bytes, the Unix
+modification time (`0` without an HTTP date), the stored Content-Type, the ETag as sent (quoted)
+and the `x-amz-meta-*` map by name without the prefix (a name of digits is an integer key); a header
+the store did not send reads `''` or `[]`. `false` with the failure on `$Failure` — a `404` when the
+object is missing (a `403` on AWS without `s3:ListBucket`), a `Protocol` failure when the answer
+declares no valid `Content-Length`. Throws `LogicException` outside a live deferred context.
 
 ```php
 delete (string $path): bool

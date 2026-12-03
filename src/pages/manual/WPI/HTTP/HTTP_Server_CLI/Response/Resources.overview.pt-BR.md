@@ -999,7 +999,8 @@ return $Response->defer(function (Response $Response) use ($bytes): void {
 
 `write()` recebe uma string ou um stream legível, e as opções `type` e `meta` do driver. `read()`
 devolve o objeto — ou uma janela dele, com um offset e um tamanho — como string; `check()` diz se
-ele existe; `delete()` o remove:
+ele existe; `inspect()` lê o tamanho, a data de modificação, o Content-Type gravado, o ETag e os
+metadados `x-amz-meta-*`; `delete()` o remove:
 
 ```php
 return $Response->defer(function (Response $Response): void {
@@ -1007,9 +1008,10 @@ return $Response->defer(function (Response $Response): void {
 
    $head = $S3->read('reports/2026.csv', 0, 1024);   // os primeiros 1024 bytes
    $exists = $S3->check('reports/2025.csv');
+   $object = $S3->inspect('reports/2025.csv');      // ['size' => …, 'type' => …, 'etag' => …, …] ou false
    $removed = $S3->delete('reports/draft.csv');
 
-   $Response->JSON->send(['head' => $head, 'exists' => $exists, 'removed' => $removed]);
+   $Response->JSON->send(['head' => $head, 'exists' => $exists, 'type' => $object['type'] ?? null, 'removed' => $removed]);
 });
 ```
 
@@ -1148,8 +1150,21 @@ check (string $path): bool
 ```
 
 Se um objeto existe. `false` tanto quando não existe — nenhuma falha é registrada — quanto quando o
-store não soube dizer, com a falha em `$Failure`. Lança `LogicException` fora de um contexto
-deferido vivo.
+store não soube dizer, com a falha em `$Failure`; na AWS, credenciais sem `s3:ListBucket` recebem
+um `403` para uma chave que não existe, que mantém a sua falha. Lança `LogicException` fora de um
+contexto deferido vivo.
+
+```php
+inspect (string $path): array|false
+```
+
+Os metadados de um objeto, como o `inspect()` do driver S3 os lê: `['size' => int, 'modified' =>
+int, 'type' => string, 'etag' => string, 'meta' => array]` — o tamanho em bytes, a
+data de modificação Unix (`0` sem uma data HTTP), o Content-Type gravado, o ETag como enviado (com
+aspas) e o mapa `x-amz-meta-*` pelo nome sem o prefixo (um nome de dígitos é chave inteira); um
+header que o store não enviou vale `''` ou `[]`. `false` com a falha em `$Failure` — um `404` quando
+o objeto não existe (um `403` na AWS sem `s3:ListBucket`), uma falha `Protocol` quando a resposta
+não declara um `Content-Length` válido. Lança `LogicException` fora de um contexto deferido vivo.
 
 ```php
 delete (string $path): bool

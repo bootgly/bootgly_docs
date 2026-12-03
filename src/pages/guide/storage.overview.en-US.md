@@ -93,7 +93,7 @@ $Storage->move('a.txt', 'archive/a.txt');   // source removed
 
 ```php
 $Storage->measure('archive/a.txt');     // bytes, or false when missing
-$Storage->inspect('archive/a.txt');     // ['size' => …, 'modified' => …] or false
+$Storage->inspect('archive/a.txt');     // ['size' => …, 'modified' => …] or false (S3 adds type, etag, meta)
 
 $Storage->make('exports');             // create a directory (recursively)
 $Storage->clear('exports');            // empty a directory, keeping it
@@ -428,7 +428,8 @@ public function inspect (string $path): array|false
 ```
 
 File metadata — `['size' => int, 'modified' => int]` (bytes and Unix mtime), or `false` when
-the path is missing.
+the path is missing. On an S3 disk it also carries `type`, `etag` and `meta` — see the
+[S3 manual](/manual/ABI/Resources/Storage/Drivers/S3/overview/).
 
 ```php
 public function make (string $path): bool

@@ -97,7 +97,7 @@ subdiretórios.
 
 ```php
 $Storage->measure('archive/a.txt');     // bytes, ou false quando ausente
-$Storage->inspect('archive/a.txt');     // ['size' => …, 'modified' => …] ou false
+$Storage->inspect('archive/a.txt');     // ['size' => …, 'modified' => …] ou false (o S3 inclui type, etag, meta)
 
 $Storage->make('exports');             // cria um diretório (recursivamente)
 $Storage->clear('exports');            // esvazia um diretório, mantendo-o
@@ -436,7 +436,8 @@ public function inspect (string $path): array|false
 ```
 
 Metadados do arquivo — `['size' => int, 'modified' => int]` (bytes e mtime Unix), ou `false`
-quando o caminho está ausente.
+quando o caminho está ausente. Num disk S3 ele também traz `type`, `etag` e `meta` — veja o
+[manual do S3](/manual/ABI/Resources/Storage/Drivers/S3/overview/).
 
 ```php
 public function make (string $path): bool
