@@ -206,7 +206,11 @@ Where an opted-in logger's records land, per server mode:
 > already taken), the held records go to the system logger instead. The file sink itself
 > refuses anything but a plain file at the destination — a symbolic link, a hard link, a
 > dangling link (an unprivileged writer rotates a *due* file with a second name away first,
-> since only names move; root never touches one) — needs read and write access to it, and
+> since only names move; root never touches one; an unprivileged writer creates a missing file
+> in place only when a second link of its temporary fails too — on a filesystem without hard
+> links, or when whoever can write the log directory moves that temporary away and back within
+> microseconds — and a dangling link planted at that instant gets its target created, empty) —
+> needs read and write access to it, and
 > reports each refusal once to the
 > system logger (ident `bootgly`, muted under `BOOTGLY_ENVIRONMENT=test`) where one listens,
 > so a refused sink is never a silent one (the test runner mutes it). The boundary: on a root
@@ -224,7 +228,11 @@ Where an opted-in logger's records land, per server mode:
 > sticky directory is fine unless it belongs to the runtime identity, who could empty it — and
 > with no runtime `user` at all, or `user: root`, every sticky directory that is not root's is
 > refused), and
-> a link on the way must belong to root; a volume owned by another identity is refused, with
+> a link on the way must belong to root — its target is walked as written, so a link inside
+> that target must be root's too, the directory holding the link counts as on the way (whoever
+> can write it could swap the link), and a `..` in a target steps back from where the path
+> before it leads, as the kernel does — after a link, from that link's target — with everything
+> it steps back over counted as on the way too; a volume owned by another identity is refused, with
 > the reason in the system logger. Inside a user namespace (a rootless container) an owner the
 > namespace does not map shows as the overflow identity (`nobody`, 65534) and counts as root's —
 > the host mounted that volume; when the namespace does map that identity, it is somebody, and

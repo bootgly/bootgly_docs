@@ -209,7 +209,11 @@ Onde os records de um logger opted-in caem, por modo do servidor:
 > guardados vão para o logger do sistema. O próprio sink de arquivo recusa qualquer coisa que
 > não seja um arquivo comum no destino — link simbólico, hard link, link pendurado (um escritor
 > sem privilégios antes rotaciona para longe um arquivo *vencido* com um segundo nome, já que só
-> nomes se movem; o root nunca toca num desses) — precisa de leitura e escrita nele, e reporta
+> nomes se movem; o root nunca toca num desses; um escritor sem privilégios só cria no lugar um
+> arquivo que falta quando um segundo link do temporário dele também falha — num sistema de
+> arquivos sem hard links, ou quando quem pode gravar no diretório de logs tira esse temporário
+> e o devolve em microssegundos — e aí um link pendurado plantado naquele instante tem o alvo
+> criado, vazio) — precisa de leitura e escrita nele, e reporta
 > cada recusa uma vez ao logger do sistema (ident `bootgly`,
 > silenciado com `BOOTGLY_ENVIRONMENT=test`) onde houver um, então um sink recusado nunca é um
 > sink mudo (o runner de testes o silencia). A fronteira: num lançamento como root, nunca logue
@@ -226,7 +230,12 @@ Onde os records de um logger opted-in caem, por modo do servidor:
 > precisa pertencer ao root e ser gravável por mais ninguém (um diretório sticky vale, a menos
 > que pertença à identidade de runtime, que poderia esvaziá-lo — e sem `user` nenhum, ou com
 > `user: root`, todo diretório sticky que não seja do root é recusado), e um link no caminho precisa
-> pertencer ao root; um volume de outra identidade é recusado, com o motivo no logger do
+> pertencer ao root — o alvo dele é percorrido como está escrito, então um link dentro desse alvo
+> também precisa ser do root, o diretório que guarda o link conta como parte do caminho (quem
+> pode gravar nele poderia trocar o link), e um `..` num alvo volta de onde o caminho antes
+> dele leva, como o kernel faz — depois de um link, a partir do alvo desse link —, e tudo por
+> cima do que ele volta também conta como parte do caminho; um volume de outra identidade é
+> recusado, com o motivo no logger do
 > sistema. Dentro de um user namespace (um container rootless), um dono que o namespace não
 > mapeia aparece como a identidade de overflow (`nobody`, 65534) e conta como do root — foi o
 > host que montou aquele volume; quando o namespace mapeia essa identidade, ela é alguém, e
