@@ -321,6 +321,8 @@ $Vault = new Vault(
 
 Every record carries an HMAC-SHA256 envelope, so an entry altered in the storage backend fails verification and reads as a miss.
 
+For `Remote`, the shared store is an optimization, never a dependency: when it throws — a Redis that is down or hung — a read counts as a miss and the worker asks the origin under its own floor, a failed write keeps the set the origin gave the worker, and the fleet-wide claim of an unknown-`kid` refresh falls back to the worker's own `cooldown`, as without a `Vault`. Verification keeps returning a `Verification` verdict instead of throwing. The worker then leaves the store alone for one `cooldown`, so a hung Redis costs it one timeout per window, not one per request; `$Remote->outage` says why the store last failed (the exception's class and message, URL credentials redacted) and is empty again once it answers. Since 1.4.8.
+
 `Vault::lock()` stays host-local. Fleet safety comes from the order of `Tokens`' writes around the store's atomic `take()` on ONE linearizable store — a single Redis primary, no replica reads, `noeviction`; a `file` store on a directory several hosts mount is not a fleet store. Keep host clocks synchronized (within 60 seconds). Each rotation leaves a tombstone that lives about one refresh lifetime, and under `noeviction` a full store refuses every write on every host — rate-limit the refresh endpoint per subject and size `maxmemory` for the active sessions plus the refreshes one lifetime holds.
 
 ### Custom key resolvers

@@ -323,6 +323,8 @@ $Vault = new Vault(
 
 Cada registro carrega um envelope HMAC-SHA256, então uma entrada alterada no backend de armazenamento falha na verificação e é lida como miss.
 
+Para o `Remote`, o store compartilhado é uma otimização, nunca uma dependência: quando ele lança — um Redis fora do ar ou travado — uma leitura conta como miss e o worker consulta a origem sob o seu próprio piso, uma gravação que falha mantém o conjunto que a origem deu ao worker, e a reivindicação de frota do refresh por `kid` desconhecido volta ao `cooldown` do próprio worker, como sem um `Vault`. A verificação continua devolvendo um veredito `Verification` em vez de lançar. O worker então deixa o store de lado por um `cooldown`, de modo que um Redis travado lhe custa um timeout por janela, não um por request; `$Remote->outage` diz por que o store falhou por último (a classe e a mensagem da exceção, com as credenciais de URL redigidas) e volta a ficar vazio quando ele responde. Desde a 1.4.8.
+
 `Vault::lock()` continua local ao host. A segurança na frota vem da ordem das gravações de `Tokens` em volta do `take()` atômico do store, num ÚNICO store linearizável — um único primário Redis, sem leitura em réplica, `noeviction`; um store `file` num diretório que vários hosts montam não é um store de frota. Mantenha os relógios dos hosts sincronizados (dentro de 60 segundos). Cada rotação deixa um tombstone que vive cerca de um tempo de vida do refresh, e com `noeviction` um store cheio recusa toda gravação em todos os hosts — limite a taxa do endpoint de refresh por subject e dimensione o `maxmemory` para as sessões ativas mais os refreshes que um tempo de vida acumula.
 
 ### Resolvers de chave customizados
