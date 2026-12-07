@@ -93,7 +93,8 @@ datagramas, e cada vizinho o escreve nos seus próprios membros da sala. O relay
   primeiro upgrade.
 - **Um envelope por broadcast precisa caber em `Relay::$maxDatagram`** (65536 bytes): o frame
   codificado mais o nome da sala e 4 bytes. Um broadcast maior ainda chega aos membros no worker de
-  quem envia, mas não é repassado aos vizinhos (nem contado em `dropped`).
+  quem envia, mas não é repassado aos vizinhos: conta em `dropped` uma vez por vizinho, e o worker
+  registra um aviso na primeira vez (uma vez por worker).
 - **Um vizinho cheio nunca trava quem envia.** Desde a v1.4.9, quando a caixa de um worker vizinho está
   cheia (um worker que ficou para trás, ou um slot cujo worker já se foi), o envelope é descartado para
   aquele vizinho na hora e contado no contador `dropped` de quem envia — antes, o worker que fazia o
@@ -166,5 +167,6 @@ reciclagem.
 public private(set) int $dropped
 ```
 
-Os envelopes que a caixa cheia de um vizinho recusou neste worker — um por vizinho que recusou. Cada um
-se perdeu apenas para aquele vizinho. Leia como `Relay::$Instance?->dropped`.
+Os envelopes que os vizinhos deste worker não receberam — um por vizinho: recusado pela caixa cheia
+dele, ou maior que `$maxDatagram` (então um para cada vizinho). Cada um se perdeu apenas para aquele
+vizinho. Leia como `Relay::$Instance?->dropped`.

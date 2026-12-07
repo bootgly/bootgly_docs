@@ -85,7 +85,7 @@ $Chat
   same event) throws an `InvalidArgumentException`: the handshake belongs to the route, and its
   middlewares authenticate it.
 - An endpoint with no `MessageReceived` handler drops every message, and logs a warning at its first
-  upgrade.
+  upgrade — once per worker, however many such endpoints it builds.
 
 ## Rooms and broadcasts across workers
 
@@ -106,9 +106,9 @@ $Chat
 
 The bus exists only for endpoints that were built before the fork — one more reason to build them
 at the top level of the route file. It is best-effort: a broadcast envelope larger than 64 KiB
-reaches the members on the local worker only, and a peer worker whose mailbox is full (one that
-falls behind) loses the envelope instead of stalling the sender; each loss is counted in
-`Relay::$Instance->dropped`.
+reaches the members on the local worker only (the worker logs a warning the first time), and a
+peer worker whose mailbox is full (one that falls behind) loses the envelope instead of stalling
+the sender; each loss is counted in `Relay::$Instance->dropped`.
 
 > [!WARNING]
 > Rooms are shared by **every endpoint of the worker**: a room named `lobby` on one endpoint is the
@@ -170,9 +170,9 @@ See [Request](/manual/WPI/HTTP/HTTP_Server_CLI/Request/overview/) for its format
 ### An identity, unless anonymous
 
 By default an endpoint refuses with `403` a handshake that reaches it with `$Request->identity`
-still `null`, and logs a warning the first time. Authenticate the route as any other route, with
-its middlewares — a browser cannot set an `Authorization` header on a WebSocket, so a session cookie
-is the usual credential:
+still `null`, and logs a warning the first time (once per worker). Authenticate the route as any
+other route, with its middlewares — a browser cannot set an `Authorization` header on a WebSocket,
+so a session cookie is the usual credential:
 
 ```php
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\Authenticating;
@@ -292,7 +292,7 @@ still change it. The checks run in this order:
 | `400` | `Connection` lists `close`. |
 | `417` | The request carries `Expect`. |
 | `403` | The `Origin` is refused (see [Security](#security)). |
-| `403` | No identity, and the endpoint is not `anonymous` (a warning is logged once). |
+| `403` | No identity, and the endpoint is not `anonymous` (a warning is logged once per worker). |
 
 ---
 

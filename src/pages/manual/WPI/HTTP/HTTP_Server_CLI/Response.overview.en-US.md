@@ -422,7 +422,7 @@ The server answers `HTTP/1.1 101 Switching Protocols` with `Upgrade: websocket`,
 
 **How the switch runs.** `upgrade()` writes nothing. The route's middlewares run first, as on every route, and the endpoint decides while the route runs:
 
-- **Accepted** — the status becomes `101`, and the switch happens when the response is emitted, after every middleware and the `Request\Events::Handled` event (its listeners see `101`). The `101` carries the handshake fields and the `Set-Cookie` lines the route queued — nothing else: `Server`, `Date` and the headers your middlewares set do not reach it.
+- **Accepted** — the status becomes `101`, and the switch happens when the response is emitted, after every middleware and the `Request\Events::Handled` event (its listeners see `101`). The `101` carries the handshake fields and the `Set-Cookie` lines the route set — queued through `Cookies` or set as a header field, as an ordinary response would carry them — nothing else: `Server`, `Date` and the headers your middlewares set do not reach it.
 - **Refused** — a normal response with the endpoint's status and header fields: `400` for a malformed handshake or one that asks `Connection: close`, `426` with `Sec-WebSocket-Version: 13` for an unsupported version, `417` when it carries `Expect`, `403` for a refused `Origin` or a missing identity. The route and its middlewares may still change it.
 
 Refused before the endpoint is asked: a request on an HTTP/2 stream (`400` — WebSocket over HTTP/2 is not supported), a request with a body or a `Transfer-Encoding` (`400`), and a worker that is draining or recycling (`503`).
@@ -431,8 +431,9 @@ Refused before the endpoint is asked: a request on an HTTP/2 stream (`400` — W
 
 - `hint()` sends nothing, and `defer()` and opening an SSE stream throw a `LogicException`;
 - a status set afterwards — `$Response->code(500)`, `$Response(...)`, `redirect()`, or a middleware that replaces the response — cancels the switch: that response is sent as it is, with no `101`;
-- `code(101)` itself still throws an `InvalidArgumentException`: only `upgrade()` sets `101`;
-- if the switch no longer holds when the response is emitted — the connection is closing, or the worker began draining — the client gets `503` with `Connection: close`, never a `101`.
+- `code(101)` itself still throws an `InvalidArgumentException`, and so does `$Response(code: 101, ...)`: only `upgrade()` sets `101`;
+- if the switch no longer holds when the response is emitted — the connection is closing, or the worker began draining — the client gets `503` with `Connection: close`, never a `101`;
+- a `Response\Protocol` of your own that throws while it takes the connection is reported (the `exceptions` log channel) and that connection is closed: nothing can be answered once the switch began, and the worker goes on serving.
 
 When the worker drains (a reload, a stop, a recycle), every WebSocket session it holds is closed with `1001 Going Away`.
 

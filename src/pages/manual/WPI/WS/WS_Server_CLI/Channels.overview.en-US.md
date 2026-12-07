@@ -88,7 +88,8 @@ datagram relay, and each peer writes it to its own members of the room. The rela
   the members on the sender's worker, and each worker logs one warning when it first upgrades.
 - **One envelope per broadcast must fit `Relay::$maxDatagram`** (65536 bytes): the encoded frame plus
   the room name and 4 bytes. A larger broadcast still reaches the members on the sender's worker, but
-  is not relayed to the peers (nor counted in `dropped`).
+  is not relayed to the peers: it counts in `dropped` once per peer, and the worker logs a warning the
+  first time (once per worker).
 - **A full peer never stalls the sender.** Since v1.4.9, when a peer worker's mailbox is full (a
   worker that falls behind, or a slot whose worker is gone), the envelope is dropped for that peer at
   once and counted in the sender's `dropped` counter — before, the broadcasting worker could block on
@@ -158,5 +159,6 @@ endpoints were all created after the fork, or a worker that left the relay to dr
 public private(set) int $dropped
 ```
 
-The envelopes a full peer mailbox refused on this worker — one per peer that refused one. Each one was
-lost for that peer only. Read it as `Relay::$Instance?->dropped`.
+The envelopes this worker's peers did not get — one per peer: refused by its full mailbox, or longer
+than `$maxDatagram` (then one for every peer). Each one was lost for that peer only. Read it as
+`Relay::$Instance?->dropped`.

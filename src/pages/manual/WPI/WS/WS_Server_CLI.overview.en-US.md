@@ -15,7 +15,8 @@ authentication step. The deeper features have their own pages: **Channels**, **C
 > and a per-worker datagram relay (built before fork) republishes the frame to peer workers, so every
 > member receives it no matter which worker holds the connection — no sticky load balancer needed.
 > Cross-worker envelopes are capped at 64 KiB per frame: a larger broadcast still reaches every
-> member on the local worker, but peer workers are skipped.
+> member on the local worker, but peer workers are skipped — each one counted in
+> `Relay::$Instance->dropped`, and the worker logs a warning the first time.
 
 ## Dedicated server or an HTTP route?
 
@@ -332,7 +333,8 @@ Send a ping control frame; the client's pong clears the liveness timer.
 Session->close (int $code = 1000, string $reason = ''): bool
 ```
 
-Send a close frame and tear the connection down (fires `Disconnected`).
+Send a close frame and tear the connection down (fires `Disconnected`). Returns `true` when the
+Close frame was written or queued, `false` when the session had already closed or the peer is gone.
 
 ### Session properties
 

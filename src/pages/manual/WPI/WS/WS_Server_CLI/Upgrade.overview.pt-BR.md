@@ -85,7 +85,7 @@ $Chat
   mesmo evento) lança `InvalidArgumentException`: o handshake pertence à rota, e os middlewares dela o
   autenticam.
 - Um endpoint sem handler `MessageReceived` descarta toda mensagem e registra um aviso no log no
-  primeiro upgrade.
+  primeiro upgrade — uma vez por worker, quantos endpoints assim ele criar.
 
 ## Salas e broadcasts entre workers
 
@@ -106,8 +106,9 @@ $Chat
 
 O barramento só existe para endpoints criados antes do fork — mais um motivo para criá-los no nível
 de topo do arquivo de rotas. Ele é best-effort: um envelope de broadcast maior que 64 KiB alcança só os
-membros do worker local, e um worker vizinho com a caixa de entrada cheia (um que fica para trás)
-perde o envelope em vez de travar quem envia; cada perda é contada em `Relay::$Instance->dropped`.
+membros do worker local (o worker registra um aviso na primeira vez), e um worker vizinho com a caixa
+de entrada cheia (um que fica para trás) perde o envelope em vez de travar quem envia; cada perda é
+contada em `Relay::$Instance->dropped`.
 
 > [!WARNING]
 > As salas são compartilhadas por **todos os endpoints do worker**: uma sala chamada `lobby` num
@@ -171,9 +172,9 @@ Veja [Request](/manual/WPI/HTTP/HTTP_Server_CLI/Request/overview/) para o format
 ### Uma identidade, a menos que seja anônimo
 
 Por padrão, um endpoint recusa com `403` um handshake que chega até ele com `$Request->identity`
-ainda `null`, e registra um aviso no log na primeira vez. Autentique a rota como qualquer outra rota,
-com os middlewares dela — um navegador não consegue definir um header `Authorization` num WebSocket,
-então um cookie de sessão é a credencial de costume:
+ainda `null`, e registra um aviso no log na primeira vez (uma vez por worker). Autentique a rota
+como qualquer outra rota, com os middlewares dela — um navegador não consegue definir um header
+`Authorization` num WebSocket, então um cookie de sessão é a credencial de costume:
 
 ```php
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\Authenticating;
@@ -294,7 +295,7 @@ alterá-la. As verificações rodam nesta ordem:
 | `400` | `Connection` lista `close`. |
 | `417` | A requisição traz `Expect`. |
 | `403` | O `Origin` é recusado (veja [Segurança](#segurança)). |
-| `403` | Sem identidade, e o endpoint não é `anonymous` (um aviso é registrado no log uma vez). |
+| `403` | Sem identidade, e o endpoint não é `anonymous` (um aviso é registrado no log uma vez por worker). |
 
 ---
 

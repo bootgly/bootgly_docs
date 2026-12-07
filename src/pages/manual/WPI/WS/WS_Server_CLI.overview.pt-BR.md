@@ -16,7 +16,8 @@ no handshake. Os recursos mais profundos têm suas próprias páginas: **Channel
 > para os workers vizinhos, então todo membro recebe a mensagem independente de qual worker tem a
 > conexão — sem precisar de load balancer sticky.
 > Envelopes entre workers têm cap de 64 KiB por frame: um broadcast maior ainda chega a todos os
-> membros do worker local, mas os workers vizinhos são pulados.
+> membros do worker local, mas os workers vizinhos são pulados — cada um contado em
+> `Relay::$Instance->dropped`, e o worker registra um aviso na primeira vez.
 
 ## Servidor dedicado ou uma rota HTTP?
 
@@ -336,7 +337,8 @@ Envia um frame de controle ping; o pong do cliente zera o timer de liveness.
 Session->close (int $code = 1000, string $reason = ''): bool
 ```
 
-Envia um frame de close e derruba a conexão (dispara `Disconnected`).
+Envia um frame de close e derruba a conexão (dispara `Disconnected`). Retorna `true` quando o frame
+de Close foi escrito ou enfileirado, `false` quando a sessão já tinha fechado ou o peer se foi.
 
 ### Propriedades da Session
 
