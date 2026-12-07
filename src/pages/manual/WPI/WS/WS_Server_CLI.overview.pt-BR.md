@@ -61,7 +61,7 @@ $WS
       // um cliente concluiu o handshake
    })
    ->on(Events::MessageReceived, function ($Session, $Message) {
-      return "echo: {$Message->payload}";   // resposta de texto, enquadrada para você
+      return "echo: {$Message->payload}";   // resposta do tipo recebido, enquadrada para você
    })
    ->on(Events::Disconnected, function ($Session) {
       // o cliente (ou o servidor) fechou a conexão
@@ -96,8 +96,9 @@ O handler `MessageReceived` recebe `($Session, $Message)`:
 - `$Message->payload` — os bytes completos da mensagem (remontados e descomprimidos).
 - `$Message->binary` — `true` para mensagem binária, `false` para texto.
 
-Retornar uma `string` envia um frame de texto de volta. Para responder com **binário**, ou enviar
-mais de um frame, chame `$Session->send()` você mesmo e não retorne nada:
+Retornar uma `string` não vazia a envia de volta como uma mensagem do tipo recebido — texto para
+texto, binário para binário (uma vazia não envia nada). Para escolher o tipo, enviar uma mensagem vazia
+ou mais de um frame, chame `$Session->send()` você mesmo e não retorne nada:
 
 ```php
 ->on(Events::MessageReceived, function ($Session, $Message) {

@@ -27,7 +27,7 @@ use Bootgly\WPI\Nodes\WS_Server_CLI\Upgrade;
 // ! Criado uma vez, quando o arquivo de rotas carrega — antes do fork dos workers
 $Echo = new Upgrade(anonymous: true);
 $Echo->on(Events::MessageReceived, function (Session $Session, Message $Message) {
-   return "echo: {$Message->payload}";   // um retorno string é enviado de volta como uma mensagem
+   return "echo: {$Message->payload}";   // uma string retornada volta como uma mensagem, do tipo recebido
 });
 
 return static function (Request $Request, Response $Response, Router $Router) use ($Echo): Generator {
@@ -51,8 +51,9 @@ ws.onmessage = (e) => console.log(e.data);   // "echo: hello"
 
 > [!IMPORTANT]
 > Crie o endpoint no nível de topo do arquivo de rotas, nunca dentro da closure da rota. A closure
-> roda em cada worker, a cada requisição: um endpoint criado ali é um novo por requisição e, com mais
-> de um worker, os broadcasts dele nunca saem do worker (o log avisa uma vez por worker).
+> roda em cada worker, a cada requisição: um endpoint criado ali é um novo por requisição. E quando
+> nenhum endpoint é criado no nível de topo, o servidor não cria o barramento entre workers: com mais
+> de um worker, os broadcasts nunca saem do worker (o log avisa uma vez por worker).
 
 Como a resposta da rota vira o `101` — os middlewares que rodam antes, as linhas `Set-Cookie` que vão
 junto, o que cancela a troca — está na página
@@ -79,8 +80,11 @@ $Chat
 - `Connected` roda logo depois do `101`, e os frames da sessão só fluem depois que ele retorna: nunca
   espere I/O nele (uma chamada deferred ao banco ou HTTP). Um handler `Connected` que lança exceção é
   reportado, e a sessão dele é fechada com `1011`.
-- `MessageReceived` recebe a `Message` remontada e descomprimida; uma `string` retornada é enviada de
-  volta como uma mensagem de texto. Um handler que lança exceção é reportado e a sessão segue.
+- `MessageReceived` recebe a `Message` remontada e descomprimida; uma `string` não vazia retornada é
+  enviada de volta como uma mensagem do tipo recebido — texto para texto, binário para binário (uma
+  vazia não envia nada). Para escolher o tipo, ou enviar uma mensagem vazia, chame `$Session->send()`
+  e não retorne nada. Um handler que lança exceção é reportado e a
+  sessão segue.
 - Só esses três eventos existem num endpoint. `HandshakeRequested` (ou um segundo handler para o
   mesmo evento) lança `InvalidArgumentException`: o handshake pertence à rota, e os middlewares dela o
   autenticam.
@@ -145,10 +149,19 @@ $Chat = new Upgrade(
 ```
 
 Cada entrada é uma origem serializada completa — `scheme://host[:port]`, sem path, sem barra final e
-sem userinfo. As entradas são convertidas para minúsculas e guardadas com a porta padrão explícita
-(`https://app.example.com:443`), e somam-se à regra de mesma origem. `['*']` permite toda origem
-exceto `null`, e precisa ser a única entrada. Uma entrada inválida — `https://app.example.com/`, `*`
-junto com outras, `null` — lança `InvalidArgumentException` quando o endpoint é criado.
+sem userinfo — escrita como o navegador a envia: o host em ASCII (um domínio internacionalizado em
+punycode, `xn--…`) e sem curinga (liste cada origem). As entradas são convertidas para minúsculas e
+guardadas com a porta padrão explícita (`https://app.example.com:443`), e somam-se à regra de mesma
+origem. `['*']` permite toda origem exceto `null`, e precisa ser a única entrada. Uma entrada
+inválida — `https://app.example.com/`, `https://*.example.com`, `https://bücher.example`, `*` junto
+com outras, `null` — lança `InvalidArgumentException` quando o endpoint é criado.
+
+> [!WARNING]
+> `['*']` desliga a verificação de `Origin`: qualquer site que o usuário visite pode abrir uma sessão.
+> Use-o só num endpoint cuja rota nunca autentica por cookie — nenhuma identidade, ou uma credencial
+> que a própria página envia (um token). `anonymous: true` não impede que a identidade de um middleware
+> de cookie chegue à sessão: numa rota que lê o cookie de sessão, qualquer site pode então abrir uma
+> sessão como o usuário logado (CSWSH).
 
 ### Atrás de um proxy reverso
 
@@ -215,7 +228,7 @@ deles compartilha os do servidor dedicado. Os padrões são as constantes de `WS
 | Opção | Padrão | Efeito |
 |---|---|---|
 | `heartbeatInterval` | `30` (`HEARTBEAT_INTERVAL`) | Segundos entre pings enviados a um peer ocioso; `0` os desliga. |
-| `idleTimeout` | `null` | Segundos de silêncio de entrada antes de fechar a sessão; `null` o mantém desligado. |
+| `idleTimeout` | `null` | Segundos de silêncio de entrada antes de fechar a sessão, quando `heartbeatInterval` é `0`; `null` o mantém desligado. Com o heartbeat ligado, um peer que responde aos pings nunca é fechado por ociosidade (um que perde um pong é). |
 | `maxFrameSize` | `1048576` (`MAX_FRAME_SIZE`, 1 MiB) | Maior frame de entrada — fecha com `1009` acima disso. |
 | `maxMessageSize` | `8388608` (`MAX_MESSAGE_SIZE`, 8 MiB) | Maior mensagem de entrada remontada — fecha com `1009` acima disso. |
 | `maxMessageWallTime` | `60` (`MAX_MESSAGE_WALL_TIME`) | Segundos que uma mensagem de entrada inacabada pode ficar retida — fecha com `1008` acima disso. |
@@ -311,8 +324,8 @@ Cria um endpoint e o registra no servidor HTTP. `$anonymous` aceita um handshake
 sem autenticação; `$origins` lista as páginas de outras origens permitidas além da própria origem do
 servidor (`scheme://host[:port]`, ou `['*']` sozinho); os outros argumentos são os limites da sessão
 e as opções de negociação da tabela de [Limites](#limites) (`Configs` é `WS_Server_CLI\Configs`).
-Lança `InvalidArgumentException` quando uma entrada de `origins` não é uma origem serializada, é
-`null`, ou é `*` junto com outras entradas. Crie-o no nível de topo do arquivo de rotas, antes do fork
+Lança `InvalidArgumentException` quando uma entrada de `origins` não é uma origem serializada (host
+em ASCII, sem curinga), é `null`, ou é `*` junto com outras entradas. Crie-o no nível de topo do arquivo de rotas, antes do fork
 dos workers.
 
 ### Métodos
@@ -323,7 +336,7 @@ public function on (Events $Event, Closure $Handler): self
 
 Registra um handler de sessão: `Events::Connected` (`fn (Session $Session): void`, não pode
 suspender), `Events::MessageReceived` (`fn (Session $Session, Message $Message): null|string`, cujo
-retorno string é enviado de volta como uma mensagem) ou `Events::Disconnected`
+retorno string não vazio é enviado de volta como uma mensagem do tipo recebido) ou `Events::Disconnected`
 (`fn (Session $Session): void`). Vale para as sessões que o endpoint abre daí em diante. Lança
 `InvalidArgumentException` para qualquer outro evento e para um evento já registrado.
 
@@ -340,7 +353,7 @@ public function upgrade (Connection $Connection, Request $Request, #[SensitivePa
 ```
 
 Chamado pelo servidor quando a resposta `101` é enviada, nunca pelo seu código. Escreve o `101` (com
-as linhas `Set-Cookie` da rota em `$extra`), abre a `Session` com a identidade da requisição e entrega
+as linhas `Set-Cookie` da resposta em `$extra`), abre a `Session` com a identidade da requisição e entrega
 a conexão ao framing WebSocket.
 
 ### Propriedades
@@ -368,7 +381,8 @@ Segundos entre pings de heartbeat enviados a um peer ocioso (`0` os desliga).
 public private(set) null|int $idleTimeout
 ```
 
-Segundos de silêncio de entrada antes de uma sessão ser fechada; `null` o mantém desligado.
+Segundos de silêncio de entrada antes de uma sessão ser fechada, quando o heartbeat está desligado
+(`heartbeatInterval` `0`); `null` o mantém desligado.
 
 ```php
 public private(set) int $maxFrameSize

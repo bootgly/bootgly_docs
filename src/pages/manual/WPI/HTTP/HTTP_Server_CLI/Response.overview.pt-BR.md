@@ -423,16 +423,16 @@ O servidor responde `HTTP/1.1 101 Switching Protocols` com `Upgrade: websocket`,
 
 **Como a troca acontece.** `upgrade()` não escreve nada. Os middlewares da rota rodam antes, como em toda rota, e o endpoint decide enquanto a rota roda:
 
-- **Aceito** — o status passa a ser `101`, e a troca acontece quando a resposta é emitida, depois de todos os middlewares e do evento `Request\Events::Handled` (os seus listeners veem `101`). O `101` leva os campos do handshake e as linhas `Set-Cookie` que a rota definiu — enfileiradas por `Cookies` ou definidas como campo de header, como uma resposta comum as levaria — nada mais: `Server`, `Date` e os headers que os seus middlewares definiram não chegam até ele.
+- **Aceito** — o status passa a ser `101`, e a troca acontece quando a resposta é emitida, depois de todos os middlewares e do evento `Request\Events::Handled` (os seus listeners veem `101`). O `101` leva os campos do handshake e as linhas `Set-Cookie` que a resposta leva — definidas pela rota ou pelos middlewares dela, enfileiradas por `Cookies`, definidas como campo de header ou preset, como uma resposta comum as levaria — e nada mais: `Server`, `Date` e todo outro header não chegam até ele.
 - **Recusado** — uma resposta normal com o status e os campos de header do endpoint: `400` para um handshake malformado ou que pede `Connection: close`, `426` com `Sec-WebSocket-Version: 13` para uma versão não suportada, `417` quando ele traz `Expect`, `403` para um `Origin` recusado ou uma identidade ausente. A rota e os seus middlewares ainda podem alterá-la.
 
 Recusados antes de o endpoint ser consultado: uma requisição num stream HTTP/2 (`400` — WebSocket sobre HTTP/2 não é suportado), uma requisição com body ou com `Transfer-Encoding` (`400`) e um worker que está drenando ou sendo reciclado (`503`).
 
 **Depois de um `upgrade()` aceito:**
 
-- `hint()` não envia nada, e `defer()` e a abertura de um stream SSE lançam `LogicException`;
+- `hint()` não envia nada, e `defer()`, `send()`, `upload()` (e os resources que enviam por eles, como `JSON->send()`) e a abertura de um stream SSE lançam `LogicException`: a conexão deixa o HTTP, então nenhum body poderia seguir o `101`;
 - um status definido depois — `$Response->code(500)`, `$Response(...)`, `redirect()` ou um middleware que substitui a resposta — cancela a troca: essa resposta é enviada como está, sem `101`;
-- `code(101)` continua lançando `InvalidArgumentException`, e `$Response(code: 101, ...)` também: só `upgrade()` define `101`;
+- `code(101)` continua lançando `InvalidArgumentException`, e `$Response(code: 101, ...)` também — inclusive numa cópia (`clone`) de uma Response que passou por upgrade: só `upgrade()` define `101`;
 - se a troca não vale mais quando a resposta é emitida — a conexão está fechando, ou o worker começou a drenar —, o cliente recebe `503` com `Connection: close`, nunca um `101`;
 - um `Response\Protocol` seu que lança uma exceção enquanto assume a conexão é reportado (o canal de log `exceptions`) e essa conexão é fechada: nada pode ser respondido depois que a troca começou, e o worker segue atendendo.
 

@@ -27,7 +27,7 @@ use Bootgly\WPI\Nodes\WS_Server_CLI\Upgrade;
 // ! Built once, when the route file loads — before the workers fork
 $Echo = new Upgrade(anonymous: true);
 $Echo->on(Events::MessageReceived, function (Session $Session, Message $Message) {
-   return "echo: {$Message->payload}";   // a string return is sent back as one message
+   return "echo: {$Message->payload}";   // a returned string goes back as one message, of the type received
 });
 
 return static function (Request $Request, Response $Response, Router $Router) use ($Echo): Generator {
@@ -51,8 +51,9 @@ ws.onmessage = (e) => console.log(e.data);   // "echo: hello"
 
 > [!IMPORTANT]
 > Build the endpoint at the top level of the route file, never inside the route closure. The closure
-> runs in each worker, for each request: an endpoint built there is a new one per request, and with
-> more than one worker its broadcasts never leave the worker (the log says so once per worker).
+> runs in each worker, for each request: an endpoint built there is a new one per request. And when no
+> endpoint is built at the top level, the server builds no cross-worker bus: with more than one worker,
+> broadcasts never leave the worker (the log says so once per worker).
 
 How the route's response turns into the `101` — the middlewares that run first, the `Set-Cookie`
 lines that travel with it, what cancels the switch — is on the
@@ -79,8 +80,11 @@ $Chat
 - `Connected` runs right after the `101`, and the session's frames flow only once it returns: never
   await I/O in it (a deferred database or HTTP call). A `Connected` handler that throws is reported,
   and its session is closed with `1011`.
-- `MessageReceived` receives the reassembled, decompressed `Message`; a returned `string` is sent
-  back as one text message. A handler that throws is reported and the session goes on.
+- `MessageReceived` receives the reassembled, decompressed `Message`; a returned non-empty `string`
+  is sent back as one message of the type received — text for text, binary for binary (an empty one
+  sends nothing). To choose the type, or to send an empty message, call `$Session->send()` and return
+  nothing. A handler that throws is reported and the session goes
+  on.
 - Only these three events exist on an endpoint. `HandshakeRequested` (or a second handler for the
   same event) throws an `InvalidArgumentException`: the handshake belongs to the route, and its
   middlewares authenticate it.
@@ -144,10 +148,19 @@ $Chat = new Upgrade(
 ```
 
 Each entry is a full serialized origin — `scheme://host[:port]`, with no path, no trailing slash and
-no userinfo. Entries are lowercased and stored with their default port made explicit
-(`https://app.example.com:443`), and they add to the same-origin rule. `['*']` allows every origin
-except `null`, and must be the only entry. An invalid entry — `https://app.example.com/`, `*` next to
-others, `null` — throws an `InvalidArgumentException` when the endpoint is built.
+no userinfo — written as a browser sends it: the host in ASCII (an internationalized domain in
+punycode, `xn--…`) and no wildcard (list each origin). Entries are lowercased and stored with their
+default port made explicit (`https://app.example.com:443`), and they add to the same-origin rule.
+`['*']` allows every origin except `null`, and must be the only entry. An invalid entry —
+`https://app.example.com/`, `https://*.example.com`, `https://bücher.example`, `*` next to others,
+`null` — throws an `InvalidArgumentException` when the endpoint is built.
+
+> [!WARNING]
+> `['*']` turns the `Origin` check off: any site the user visits can open a session. Use it only on an
+> endpoint whose route never authenticates by cookie — no identity at all, or a credential the page
+> sends itself (a token). `anonymous: true` does not keep a cookie middleware's identity out of the
+> session: on a route that reads the session cookie, any site can then open a session as the
+> signed-in user (CSWSH).
 
 ### Behind a reverse proxy
 
@@ -213,7 +226,7 @@ the dedicated server's. The defaults are the `WS_Server_CLI\Configs` constants:
 | Option | Default | Effect |
 |---|---|---|
 | `heartbeatInterval` | `30` (`HEARTBEAT_INTERVAL`) | Seconds between pings sent to an idle peer; `0` disables them. |
-| `idleTimeout` | `null` | Seconds of inbound silence before the session is closed; `null` keeps it off. |
+| `idleTimeout` | `null` | Seconds of inbound silence before the session is closed, when `heartbeatInterval` is `0`; `null` keeps it off. With the heartbeat on, a peer that answers pings is never closed as idle (one that misses a pong is). |
 | `maxFrameSize` | `1048576` (`MAX_FRAME_SIZE`, 1 MiB) | Largest inbound frame — close `1009` past it. |
 | `maxMessageSize` | `8388608` (`MAX_MESSAGE_SIZE`, 8 MiB) | Largest reassembled inbound message — close `1009` past it. |
 | `maxMessageWallTime` | `60` (`MAX_MESSAGE_WALL_TIME`) | Seconds an unfinished inbound message may stay held — close `1008` past it. |
@@ -308,8 +321,8 @@ Builds an endpoint and registers it with the HTTP server. `$anonymous` accepts a
 left unauthenticated; `$origins` lists the cross-origin pages allowed besides the server's own origin
 (`scheme://host[:port]`, or `['*']` alone); the other arguments are the session limits and the
 negotiation options in the [Limits](#limits) table (`Configs` is `WS_Server_CLI\Configs`). Throws
-`InvalidArgumentException` when an `origins` entry is not a serialized origin, is `null`, or is `*`
-next to other entries. Build it at the top level of the route file, before the workers fork.
+`InvalidArgumentException` when an `origins` entry is not a serialized origin (an ASCII host, no
+wildcard), is `null`, or is `*` next to other entries. Build it at the top level of the route file, before the workers fork.
 
 ### Methods
 
@@ -318,8 +331,8 @@ public function on (Events $Event, Closure $Handler): self
 ```
 
 Registers a session handler: `Events::Connected` (`fn (Session $Session): void`, must not suspend),
-`Events::MessageReceived` (`fn (Session $Session, Message $Message): null|string`, whose string return
-is sent back as one message) or `Events::Disconnected` (`fn (Session $Session): void`). It applies to
+`Events::MessageReceived` (`fn (Session $Session, Message $Message): null|string`, whose non-empty
+string return is sent back as one message of the type received) or `Events::Disconnected` (`fn (Session $Session): void`). It applies to
 the sessions the endpoint opens from then on. Throws `InvalidArgumentException` on any other event
 and on an event already registered.
 
@@ -336,7 +349,7 @@ public function upgrade (Connection $Connection, Request $Request, #[SensitivePa
 ```
 
 Called by the server when the `101` response is sent, never by your code. Writes the `101` (with the
-route's `Set-Cookie` lines in `$extra`), opens the `Session` with the request's identity and hands the
+response's `Set-Cookie` lines in `$extra`), opens the `Session` with the request's identity and hands the
 connection over to the WebSocket framing.
 
 ### Properties
@@ -364,7 +377,8 @@ Seconds between heartbeat pings sent to an idle peer (`0` disables them).
 public private(set) null|int $idleTimeout
 ```
 
-Seconds of inbound silence before a session is closed; `null` keeps it off.
+Seconds of inbound silence before a session is closed, when the heartbeat is off
+(`heartbeatInterval` `0`); `null` keeps it off.
 
 ```php
 public private(set) int $maxFrameSize
