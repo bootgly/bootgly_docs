@@ -210,10 +210,14 @@ Onde os records de um logger opted-in caem, por modo do servidor:
 > não seja um arquivo comum no destino — link simbólico, hard link, link pendurado (um escritor
 > sem privilégios antes rotaciona para longe um arquivo *vencido* com um segundo nome, já que só
 > nomes se movem; o root nunca toca num desses; um escritor sem privilégios só cria no lugar um
-> arquivo que falta quando um segundo link do temporário dele também falha — num sistema de
-> arquivos sem hard links, ou quando quem pode gravar no diretório de logs tira esse temporário
-> e o devolve em microssegundos — e aí um link pendurado plantado naquele instante tem o alvo
-> criado, vazio) — precisa de leitura e escrita nele, e reporta
+> arquivo que falta onde um segundo link do temporário dele também falha — num sistema de
+> arquivos sem hard links, ou num tmpfs sem inodes livres — e só num diretório de logs dele em que
+> nem o grupo nem os outros podem gravar: ali ninguém mais conseguiria plantar um link pendurado
+> para a criação seguir, desde que os diretórios acima dele também sejam confiáveis, e em qualquer
+> outro lugar o arquivo é recusado, então num sistema de arquivos assim mantenha o diretório de
+> logs privado à identidade de runtime — pelas opções de montagem onde elas fixam o modo e o dono
+> dos diretórios, como `dmode`/`dir_mode` e `uid`; um diretório de logs que o próprio sink cria
+> segue a umask, então rode com `022` ali, ou crie-o antes) — precisa de leitura e escrita nele, e reporta
 > cada recusa uma vez ao logger do sistema (ident `bootgly`,
 > silenciado com `BOOTGLY_ENVIRONMENT=test`) onde houver um, então um sink recusado nunca é um
 > sink mudo (o runner de testes o silencia). A fronteira: num lançamento como root, nunca logue
@@ -239,7 +243,13 @@ Onde os records de um logger opted-in caem, por modo do servidor:
 > sistema. Dentro de um user namespace (um container rootless), um dono que o namespace não
 > mapeia aparece como a identidade de overflow (`nobody`, 65534) e conta como do root — foi o
 > host que montou aquele volume; quando o namespace mapeia essa identidade, ela é alguém, e
-> estranha. O sink anexa sob um lock consultivo (`flock`), não com o `O_APPEND` do kernel:
+> estranha. Um sink que roda como uma identidade sem privilégios não é percorrido: ele escreve
+> aonde o caminho levar, seguindo qualquer link no caminho, então o diretório de logs e todo
+> diretório acima dele só podem ser graváveis por identidades em que você confia — quem mais
+> puder gravar num deles pode trocá-lo por um link e desviar as escritas e a rotação: para o mesmo nome de
+> arquivo em outro diretório que essa identidade consiga gravar, ou, vencendo uma corrida em torno
+> da criação, para um arquivo vazio criado num caminho que ele escolher. O sink anexa sob um lock
+> consultivo (`flock`), não com o `O_APPEND` do kernel:
 > escritores que ignoram o lock — um `>>` do shell, `logrotate copytruncate` — podem se intercalar.
 > A retenção em si é um `Handlers\Memory` — um handler que guarda records em memória (limitado)
 > para reproduzir depois; é diferente do processador `Processors\Memory` acima, e um projeto pode

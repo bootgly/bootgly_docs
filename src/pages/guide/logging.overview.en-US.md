@@ -207,9 +207,14 @@ Where an opted-in logger's records land, per server mode:
 > refuses anything but a plain file at the destination — a symbolic link, a hard link, a
 > dangling link (an unprivileged writer rotates a *due* file with a second name away first,
 > since only names move; root never touches one; an unprivileged writer creates a missing file
-> in place only when a second link of its temporary fails too — on a filesystem without hard
-> links, or when whoever can write the log directory moves that temporary away and back within
-> microseconds — and a dangling link planted at that instant gets its target created, empty) —
+> in place only where a second link of its temporary fails too — on a filesystem without hard
+> links, or a tmpfs out of inodes — and only in a log directory it owns that its group and others
+> cannot write: there nobody else could plant a dangling link for the creation to follow, as long
+> as the directories above it are trusted too, and anywhere else the file is refused, so on such
+> a filesystem keep the log directory private to the runtime identity — through the mount
+> options where they fix the directory's mode and owner, as `dmode`/`dir_mode` and `uid` do; a
+> log directory the sink creates itself follows the umask, so run with `022` there, or create it
+> in advance) —
 > needs read and write access to it, and
 > reports each refusal once to the
 > system logger (ident `bootgly`, muted under `BOOTGLY_ENVIRONMENT=test`) where one listens,
@@ -236,7 +241,12 @@ Where an opted-in logger's records land, per server mode:
 > the reason in the system logger. Inside a user namespace (a rootless container) an owner the
 > namespace does not map shows as the overflow identity (`nobody`, 65534) and counts as root's —
 > the host mounted that volume; when the namespace does map that identity, it is somebody, and
-> foreign. The sink appends under an advisory lock (`flock`) rather than
+> foreign. A sink that runs as an unprivileged identity is not walked: it writes wherever its
+> path leads, following any link on the way, so the log directory and every directory above it
+> must be writable only by identities you trust — whoever else can write one of them can swap in
+> a link and redirect the writes and the rotation: to the same file name in another directory this identity can
+> write, or, by winning a race around the creation, to an empty file created at a path of their
+> choosing. The sink appends under an advisory lock (`flock`) rather than
 > the kernel's `O_APPEND`: writers that ignore the lock — a shell `>>`, `logrotate copytruncate` —
 > can interleave with it. The hold itself is a `Handlers\Memory` — a handler that keeps records
 > in memory (bounded) for a later replay; it is distinct from the `Processors\Memory` processor
