@@ -36,7 +36,7 @@ public function append ($body);
 
 **Descrição:**
 
-Anexa dados ao corpo da resposta.
+Anexa dados ao corpo da resposta. Depois de um `upgrade()` aceito, lança `LogicException`: a conexão deixa o HTTP, então nenhum body poderia seguir o `101`.
 
 **Parâmetros:**
 
@@ -384,3 +384,64 @@ Se chamado fora de um contexto deferred (`$this->deferred === false`), o método
 **Parâmetros:**
 
 - `$value` (Readiness|resource|null, padrão `null`): Uma solicitação de readiness, stream resource PHP, ou `null` para agendamento tick-based.
+
+## Upgrade para WebSocket
+
+Desde a v1.4.9 uma rota pode trocar a sua conexão para WebSocket com `upgrade()`, e assim o router e o endpoint WebSocket dividem a porta do servidor. O endpoint é um [`WS_Server_CLI\Upgrade`](/manual/WPI/WS/WS_Server_CLI/Upgrade/overview/): construa-o uma vez, no nível superior do arquivo de rotas — antes do fork dos workers — e capture-o na rota:
+
+```php
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Request;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Response;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Router;
+use Bootgly\WPI\Nodes\WS_Server_CLI\Events;
+use Bootgly\WPI\Nodes\WS_Server_CLI\Message;
+use Bootgly\WPI\Nodes\WS_Server_CLI\Session;
+use Bootgly\WPI\Nodes\WS_Server_CLI\Upgrade;
+
+// ! Construído uma vez, no nível superior do arquivo de rotas
+$Echo = new Upgrade(anonymous: true);
+$Echo->on(Events::MessageReceived, fn (Session $Session, Message $Message): string => $Message->payload);
+
+return static function
+(Request $Request, Response $Response, Router $Router) use ($Echo): Generator
+{
+   yield $Router->route('/ws', fn (Request $Request, Response $Response) => $Response->upgrade($Echo), GET);
+};
+```
+
+Teste o handshake:
+
+```bash :toolbar="true";
+curl -i -N http://localhost:8082/ws \
+   -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
+   -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ=='
+```
+
+O servidor responde `HTTP/1.1 101 Switching Protocols` com `Upgrade: websocket`, `Connection: Upgrade` e `Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=`, e a partir daí a conexão fala WebSocket.
+
+`anonymous: true` aceita um handshake que nenhum middleware autenticou. Sem ele, o endpoint recusa com `403` toda requisição que chega com `$Request->identity` ainda `null`: autentique a rota com os seus middlewares, como qualquer outra rota (veja [Authentication](/manual/WPI/HTTP/HTTP_Server_CLI/Authentication/overview/)). O endpoint também confere o `Origin` (mesma origem por padrão); as suas opções, handlers e regras estão na página [Upgrade](/manual/WPI/WS/WS_Server_CLI/Upgrade/overview/).
+
+**Como a troca acontece.** `upgrade()` não escreve nada. Os middlewares da rota rodam antes, como em toda rota, e o endpoint decide enquanto a rota roda:
+
+- **Aceito** — o status passa a ser `101`, e a troca acontece quando a resposta é emitida, depois de todos os middlewares e do evento `Request\Events::Handled` (os seus listeners veem `101`). O `101` leva os campos do handshake e as linhas `Set-Cookie` que a resposta leva — definidas pela rota ou pelos middlewares dela, enfileiradas por `Cookies`, definidas como campo de header ou preset, como uma resposta comum as levaria — e nada mais: `Server`, `Date` e todo outro header não chegam até ele.
+- **Recusado** — uma resposta normal com o status e os campos de header do endpoint: `400` para um handshake malformado ou que pede `Connection: close`, `426` com `Sec-WebSocket-Version: 13` para uma versão não suportada, `417` quando ele traz `Expect`, `403` para um `Origin` recusado ou uma identidade ausente. A rota e os seus middlewares ainda podem alterá-la.
+
+Recusados antes de o endpoint ser consultado: uma requisição num stream HTTP/2 (`400` — WebSocket sobre HTTP/2 não é suportado), uma requisição com body ou com `Transfer-Encoding` (`400`) e um worker que está drenando ou sendo reciclado (`503`).
+
+**Depois de um `upgrade()` aceito:**
+
+- `hint()` não envia nada, e `defer()`, `send()`, `append()`, `upload()` (e os resources que enviam por eles, como `JSON->send()`), `View->render()` e a abertura de um stream SSE lançam `LogicException`: a conexão deixa o HTTP, então nenhum body poderia seguir o `101`;
+- um status definido depois — `$Response->code(500)`, `$Response(...)`, `redirect()` ou um middleware que substitui a resposta — cancela a troca: essa resposta é enviada como está, sem `101`;
+- `code(101)` continua lançando `InvalidArgumentException`, e `$Response(code: 101, ...)` também — inclusive numa cópia (`clone`) de uma Response que passou por upgrade: só `upgrade()` define `101`;
+- se a troca não vale mais quando a resposta é emitida — a conexão está fechando, ou o worker começou a drenar —, o cliente recebe `503` com `Connection: close`, nunca um `101`;
+- um `Response\Protocol` seu que lança uma exceção enquanto assume a conexão é reportado (o canal de log `exceptions`) e essa conexão é fechada: nada pode ser respondido depois que a troca começou, e o worker segue atendendo.
+
+Quando o worker drena (um reload, um stop, uma reciclagem), toda sessão WebSocket que ele mantém é fechada com `1001 Going Away`.
+
+## Referência
+
+```php
+public function upgrade (Protocol $Protocol): self
+```
+
+Troca a conexão desta requisição para outro protocolo com `101 Switching Protocols` — `$Protocol` é um endpoint WebSocket (`Bootgly\WPI\Nodes\WS_Server_CLI\Upgrade`), que implementa `Bootgly\WPI\Nodes\HTTP_Server_CLI\Response\Protocol`. A chamada não escreve nada: o endpoint aceita (o status passa a ser `101` e a troca acontece quando a resposta é emitida) ou recusa (uma resposta normal com o seu status e os seus campos de header). Uma requisição num stream HTTP/2 ou com body é respondida com `400`, e um worker drenando ou sendo reciclado com `503`, antes de o endpoint ser consultado. Um upgrade aceito abre o ciclo de vida da requisição, como `defer()` faz, então o que o observa — o middleware [AccessLog](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/overview/#accesslog), a telemetria — registra o desfecho da troca: `101`, nenhum quando o protocolo não consegue assumir a conexão, ou o `503` de uma troca que já não vale. Retorna a Response, para encadeamento. Lança `LogicException` quando a Response não está ligada a nenhuma requisição (uma que você mesmo construiu), já passou por upgrade, já foi enviada, transmitida em stream ou deferida, já enviou um `103` com `hint()`, ou responde a uma requisição que já terminou.

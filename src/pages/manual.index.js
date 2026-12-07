@@ -534,6 +534,7 @@ export default {
     config: {
       icon: 'first_page',
       status: 'done',
+      updated: ['v1.4.9'],
       meta: {
         description: {
           'en-US': 'Compose HTTP responses with headers, body formats, files and protocol-aware delivery.',
@@ -600,7 +601,7 @@ export default {
     config: {
       icon: 'shield',
       status: 'done',
-      updated: ['v1.4.0'],
+      updated: ['v1.4.0', 'v1.4.9'],
       meta: {
         description: {
           'en-US': 'Protect HTTP Server CLI routes with Basic, Bearer, JWT and Session authentication guards.',
@@ -643,6 +644,7 @@ export default {
     config: {
       icon: 'settings_input_component',
       status: 'done',
+      updated: ['v1.4.9'],
       meta: {
         description: {
           'en-US': 'Chain CORS, rate limits, security headers and other HTTP middlewares around each request.',
@@ -813,7 +815,7 @@ export default {
       icon: 'sync_alt',
       status: 'done',
       version: 'v0.19.0',
-      updated: ['v1.0.0', 'v1.0.5', 'v1.0.8', 'v1.1.0', 'v1.3.0'],
+      updated: ['v1.0.0', 'v1.0.5', 'v1.0.8', 'v1.1.0', 'v1.3.0', 'v1.4.9'],
       meta: {
         description: {
           'en-US': 'Run an event-driven WebSocket server in pure PHP — RFC 6455 framing, rooms, ping/pong heartbeat, compression and handshake auth.',
@@ -838,7 +840,7 @@ export default {
       icon: 'forum',
       status: 'done',
       version: 'v0.19.0',
-      updated: ['v1.0.8'],
+      updated: ['v1.0.8', 'v1.4.9'],
       meta: {
         description: {
           'en-US': 'Group WebSocket sessions into rooms and broadcast to every member across workers.',
@@ -887,11 +889,33 @@ export default {
       icon: 'shield',
       status: 'done',
       version: 'v0.19.0',
-      updated: ['v1.0.0'],
+      updated: ['v1.0.0', 'v1.4.9'],
       meta: {
         description: {
           'en-US': 'Authenticate the WebSocket handshake by reusing the HTTP Server CLI auth guards.',
           'pt-BR': 'Autentique o handshake WebSocket reaproveitando os guards de autenticação do HTTP Server CLI.'
+        }
+      },
+      menu: {},
+      subpages: {
+        showcase: false
+      }
+    },
+    data: {
+      '*': {
+        title: 'Authentication'
+      }
+    }
+  },
+  '/WPI/WS/WS_Server_CLI/Upgrade': {
+    config: {
+      icon: 'swap_horiz',
+      status: 'done',
+      version: 'v1.4.9',
+      meta: {
+        description: {
+          'en-US': 'Upgrade an HTTP Server CLI route to WebSocket on the same port — same-origin and identity checks by default, per-endpoint limits, rooms across workers.',
+          'pt-BR': 'Faça upgrade de uma rota do HTTP Server CLI para WebSocket na mesma porta — checagens de mesma origem e de identidade por padrão, limites por endpoint, salas entre workers.'
         }
       },
       menu: {
@@ -905,7 +929,7 @@ export default {
     },
     data: {
       '*': {
-        title: 'Authentication'
+        title: 'Upgrade'
       }
     }
   },

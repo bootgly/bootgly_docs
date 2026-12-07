@@ -224,7 +224,7 @@ The context of every record carries the raw fields (`--json` and the viewer's de
 |---|---|
 | `method`, `URI`, `protocol` | the request line — `URI` without its query unless `query: true`; `protocol` is `HTTP/1.1` or `HTTP/2` |
 | `code` | the status the wire carried; `null` for a cancelled request |
-| `ms` | duration — the handler's for a synchronous response, the whole generation's (parked time included) for a deferred one |
+| `ms` | duration — the handler's for a synchronous response, the whole generation's (parked time included) for a deferred one, and for a protocol switch until the protocol took the connection (its `Connected` handler included) |
 | `bytes` | body bytes as the middleware saw them (after inner middlewares such as `Compression`); `null` on a throw or a handoff |
 | `peer`, `address` | the socket peer (never forged) and the application-facing client address — behind a proxy, what [TrustedProxy](#trustedproxy) resolved |
 | `id` | the request id read back from `header` — the one [RequestId](#requestid) stamped |
@@ -232,6 +232,8 @@ The context of every record carries the raw fields (`--json` and the viewer's de
 | `throwable` | the class of a Throwable that left the onion (synchronous throw → 500) |
 
 **Deferred responses and cancelled requests.** A deferred route answers after the onion unwound, so a plain post-`$next()` line would record the placeholder status and ~0 ms. `AccessLog` lets the request's lifecycle settle the line instead: it fires once the answer is chosen — the work's, a boundary's or the Catcher's (a budget that runs out is the Catcher's 503) — and also when there is **no** answer: the client left with the response parked, or the generation was abandoned. That request gets its line too, as `cancelled`, with the time it stayed parked. No application-level middleware can log that case; it is the reason the middleware ships with the framework.
+
+**Protocol switches.** A route that upgrades its connection (`$Response->upgrade()`, see [Response](/manual/WPI/HTTP/HTTP_Server_CLI/Response/overview/)) is settled the same way, even when it is synchronous: the line takes the status the switch ends with — `101` once the protocol took the connection, `cancelled` when the protocol failed to take it, `503` when the switch no longer held at emission (a copy of the upgraded response was returned, the worker began draining, or the connection was already closing) — and keeps `deferred: false`.
 
 **Your own line.** The `Formatter` receives the outcome fields plus two neutralized ones — `target` (the request target) and `method` — and returns the message:
 
@@ -245,7 +247,7 @@ The raw target is deliberately absent from what a formatter is handed: the messa
 
 **It never makes a cache key unshareable.** Nothing is stored on the request itself: the entry of a deferred generation is held against that generation's own lifecycle token. The per-request attribute bag is what the route response cache partitions on, and the key is composed twice — before the pipeline to look an entry up, after it to store one — so anything written there during a request would make the two disagree and every stored entry unreachable.
 
-**Phase:** Both — pre-processing opens the entry; post-processing writes the synchronous line, the lifecycle writes the deferred one.
+**Phase:** Both — pre-processing opens the entry; post-processing writes the synchronous line, the lifecycle writes the deferred one and a protocol switch's.
 
 ---
 

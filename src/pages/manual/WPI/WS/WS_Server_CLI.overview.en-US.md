@@ -15,7 +15,32 @@ authentication step. The deeper features have their own pages: **Channels**, **C
 > and a per-worker datagram relay (built before fork) republishes the frame to peer workers, so every
 > member receives it no matter which worker holds the connection — no sticky load balancer needed.
 > Cross-worker envelopes are capped at 64 KiB per frame: a larger broadcast still reaches every
-> member on the local worker, but peer workers are skipped.
+> member on the local worker, but peer workers are skipped — each one counted in
+> `Relay::$Instance->dropped`, and the worker logs a warning the first time.
+
+## Dedicated server or an HTTP route?
+
+Bootgly serves WebSocket in two ways, on the same engine (framing, compression, heartbeat, rooms):
+
+- **The dedicated `WS_Server_CLI`** (this page) — its own port, its own workers, its own server.
+  Choose it for a real-time service that stands alone: scaled, reloaded and stopped on its own.
+- **An upgrade on an `HTTP_Server_CLI` route** — since v1.4.9, a route answers
+  `$Response->upgrade($Endpoint)` with a [`WS_Server_CLI\Upgrade`](/manual/WPI/WS/WS_Server_CLI/Upgrade/overview/)
+  endpoint, and the connection switches to WebSocket on the HTTP server's own port. Choose it when the
+  WebSocket belongs to a web app: one port for the pages, the API and `/ws`, and the same middlewares
+  and sessions in front of all of them.
+
+| | Dedicated `WS_Server_CLI` | Upgrade on an `HTTP_Server_CLI` route |
+| --- | --- | --- |
+| Port | Its own | The HTTP server's, shared with the routes |
+| Handshake authentication | `Guards` and `Events::HandshakeRequested` (see **Authentication**) | The route's middlewares |
+| `Origin` check | Yours to add, in `HandshakeRequested` | Same-origin by default; `origins:` allows more pages |
+| Unauthenticated handshake | Accepted unless every guard denies | Refused with `403` unless the endpoint is built with `anonymous: true` |
+| Limits and handlers | One set per server (`Configs`, `on()`) | One set per endpoint (`new Upgrade(...)`, `->on()`) |
+
+The rest of this page covers the dedicated server; the [Upgrade](/manual/WPI/WS/WS_Server_CLI/Upgrade/overview/)
+page covers the endpoint. Sessions behave the same on both: `$Session->send()`, `close()`, rooms
+(**Channels**) and the close codes below.
 
 ## Start an echo server
 
@@ -35,7 +60,7 @@ $WS
       // a client finished the handshake
    })
    ->on(Events::MessageReceived, function ($Session, $Message) {
-      return "echo: {$Message->payload}";   // text reply, framed for you
+      return "echo: {$Message->payload}";   // a reply of the type received, framed for you
    })
    ->on(Events::Disconnected, function ($Session) {
       // the client (or the server) closed the connection
@@ -69,8 +94,9 @@ The `MessageReceived` handler is given `($Session, $Message)`:
 - `$Message->payload` — the full (reassembled, decompressed) message bytes.
 - `$Message->binary` — `true` for a binary message, `false` for text.
 
-Returning a `string` sends one text frame back. To reply with **binary**, or to send more than
-one frame, call `$Session->send()` yourself and return nothing:
+Returning a non-empty `string` sends it back as one message of the type received — text for text,
+binary for binary (an empty one sends nothing). To choose the type, send an empty message or send more
+than one frame, call `$Session->send()` yourself and return nothing:
 
 ```php
 ->on(Events::MessageReceived, function ($Session, $Message) {
@@ -147,6 +173,30 @@ $WS->configure(
 
 Clients then connect with `new WebSocket('wss://host:8443')`.
 
+## Reload, stop and protocol faults
+
+Since v1.4.9, a worker that leaves — a reload, a stop or a recycle — first closes every open session
+with `1001 Going Away`, so clients know the server is going and reconnect (after a reload or a recycle,
+a fresh worker accepts on the same port). This holds for the dedicated server and for the sessions an
+HTTP route upgraded. During a reload or a recycle, a handshake still in progress on the dedicated server
+when the worker begins to drain is closed the same way once it completes, within a second; an HTTP
+route that upgrades while its worker drains is answered `503` instead. On a stop the Close frame is best
+effort: what the socket does not take at once is lost. Before v1.4.9, a reload or a stop cut the
+sessions without a Close frame.
+
+```js
+ws.onclose = (e) => {
+   if (e.code === 1001) {
+      // the server is reloading or stopping: reconnect
+   }
+};
+```
+
+A client frame that breaks the protocol ends its session with a Close frame carrying the reason
+(`1002`, `1007` or `1009` — see *Close codes* below), then the connection closes. Since v1.4.9 this
+holds too when the faulty frame arrives in the same read as other frames; before, such a connection
+could end without its Close frame.
+
 ---
 
 ## Reference
@@ -158,7 +208,10 @@ use Bootgly\WPI\Nodes\WS_Server_CLI\Events;
 ```
 
 `Connected`, `MessageReceived`, `Disconnected`, `ServerAdvertised`, `ServerStarted`, `ServerStopped`.
-Register each with `on()`. `Connected`/`Disconnected` receive `($Session)`; `MessageReceived` receives
+Register each with `on()`. `Connected`/`Disconnected` receive `($Session)` and come in pairs, in order: `Disconnected` fires once for a
+session that got `Connected`, never before its `Connected` handler has returned (a session that goes while that handler
+runs — its greeting could not be written — gets `Disconnected` once the handler is done), and a client gone before its
+`101` could be written gets neither. `MessageReceived` receives
 `($Session, $Message)`; `ServerAdvertised`/`ServerStarted`/`ServerStopped` receive `($Server)` —
 `ServerAdvertised` fires on the process that owns the terminal (on Daemon mode, the launcher):
 compose the launch banner there and call `$Server->advertise()` for the endpoint lines.
@@ -284,7 +337,9 @@ Send a ping control frame; the client's pong clears the liveness timer.
 Session->close (int $code = 1000, string $reason = ''): bool
 ```
 
-Send a close frame and tear the connection down (fires `Disconnected`).
+Send a close frame and tear the connection down (fires `Disconnected` — called from the `Connected`
+handler, once that handler returns). Returns `true` when the
+Close frame was written or queued, `false` when the session had already closed or the peer is gone.
 
 ### Session properties
 
@@ -296,3 +351,18 @@ worker's supervision sweep instead of a `Timer` task). Room helpers (`join`/`lea
 ### Message properties
 
 `payload` (string — reassembled and decompressed), `binary` (bool), `opcode` (int).
+
+### Close codes
+
+The codes the server sends in its Close frame, on the dedicated server and on an upgraded route alike:
+
+| Code | Sent when |
+| --- | --- |
+| `1001` | The worker leaves: a reload, a stop or a recycle (`Going Away`) |
+| `1002` | A client frame breaks RFC 6455: unmasked, reserved bits set, an unknown opcode, a malformed control frame or close code, a continuation out of order |
+| `1007` | A text message (or a close reason) that is not valid UTF-8, or compressed data that does not inflate |
+| `1008` | An unfinished message held past `maxMessageWallTime` |
+| `1009` | A frame over `maxFrameSize`, a message over `maxMessageSize`, or an inbound hold over the worker's memory budget (`maxWorkerPendingBytes`) |
+| `1011` | The `Connected` handler threw — the failure is reported on the `exceptions` log channel |
+
+A client's own Close frame is echoed back with its code.

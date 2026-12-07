@@ -224,7 +224,7 @@ O contexto de cada registro carrega os campos brutos (`--json` e o detalhe do vi
 |---|---|
 | `method`, `URI`, `protocol` | a linha da requisição — `URI` sem a query a menos que `query: true`; `protocol` é `HTTP/1.1` ou `HTTP/2` |
 | `code` | o status que a resposta levou; `null` numa requisição cancelada |
-| `ms` | duração — a do handler numa resposta síncrona, a da geração inteira (tempo estacionado incluído) numa deferred |
+| `ms` | duração — a do handler numa resposta síncrona, a da geração inteira (tempo estacionado incluído) numa deferred, e numa troca de protocolo até o protocolo assumir a conexão (o handler `Connected` incluído) |
 | `bytes` | bytes do body como o middleware os viu (depois dos middlewares internos, como `Compression`); `null` num throw ou num handoff |
 | `peer`, `address` | o peer do socket (não se falsifica) e o endereço do cliente visto pela aplicação — atrás de proxy, o que o [TrustedProxy](#trustedproxy) resolveu |
 | `id` | o id da requisição lido de `header` — o que o [RequestId](#requestid) carimbou |
@@ -232,6 +232,8 @@ O contexto de cada registro carrega os campos brutos (`--json` e o detalhe do vi
 | `throwable` | a classe do Throwable que saiu da cebola (throw síncrono → 500) |
 
 **Respostas deferred e requisições canceladas.** Uma rota deferred responde depois de a cebola desenrolar, então uma linha pós-`$next()` comum registraria o status placeholder e ~0 ms. O `AccessLog` deixa o ciclo de vida da requisição fechar a linha: ele dispara quando a resposta é escolhida — a do trabalho, a de um boundary ou a do Catcher (orçamento estourado é o 503 do Catcher) — e também quando **não há** resposta: o cliente saiu com a resposta estacionada, ou a geração foi abandonada. Essa requisição também ganha sua linha, como `cancelled`, com o tempo que ficou estacionada. Nenhum middleware de aplicação consegue registrar esse caso; é a razão de o middleware vir com o framework.
+
+**Trocas de protocolo.** Uma rota que faz o upgrade da conexão (`$Response->upgrade()`, veja [Response](/manual/WPI/HTTP/HTTP_Server_CLI/Response/overview/)) é resolvida do mesmo jeito, mesmo quando é síncrona: a linha leva o status com que a troca termina — `101` quando o protocolo assumiu a conexão, `cancelled` quando o protocolo não conseguiu assumi-la, `503` quando a troca já não valia na emissão (uma cópia da resposta com upgrade foi retornada, o worker começou a drenar, ou a conexão já estava fechando) — e mantém `deferred: false`.
 
 **Sua própria linha.** O `Formatter` recebe os campos do desfecho mais dois neutralizados — `target` (o alvo da requisição) e `method` — e devolve a mensagem:
 
@@ -245,7 +247,7 @@ O alvo bruto está deliberadamente ausente do que o formatter recebe: a mensagem
 
 **Ele nunca torna uma chave de cache não-compartilhável.** Nada fica guardado na própria requisição: a entrada de uma geração deferred é mantida presa ao token de ciclo de vida daquela geração. O bag de atributos por requisição é o que o cache de rotas usa para particionar, e a chave é composta duas vezes — antes do pipeline para buscar uma entrada, depois dele para guardar uma — então qualquer coisa escrita lá durante a requisição faria as duas divergirem e toda entrada guardada ficaria inalcançável.
 
-**Fase:** Ambas — o pré-processamento abre a entrada; o pós-processamento escreve a linha síncrona, o ciclo de vida escreve a deferred.
+**Fase:** Ambas — o pré-processamento abre a entrada; o pós-processamento escreve a linha síncrona, o ciclo de vida escreve a deferred e a de uma troca de protocolo.
 
 ---
 
