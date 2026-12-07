@@ -36,7 +36,7 @@ public function append ($body);
 
 **Description:**
 
-Appends data to the response body.
+Appends data to the response body. After an accepted `upgrade()` it throws a `LogicException`: the connection leaves HTTP, so no body could follow the `101`.
 
 **Parameters:**
 
@@ -429,7 +429,7 @@ Refused before the endpoint is asked: a request on an HTTP/2 stream (`400` — W
 
 **After an accepted `upgrade()`:**
 
-- `hint()` sends nothing, and `defer()`, `send()`, `upload()` (and the resources that send through them, such as `JSON->send()`), `View->render()` and opening an SSE stream throw a `LogicException`: the connection leaves HTTP, so no body could follow the `101`;
+- `hint()` sends nothing, and `defer()`, `send()`, `append()`, `upload()` (and the resources that send through them, such as `JSON->send()`), `View->render()` and opening an SSE stream throw a `LogicException`: the connection leaves HTTP, so no body could follow the `101`;
 - a status set afterwards — `$Response->code(500)`, `$Response(...)`, `redirect()`, or a middleware that replaces the response — cancels the switch: that response is sent as it is, with no `101`;
 - `code(101)` itself still throws an `InvalidArgumentException`, and so does `$Response(code: 101, ...)` — on a copy (`clone`) of an upgraded Response too: only `upgrade()` sets `101`;
 - if the switch no longer holds when the response is emitted — the connection is closing, or the worker began draining — the client gets `503` with `Connection: close`, never a `101`;

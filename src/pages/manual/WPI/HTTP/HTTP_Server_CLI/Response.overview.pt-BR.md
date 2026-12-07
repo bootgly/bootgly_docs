@@ -36,7 +36,7 @@ public function append ($body);
 
 **Descrição:**
 
-Anexa dados ao corpo da resposta.
+Anexa dados ao corpo da resposta. Depois de um `upgrade()` aceito, lança `LogicException`: a conexão deixa o HTTP, então nenhum body poderia seguir o `101`.
 
 **Parâmetros:**
 
@@ -430,7 +430,7 @@ Recusados antes de o endpoint ser consultado: uma requisição num stream HTTP/2
 
 **Depois de um `upgrade()` aceito:**
 
-- `hint()` não envia nada, e `defer()`, `send()`, `upload()` (e os resources que enviam por eles, como `JSON->send()`), `View->render()` e a abertura de um stream SSE lançam `LogicException`: a conexão deixa o HTTP, então nenhum body poderia seguir o `101`;
+- `hint()` não envia nada, e `defer()`, `send()`, `append()`, `upload()` (e os resources que enviam por eles, como `JSON->send()`), `View->render()` e a abertura de um stream SSE lançam `LogicException`: a conexão deixa o HTTP, então nenhum body poderia seguir o `101`;
 - um status definido depois — `$Response->code(500)`, `$Response(...)`, `redirect()` ou um middleware que substitui a resposta — cancela a troca: essa resposta é enviada como está, sem `101`;
 - `code(101)` continua lançando `InvalidArgumentException`, e `$Response(code: 101, ...)` também — inclusive numa cópia (`clone`) de uma Response que passou por upgrade: só `upgrade()` define `101`;
 - se a troca não vale mais quando a resposta é emitida — a conexão está fechando, ou o worker começou a drenar —, o cliente recebe `503` com `Connection: close`, nunca um `101`;
