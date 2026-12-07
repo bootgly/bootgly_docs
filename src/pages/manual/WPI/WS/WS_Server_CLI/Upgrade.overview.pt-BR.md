@@ -150,7 +150,10 @@ $Chat = new Upgrade(
 
 Cada entrada é uma origem serializada completa — `scheme://host[:port]`, sem path, sem barra final e
 sem userinfo — escrita como o navegador a envia: o host em ASCII (um domínio internacionalizado em
-punycode, `xn--…`) e sem curinga (liste cada origem). As entradas são convertidas para minúsculas e
+punycode, `xn--…`), cada label começando e terminando com uma letra, um dígito ou um underscore, e
+sem curinga (liste cada origem). Essa forma vale só para as entradas: o `Origin` que uma página envia
+é comparado como chega, então um host que as entradas recusam (um label que começa ou termina com
+hífen) ainda passa pela regra de mesma origem e por `['*']`. As entradas são convertidas para minúsculas e
 guardadas com a porta padrão explícita (`https://app.example.com:443`), e somam-se à regra de mesma
 origem. `['*']` permite toda origem exceto `null`, e precisa ser a única entrada. Uma entrada
 inválida — `https://app.example.com/`, `https://*.example.com`, `https://bücher.example`, `*` junto
@@ -337,7 +340,8 @@ public function on (Events $Event, Closure $Handler): self
 Registra um handler de sessão: `Events::Connected` (`fn (Session $Session): void`, não pode
 suspender), `Events::MessageReceived` (`fn (Session $Session, Message $Message): null|string`, cujo
 retorno string não vazio é enviado de volta como uma mensagem do tipo recebido) ou `Events::Disconnected`
-(`fn (Session $Session): void`). Vale para as sessões que o endpoint abre daí em diante. Lança
+(`fn (Session $Session): void`, executado uma vez quando termina uma sessão que recebeu `Connected`, nunca antes de o
+handler de `Connected` retornar — um cliente que saiu antes de o `101` poder ser escrito não recebe nenhum dos dois). Vale para as sessões que o endpoint abre daí em diante. Lança
 `InvalidArgumentException` para qualquer outro evento e para um evento já registrado.
 
 ```php

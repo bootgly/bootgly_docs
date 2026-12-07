@@ -644,6 +644,7 @@ export default {
     config: {
       icon: 'settings_input_component',
       status: 'done',
+      updated: ['v1.4.9'],
       meta: {
         description: {
           'en-US': 'Chain CORS, rate limits, security headers and other HTTP middlewares around each request.',

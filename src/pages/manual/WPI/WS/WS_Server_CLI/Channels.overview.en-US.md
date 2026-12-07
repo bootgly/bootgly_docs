@@ -112,7 +112,9 @@ Session->join (string $channel): Channel
 ```
 
 Add this session to a channel, creating it on first use. Returns the `Channel` so you can inspect
-`count()` or broadcast directly.
+`count()` or broadcast directly. A session already disconnected — a write that failed before the
+join, a client that left during an await — joins nothing: the channel is returned without it (a
+detached, empty one when no session holds that name).
 
 ```php
 Session->leave (string $channel): void

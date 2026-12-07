@@ -208,7 +208,10 @@ use Bootgly\WPI\Nodes\WS_Server_CLI\Events;
 ```
 
 `Connected`, `MessageReceived`, `Disconnected`, `ServerAdvertised`, `ServerStarted`, `ServerStopped`.
-Register each with `on()`. `Connected`/`Disconnected` receive `($Session)`; `MessageReceived` receives
+Register each with `on()`. `Connected`/`Disconnected` receive `($Session)` and come in pairs, in order: `Disconnected` fires once for a
+session that got `Connected`, never before its `Connected` handler has returned (a session that goes while that handler
+runs — its greeting could not be written — gets `Disconnected` once the handler is done), and a client gone before its
+`101` could be written gets neither. `MessageReceived` receives
 `($Session, $Message)`; `ServerAdvertised`/`ServerStarted`/`ServerStopped` receive `($Server)` —
 `ServerAdvertised` fires on the process that owns the terminal (on Daemon mode, the launcher):
 compose the launch banner there and call `$Server->advertise()` for the endpoint lines.
@@ -334,7 +337,8 @@ Send a ping control frame; the client's pong clears the liveness timer.
 Session->close (int $code = 1000, string $reason = ''): bool
 ```
 
-Send a close frame and tear the connection down (fires `Disconnected`). Returns `true` when the
+Send a close frame and tear the connection down (fires `Disconnected` — called from the `Connected`
+handler, once that handler returns). Returns `true` when the
 Close frame was written or queued, `false` when the session had already closed or the peer is gone.
 
 ### Session properties

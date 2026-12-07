@@ -208,8 +208,11 @@ use Bootgly\WPI\Nodes\WS_Server_CLI\Events;
 ```
 
 `Connected`, `MessageReceived`, `Disconnected`, `ServerAdvertised`, `ServerStarted`, `ServerStopped`.
-Registre cada um com `on()`. `Connected`/`Disconnected` recebem `($Session)`; `MessageReceived` recebe
-`($Session, $Message)`; `ServerAdvertised`/`ServerStarted`/`ServerStopped` recebem `($Server)` —
+Registre cada um com `on()`. `Connected`/`Disconnected` recebem `($Session)` e vêm em pares, em ordem: `Disconnected` dispara uma vez
+para uma sessão que recebeu `Connected`, nunca antes de o handler de `Connected` retornar (uma sessão que cai enquanto
+esse handler roda — a saudação não pôde ser escrita — recebe `Disconnected` assim que o handler termina), e um cliente
+que saiu antes de o `101` poder ser escrito não recebe nenhum dos dois.
+`MessageReceived` recebe `($Session, $Message)`; `ServerAdvertised`/`ServerStarted`/`ServerStopped` recebem `($Server)` —
 `ServerAdvertised` dispara no processo que possui o terminal (no modo Daemon, o launcher):
 componha o banner de inicialização ali e chame `$Server->advertise()` para as linhas de endereço.
 
@@ -338,7 +341,8 @@ Envia um frame de controle ping; o pong do cliente zera o timer de liveness.
 Session->close (int $code = 1000, string $reason = ''): bool
 ```
 
-Envia um frame de close e derruba a conexão (dispara `Disconnected`). Retorna `true` quando o frame
+Envia um frame de close e derruba a conexão (dispara `Disconnected` — chamado do handler de
+`Connected`, assim que esse handler retorna). Retorna `true` quando o frame
 de Close foi escrito ou enfileirado, `false` quando a sessão já tinha fechado ou o peer se foi.
 
 ### Propriedades da Session

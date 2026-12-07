@@ -149,7 +149,10 @@ $Chat = new Upgrade(
 
 Each entry is a full serialized origin — `scheme://host[:port]`, with no path, no trailing slash and
 no userinfo — written as a browser sends it: the host in ASCII (an internationalized domain in
-punycode, `xn--…`) and no wildcard (list each origin). Entries are lowercased and stored with their
+punycode, `xn--…`), each label starting and ending with a letter, a digit or an underscore, and no
+wildcard (list each origin). That form binds the entries only: the `Origin` a page sends is compared
+as it comes, so a host the entries refuse (a label that starts or ends with a hyphen) still passes the
+same-origin rule and `['*']`. Entries are lowercased and stored with their
 default port made explicit (`https://app.example.com:443`), and they add to the same-origin rule.
 `['*']` allows every origin except `null`, and must be the only entry. An invalid entry —
 `https://app.example.com/`, `https://*.example.com`, `https://bücher.example`, `*` next to others,
@@ -332,7 +335,9 @@ public function on (Events $Event, Closure $Handler): self
 
 Registers a session handler: `Events::Connected` (`fn (Session $Session): void`, must not suspend),
 `Events::MessageReceived` (`fn (Session $Session, Message $Message): null|string`, whose non-empty
-string return is sent back as one message of the type received) or `Events::Disconnected` (`fn (Session $Session): void`). It applies to
+string return is sent back as one message of the type received) or `Events::Disconnected` (`fn (Session $Session): void`, run once
+when a session that got `Connected` ends, never before its `Connected` handler has returned — a client gone before its
+`101` could be written gets neither). It applies to
 the sessions the endpoint opens from then on. Throws `InvalidArgumentException` on any other event
 and on an event already registered.
 
