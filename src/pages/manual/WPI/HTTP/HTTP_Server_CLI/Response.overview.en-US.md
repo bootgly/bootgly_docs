@@ -383,3 +383,63 @@ If called outside of a deferred context (`$this->deferred === false`), the metho
 **Parameters:**
 
 - `$value` (Readiness|resource|null, default `null`): A readiness request, PHP stream resource, or `null` for tick-based scheduling.
+
+## Upgrading to WebSocket
+
+Since v1.4.9 a route can switch its connection to WebSocket with `upgrade()`, so the router and the WebSocket endpoint share the server's port. The endpoint is a [`WS_Server_CLI\Upgrade`](/manual/WPI/WS/WS_Server_CLI/Upgrade/overview/): build it once, at the top level of the route file — before the workers fork — and capture it in the route:
+
+```php
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Request;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Response;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Router;
+use Bootgly\WPI\Nodes\WS_Server_CLI\Events;
+use Bootgly\WPI\Nodes\WS_Server_CLI\Message;
+use Bootgly\WPI\Nodes\WS_Server_CLI\Session;
+use Bootgly\WPI\Nodes\WS_Server_CLI\Upgrade;
+
+// ! Built once, at the top level of the route file
+$Echo = new Upgrade(anonymous: true);
+$Echo->on(Events::MessageReceived, fn (Session $Session, Message $Message): string => $Message->payload);
+
+return static function
+(Request $Request, Response $Response, Router $Router) use ($Echo): Generator
+{
+   yield $Router->route('/ws', fn (Request $Request, Response $Response) => $Response->upgrade($Echo), GET);
+};
+```
+
+Try the handshake:
+
+```bash :toolbar="true";
+curl -i -N http://localhost:8082/ws \
+   -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
+   -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ=='
+```
+
+The server answers `HTTP/1.1 101 Switching Protocols` with `Upgrade: websocket`, `Connection: Upgrade` and `Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=`, and the connection speaks WebSocket from then on.
+
+`anonymous: true` accepts a handshake no middleware authenticated. Without it, the endpoint refuses with `403` every request that reaches it with `$Request->identity` still `null`: authenticate the route with its middlewares, as any other route (see [Authentication](/manual/WPI/HTTP/HTTP_Server_CLI/Authentication/overview/)). The endpoint also checks the `Origin` (same-origin by default); its options, handlers and rules are on the [Upgrade](/manual/WPI/WS/WS_Server_CLI/Upgrade/overview/) page.
+
+**How the switch runs.** `upgrade()` writes nothing. The route's middlewares run first, as on every route, and the endpoint decides while the route runs:
+
+- **Accepted** — the status becomes `101`, and the switch happens when the response is emitted, after every middleware and the `Request\Events::Handled` event (its listeners see `101`). The `101` carries the handshake fields and the `Set-Cookie` lines the route queued — nothing else: `Server`, `Date` and the headers your middlewares set do not reach it.
+- **Refused** — a normal response with the endpoint's status and header fields: `400` for a malformed handshake or one that asks `Connection: close`, `426` with `Sec-WebSocket-Version: 13` for an unsupported version, `417` when it carries `Expect`, `403` for a refused `Origin` or a missing identity. The route and its middlewares may still change it.
+
+Refused before the endpoint is asked: a request on an HTTP/2 stream (`400` — WebSocket over HTTP/2 is not supported), a request with a body or a `Transfer-Encoding` (`400`), and a worker that is draining or recycling (`503`).
+
+**After an accepted `upgrade()`:**
+
+- `hint()` sends nothing, and `defer()` and opening an SSE stream throw a `LogicException`;
+- a status set afterwards — `$Response->code(500)`, `$Response(...)`, `redirect()`, or a middleware that replaces the response — cancels the switch: that response is sent as it is, with no `101`;
+- `code(101)` itself still throws an `InvalidArgumentException`: only `upgrade()` sets `101`;
+- if the switch no longer holds when the response is emitted — the connection is closing, or the worker began draining — the client gets `503` with `Connection: close`, never a `101`.
+
+When the worker drains (a reload, a stop, a recycle), every WebSocket session it holds is closed with `1001 Going Away`.
+
+## Reference
+
+```php
+public function upgrade (Protocol $Protocol): self
+```
+
+Switches this request's connection to another protocol with `101 Switching Protocols` — `$Protocol` is a WebSocket endpoint (`Bootgly\WPI\Nodes\WS_Server_CLI\Upgrade`), which implements `Bootgly\WPI\Nodes\HTTP_Server_CLI\Response\Protocol`. Nothing is written by the call: the endpoint either accepts (the status becomes `101` and the switch happens when the response is emitted) or refuses (a normal response with its status and header fields). A request on an HTTP/2 stream or with a body is answered `400`, and a draining or recycling worker `503`, before the endpoint is asked. Returns the Response, for chaining. Throws a `LogicException` when the Response is bound to no request (one you built yourself), was already upgraded, sent, streamed or deferred, already sent a `103` with `hint()`, or answers a request that already ended.

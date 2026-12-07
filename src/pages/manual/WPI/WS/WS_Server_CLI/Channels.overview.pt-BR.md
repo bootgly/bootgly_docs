@@ -8,6 +8,10 @@ vez, entrega-a-muitos).
 > Cada worker `SO_REUSEPORT` tem seu próprio registro de channels, mas o `broadcast()` republica o
 > frame para os workers vizinhos por um relay de datagramas por worker, então um broadcast alcança
 > todo membro do channel em todos os workers — sem precisar de `workers: 1` ou load balancer sticky.
+> Esse relay é de melhor esforço: veja [Entre workers](#entre-workers).
+
+As salas funcionam igual no `WS_Server_CLI` dedicado e nas sessões de um endpoint
+[Upgrade](/manual/WPI/WS/WS_Server_CLI/Upgrade/overview/) em uma rota do `HTTP_Server_CLI`.
 
 ## Entrar, broadcast, sair
 
@@ -41,6 +45,69 @@ $Session->leave('lobby');
 $Session->join('room-42');
 ```
 
+## Nomes de sala são compartilhados
+
+As salas vivem em um registro por worker, compartilhado por todas as sessões daquele worker, não
+importa quem as abriu, e o relay junta os workers de um mesmo servidor. Então um nome de sala alcança
+toda sessão do servidor que entrou nela: em um `HTTP_Server_CLI`, todos os seus endpoints
+[Upgrade](/manual/WPI/WS/WS_Server_CLI/Upgrade/overview/) compartilham as mesmas salas — um broadcast
+para `lobby` feito pelo endpoint `/ws/chat` também alcança as sessões de `/ws/admin` que entraram em
+`lobby`. Um `WS_Server_CLI` dedicado roda os seus próprios workers, então as salas dele nunca se
+misturam com as de um servidor HTTP.
+
+> [!WARNING]
+> Nunca entre numa sala com o nome que o cliente enviou do jeito que veio. Um cliente que pede `admin`,
+> ou uma sala que outro endpoint usa, recebe toda mensagem enviada ali. Monte o nome no servidor — com
+> um prefixo por endpoint, conferido contra as salas em que o cliente pode entrar, ou derivado da
+> identidade dele.
+
+```php
+use Bootgly\WPI\Nodes\WS_Server_CLI\Events;
+
+$WS->on(Events::MessageReceived, function ($Session, $Message) {
+   // ! O cliente escolhe uma das salas em que pode entrar — o nome é montado aqui
+   $room = match ($Message->payload) {
+      'general' => 'chat:general',
+      'random' => 'chat:random',
+      default => null,
+   };
+   if ($room === null) {
+      return 'sala desconhecida';
+   }
+
+   $Session->join($room);
+
+   return "entrou em {$room}";
+});
+```
+
+## Entre workers
+
+Com mais de um worker, o `broadcast()` entrega o frame codificado a cada worker vizinho por um relay de
+datagramas, e cada vizinho o escreve nos seus próprios membros da sala. O relay é de melhor esforço:
+
+- **Ele é criado antes do fork dos workers.** O servidor dedicado o cria por conta própria. Um `HTTP_Server_CLI`
+  o cria quando existe um endpoint `Upgrade` antes do fork — criado no nível superior de um arquivo de
+  rotas. Quando todos os endpoints são criados dentro de um closure de rota, não existe relay: os
+  broadcasts alcançam apenas os membros no worker de quem envia, e cada worker registra um aviso no
+  primeiro upgrade.
+- **Um envelope por broadcast precisa caber em `Relay::$maxDatagram`** (65536 bytes): o frame
+  codificado mais o nome da sala e 4 bytes. Um broadcast maior ainda chega aos membros no worker de
+  quem envia, mas não é repassado aos vizinhos (nem contado em `dropped`).
+- **Um vizinho cheio nunca trava quem envia.** Desde a v1.4.9, quando a caixa de um worker vizinho está
+  cheia (um worker que ficou para trás, ou um slot cujo worker já se foi), o envelope é descartado para
+  aquele vizinho na hora e contado no contador `dropped` de quem envia — antes, o worker que fazia o
+  broadcast podia ficar bloqueado nele. Leia o contador no worker que faz o broadcast:
+
+```php
+use Bootgly\WPI\Nodes\WS_Server_CLI\Relay;
+
+$dropped = Relay::$Instance?->dropped ?? 0;   // a contagem deste worker; sem relay: 0
+```
+
+Um worker que drena para uma reciclagem sai do relay: a caixa do seu slot passa a ser lida pelo
+substituto.
+
 ## Referência
 
 ### Métodos
@@ -73,3 +140,31 @@ Channel->count (): int
 ```
 
 O número de sessões atualmente no channel (neste worker).
+
+### Relay
+
+```php
+use Bootgly\WPI\Nodes\WS_Server_CLI\Relay;
+```
+
+```php
+public static int $maxDatagram = 65536
+```
+
+O maior envelope que o relay leva a um worker vizinho, em bytes: o frame codificado mais o nome da sala
+e 4 bytes. Um broadcast acima disso chega apenas aos membros locais.
+
+```php
+public static null|Relay $Instance = null
+```
+
+O relay deste worker, ou `null` quando ele não tem um: um único worker, um `HTTP_Server_CLI` cujos
+endpoints `Upgrade` foram todos criados depois do fork, ou um worker que saiu do relay para drenar numa
+reciclagem.
+
+```php
+public private(set) int $dropped
+```
+
+Os envelopes que a caixa cheia de um vizinho recusou neste worker — um por vizinho que recusou. Cada um
+se perdeu apenas para aquele vizinho. Leia como `Relay::$Instance?->dropped`.

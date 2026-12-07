@@ -5,6 +5,12 @@ funcionam nele sem alteração. Passe os guards para `configure(new WS_Server_CL
 o handshake os executa antes de enviar `101`, e se **todos** os guards negarem, a conexão é rejeitada
 com `401` e nunca faz upgrade. O primeiro guard que passar vence.
 
+> [!IMPORTANT]
+> Os `Guards` e o `Events::HandshakeRequested` pertencem ao `WS_Server_CLI` dedicado. Um WebSocket que
+> uma rota do `HTTP_Server_CLI` abre com `$Response->upgrade()` é autenticado pelos **middlewares da
+> rota**, como qualquer outra rota — veja [Em uma rota HTTP](#em-uma-rota-http) abaixo e a página
+> [Upgrade](/manual/WPI/WS/WS_Server_CLI/Upgrade/overview/).
+
 ## Proteger um handshake com token Bearer
 
 Um guard lê a requisição de upgrade (o header `Authorization`, cookies, …) e retorna `true` para
@@ -99,6 +105,54 @@ $WS->on(Events::HandshakeRequested, function ($Request) {
 O predicado recebe o mesmo adaptador `Handshake\Request` dos guards (headers, token, parser Basic),
 roda após os guards, e um retorno `false` encerra o upgrade com `HTTP/1.1 403 Forbidden`. Use para
 allowlists de Origin, rate limit por IP, ou qualquer regra de admissão custom.
+
+## Em uma rota HTTP
+
+Desde a v1.4.9, uma rota do `HTTP_Server_CLI` pode passar a sua conexão para WebSocket com
+`$Response->upgrade()` (veja [Upgrade](/manual/WPI/WS/WS_Server_CLI/Upgrade/overview/)). Esse
+handshake é uma requisição da rota, então os middlewares da rota o autenticam — o mesmo middleware
+`Authentication` e os mesmos guards de qualquer rota (Session, Bearer, JWT, Basic…; veja a página
+[Authentication](/manual/WPI/HTTP/HTTP_Server_CLI/Authentication/overview/) do HTTP Server CLI). O
+navegador envia os seus cookies junto com o handshake, então um guard de sessão o autentica sem nenhum
+passo extra:
+
+```php
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Request;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Response;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Router;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\Authenticating;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\Authentication;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\Authentication\Session as SessionGuard;
+use Bootgly\WPI\Nodes\WS_Server_CLI\Events;
+use Bootgly\WPI\Nodes\WS_Server_CLI\Message;
+use Bootgly\WPI\Nodes\WS_Server_CLI\Session;
+use Bootgly\WPI\Nodes\WS_Server_CLI\Upgrade;
+
+// ! Criado uma vez, no nível superior do arquivo de rotas
+$Chat = new Upgrade();   // não anônimo: a rota precisa autenticar o handshake
+$Chat->on(Events::MessageReceived, fn (Session $Session, Message $Message): string => "{$Session->identity}: {$Message->payload}");
+
+$Signed = new Authentication(new Authenticating(new SessionGuard(key: 'identity')));
+
+return static function (Request $Request, Response $Response, Router $Router) use ($Chat, $Signed): Generator
+{
+   yield $Router->route('/ws', fn (Request $Request, Response $Response) => $Response->upgrade($Chat), GET, middlewares: [$Signed]);
+};
+```
+
+Um handshake negado recebe a resposta do middleware (aqui, `401`) e nunca faz upgrade. Um autenticado
+faz upgrade, e a identidade que o middleware definiu — `$Request->identity`, com as suas `claims` e
+`tokenHeaders` — é copiada para a `Session`, como a de um guard no servidor dedicado. O closure da rota
+também pode definir `$Request->identity` ele mesmo antes de chamar `upgrade()`.
+
+O que muda em relação ao servidor dedicado:
+
+- Um endpoint criado sem `anonymous: true` recusa com `403` um handshake que chega até ele com
+  `$Request->identity` ainda `null` — uma rota deixada sem middlewares falha fechada.
+- O endpoint checa o `Origin` sozinho: same-origin por padrão, mais as páginas listadas em `origins:`.
+  Não há `HandshakeRequested` para escrever.
+- O `Upgrade::on()` aceita apenas `Connected`, `MessageReceived` e `Disconnected`: registrar
+  `Events::HandshakeRequested` em um endpoint lança `InvalidArgumentException`.
 
 ## Referência
 

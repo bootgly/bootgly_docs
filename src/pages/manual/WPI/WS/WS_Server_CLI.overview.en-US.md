@@ -17,6 +17,30 @@ authentication step. The deeper features have their own pages: **Channels**, **C
 > Cross-worker envelopes are capped at 64 KiB per frame: a larger broadcast still reaches every
 > member on the local worker, but peer workers are skipped.
 
+## Dedicated server or an HTTP route?
+
+Bootgly serves WebSocket in two ways, on the same engine (framing, compression, heartbeat, rooms):
+
+- **The dedicated `WS_Server_CLI`** (this page) — its own port, its own workers, its own server.
+  Choose it for a real-time service that stands alone: scaled, reloaded and stopped on its own.
+- **An upgrade on an `HTTP_Server_CLI` route** — since v1.4.9, a route answers
+  `$Response->upgrade($Endpoint)` with a [`WS_Server_CLI\Upgrade`](/manual/WPI/WS/WS_Server_CLI/Upgrade/overview/)
+  endpoint, and the connection switches to WebSocket on the HTTP server's own port. Choose it when the
+  WebSocket belongs to a web app: one port for the pages, the API and `/ws`, and the same middlewares
+  and sessions in front of all of them.
+
+| | Dedicated `WS_Server_CLI` | Upgrade on an `HTTP_Server_CLI` route |
+| --- | --- | --- |
+| Port | Its own | The HTTP server's, shared with the routes |
+| Handshake authentication | `Guards` and `Events::HandshakeRequested` (see **Authentication**) | The route's middlewares |
+| `Origin` check | Yours to add, in `HandshakeRequested` | Same-origin by default; `origins:` allows more pages |
+| Unauthenticated handshake | Accepted unless every guard denies | Refused with `403` unless the endpoint is built with `anonymous: true` |
+| Limits and handlers | One set per server (`Configs`, `on()`) | One set per endpoint (`new Upgrade(...)`, `->on()`) |
+
+The rest of this page covers the dedicated server; the [Upgrade](/manual/WPI/WS/WS_Server_CLI/Upgrade/overview/)
+page covers the endpoint. Sessions behave the same on both: `$Session->send()`, `close()`, rooms
+(**Channels**) and the close codes below.
+
 ## Start an echo server
 
 The server is driven by callbacks. `MessageReceived` receives the decoded `Message`; **return a
@@ -146,6 +170,30 @@ $WS->configure(
 ```
 
 Clients then connect with `new WebSocket('wss://host:8443')`.
+
+## Reload, stop and protocol faults
+
+Since v1.4.9, a worker that leaves — a reload, a stop or a recycle — first closes every open session
+with `1001 Going Away`, so clients know the server is going and reconnect (after a reload or a recycle,
+a fresh worker accepts on the same port). This holds for the dedicated server and for the sessions an
+HTTP route upgraded. During a reload or a recycle, a handshake still in progress on the dedicated server
+when the worker begins to drain is closed the same way once it completes, within a second; an HTTP
+route that upgrades while its worker drains is answered `503` instead. On a stop the Close frame is best
+effort: what the socket does not take at once is lost. Before v1.4.9, a reload or a stop cut the
+sessions without a Close frame.
+
+```js
+ws.onclose = (e) => {
+   if (e.code === 1001) {
+      // the server is reloading or stopping: reconnect
+   }
+};
+```
+
+A client frame that breaks the protocol ends its session with a Close frame carrying the reason
+(`1002`, `1007` or `1009` — see *Close codes* below), then the connection closes. Since v1.4.9 this
+holds too when the faulty frame arrives in the same read as other frames; before, such a connection
+could end without its Close frame.
 
 ---
 
@@ -296,3 +344,18 @@ worker's supervision sweep instead of a `Timer` task). Room helpers (`join`/`lea
 ### Message properties
 
 `payload` (string — reassembled and decompressed), `binary` (bool), `opcode` (int).
+
+### Close codes
+
+The codes the server sends in its Close frame, on the dedicated server and on an upgraded route alike:
+
+| Code | Sent when |
+| --- | --- |
+| `1001` | The worker leaves: a reload, a stop or a recycle (`Going Away`) |
+| `1002` | A client frame breaks RFC 6455: unmasked, reserved bits set, an unknown opcode, a malformed control frame or close code, a continuation out of order |
+| `1007` | A text message (or a close reason) that is not valid UTF-8, or compressed data that does not inflate |
+| `1008` | An unfinished message held past `maxMessageWallTime` |
+| `1009` | A frame over `maxFrameSize`, a message over `maxMessageSize`, or an inbound hold over the worker's memory budget (`maxWorkerPendingBytes`) |
+| `1011` | The `Connected` handler threw — the failure is reported on the `exceptions` log channel |
+
+A client's own Close frame is echoed back with its code.

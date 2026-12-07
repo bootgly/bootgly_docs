@@ -18,6 +18,30 @@ no handshake. Os recursos mais profundos têm suas próprias páginas: **Channel
 > Envelopes entre workers têm cap de 64 KiB por frame: um broadcast maior ainda chega a todos os
 > membros do worker local, mas os workers vizinhos são pulados.
 
+## Servidor dedicado ou uma rota HTTP?
+
+O Bootgly serve WebSocket de duas formas, sobre o mesmo motor (framing, compressão, heartbeat, salas):
+
+- **O `WS_Server_CLI` dedicado** (esta página) — porta própria, workers próprios, servidor próprio.
+  Escolha-o para um serviço realtime independente: escalado, recarregado e parado por conta própria.
+- **Um upgrade em uma rota do `HTTP_Server_CLI`** — desde a v1.4.9, uma rota responde
+  `$Response->upgrade($Endpoint)` com um endpoint [`WS_Server_CLI\Upgrade`](/manual/WPI/WS/WS_Server_CLI/Upgrade/overview/),
+  e a conexão passa a falar WebSocket na própria porta do servidor HTTP. Escolha-o quando o WebSocket
+  faz parte de uma aplicação web: uma porta para as páginas, a API e o `/ws`, com os mesmos middlewares
+  e sessões na frente de todos eles.
+
+| | `WS_Server_CLI` dedicado | Upgrade em uma rota do `HTTP_Server_CLI` |
+| --- | --- | --- |
+| Porta | A própria | A do servidor HTTP, compartilhada com as rotas |
+| Autenticação do handshake | `Guards` e `Events::HandshakeRequested` (veja **Authentication**) | Os middlewares da rota |
+| Checagem de `Origin` | Fica por sua conta, no `HandshakeRequested` | Same-origin por padrão; `origins:` libera outras páginas |
+| Handshake não autenticado | Aceito, a menos que todos os guards neguem | Recusado com `403`, a menos que o endpoint seja criado com `anonymous: true` |
+| Limites e handlers | Um conjunto por servidor (`Configs`, `on()`) | Um conjunto por endpoint (`new Upgrade(...)`, `->on()`) |
+
+O resto desta página trata do servidor dedicado; a página [Upgrade](/manual/WPI/WS/WS_Server_CLI/Upgrade/overview/)
+trata do endpoint. As sessões se comportam igual nos dois: `$Session->send()`, `close()`, salas
+(**Channels**) e os códigos de fechamento abaixo.
+
 ## Inicie um servidor de echo
 
 O servidor é dirigido por callbacks. `MessageReceived` recebe a `Message` decodificada; **retorne
@@ -146,6 +170,30 @@ $WS->configure(
 ```
 
 Os clientes então conectam com `new WebSocket('wss://host:8443')`.
+
+## Reload, stop e falhas de protocolo
+
+Desde a v1.4.9, um worker que sai — num reload, num stop ou numa reciclagem — antes fecha toda sessão
+aberta com `1001 Going Away`, para que os clientes saibam que o servidor está saindo e se reconectem
+(depois de um reload ou de uma reciclagem, um worker novo aceita na mesma porta). Isso vale para o
+servidor dedicado e para as sessões abertas pelo upgrade de uma rota HTTP. Durante um reload ou uma
+reciclagem, um handshake ainda em andamento no servidor dedicado quando o worker começa a drenar é
+fechado do mesmo jeito quando termina, em até um segundo; uma rota HTTP que faz upgrade enquanto o
+worker drena recebe `503`. Num stop, o frame de Close é melhor esforço: o que o socket não aceitar na
+hora se perde. Antes da v1.4.9, um reload ou um stop cortava as sessões sem frame de Close.
+
+```js
+ws.onclose = (e) => {
+   if (e.code === 1001) {
+      // o servidor está recarregando ou parando: reconecte
+   }
+};
+```
+
+Um frame do cliente que quebra o protocolo encerra a sessão com um frame de Close que traz o motivo
+(`1002`, `1007` ou `1009` — veja *Códigos de fechamento* abaixo), e então a conexão fecha. Desde a
+v1.4.9 isso vale também quando o frame com falha chega na mesma leitura que outros frames; antes, essa
+conexão podia terminar sem o seu frame de Close.
 
 ---
 
@@ -300,3 +348,18 @@ documentados na página **Channels**.
 ### Propriedades da Message
 
 `payload` (string — remontada e descomprimida), `binary` (bool), `opcode` (int).
+
+### Códigos de fechamento
+
+Os códigos que o servidor envia no seu frame de Close, tanto no servidor dedicado quanto numa rota com upgrade:
+
+| Código | Enviado quando |
+| --- | --- |
+| `1001` | O worker sai: um reload, um stop ou uma reciclagem (`Going Away`) |
+| `1002` | Um frame do cliente quebra a RFC 6455: sem máscara, bits reservados ligados, um opcode desconhecido, um frame de controle ou código de close malformado, uma continuação fora de ordem |
+| `1007` | Uma mensagem de texto (ou um motivo de close) que não é UTF-8 válido, ou dados comprimidos que não inflam |
+| `1008` | Uma mensagem inacabada retida além do `maxMessageWallTime` |
+| `1009` | Um frame acima do `maxFrameSize`, uma mensagem acima do `maxMessageSize`, ou uma retenção de entrada acima do orçamento de memória do worker (`maxWorkerPendingBytes`) |
+| `1011` | O handler `Connected` lançou uma exceção — a falha é reportada no canal de log `exceptions` |
+
+O frame de Close do próprio cliente é devolvido com o mesmo código.
