@@ -178,9 +178,60 @@ Uma pasta pública nunca entrega código do servidor nem segredos — estes resp
 - fontes PHP: `.php`, `.phtml`, `.pht`, `.phar` e `.php<N>`/`.phps`, em qualquer caixa — um symlink é julgado pelo arquivo para o qual aponta, então `notes.txt -> config.php` também é recusado, e um symlink para fora da pasta responde `404` como `../`;
 - nomes que o `File` do core completaria para `<nome>.php` ou `<nome>/index.php` (`/statics/config` com um `config.php` ao lado).
 
+Essas regras valem a cada requisição: o arquivo é lido pelo único handle que as verificações aprovaram, e um nome — o seu alvo, uma pasta no seu caminho ou a própria pasta, como um symlink `statics` trocado para um novo build — trocado desde a última vez que foi servido é julgado de novo, por aquilo a que leva agora (novo na 1.5). A pasta é encontrada no projeto como resolvido quando o servidor sobe: um symlink de release `current` acima do projeto não é seguido por uma requisição. A jail julga o disco como cada requisição o encontra: ela não protege contra quem pode escrever na pasta enquanto o servidor lê, então mantenha a pasta gravável só pelo seu build ou deploy.
+
 O único dot-diretório público é o `.well-known/` ([RFC 8615](https://www.rfc-editor.org/rfc/rfc8615)), só como primeiro segmento: `/statics/.well-known/security.txt` e `/statics/.well-known/assetlinks.json` são servidos, enquanto um dotfile abaixo dele (`/.well-known/.env`) e um `a/.well-known/` aninhado continuam recusados. Outras sobras do lado do servidor — includes `.inc`, cópias `.bak`, arquivos de swap de editor — são servidas como qualquer outra extensão desconhecida: mantê-las fora da pasta pública é decisão de quem faz o deploy.
 
 O `Statics` lê o arquivo inteiro para a memória a cada requisição — certo para stylesheets, scripts, imagens e fontes, errado para vídeo ou downloads de vários megabytes (use `Response->upload()` ou um CDN). Adicione `middlewares: [new ETag, new Compression]` para revalidação com `304` e gzip; a seção [Arquivos Estáticos](/manual/WPI/HTTP/HTTP_Server_CLI/#arquivos-estáticos) do manual do HTTP Server CLI percorre a configuração e as trocas em produção.
+
+### Assets pré-comprimidos
+
+Comprima uma vez no build em vez de a cada requisição. Com `precompressed: true`, o `Statics` responde com o arquivo `<nome>.br` ou `<nome>.gz` guardado ao lado de um asset quando a requisição aceita aquela codificação, e com o próprio asset nos outros casos (novo na 1.5):
+
+```php
+yield $Router->route('/statics/:file*', new Statics(precompressed: true), [GET, HEAD]);
+```
+
+O `precompressed` nunca comprime nem escreve um sidecar: gere-os no seu passo de build, ao lado de cada arquivo, mantendo os originais — cada um escrito sob um nome temporário e renomeado para o lugar, para que o passo possa rodar de novo depois que você editar um arquivo; uma compressão que falha não deixa nada para trás e faz o passo falhar:
+
+```bash
+failed=0
+for f in statics/assets/*.css statics/assets/*.js; do
+   [ -f "$f" ] || continue
+   brotli --best --stdout "$f" > "$f.br.tmp" && mv "$f.br.tmp" "$f.br" || { rm -f "$f.br.tmp"; failed=1; }
+   gzip --best --stdout "$f" > "$f.gz.tmp" && mv "$f.gz.tmp" "$f.gz" || { rm -f "$f.gz.tmp"; failed=1; }
+done
+[ "$failed" -eq 0 ]
+```
+
+```text
+statics/assets/
+├── app.css
+├── app.css.br
+├── app.css.gz
+└── logo.webp        ← sem sidecar: sempre enviado como está
+```
+
+O que `/statics/assets/app.css` responde:
+
+| `Accept-Encoding` da requisição | Body | Headers adicionados |
+|---|---|---|
+| `br, gzip` ou `gzip, br` | `app.css.br` | `Content-Encoding: br`, `Vary: Accept-Encoding` |
+| `gzip;q=1, br;q=0.5` | `app.css.gz` | `Content-Encoding: gzip`, `Vary: Accept-Encoding` |
+| `br;q=0, gzip` | `app.css.gz` | `Content-Encoding: gzip`, `Vary: Accept-Encoding` |
+| `identity`, `deflate, zstd` ou sem o campo | `app.css` | `Vary: Accept-Encoding` |
+| `identity;q=1, br;q=0.5` | `app.css` | `Vary: Accept-Encoding` |
+
+- **Escolha** — vence a codificação de maior peso (`q`) e um empate fica com `br`. `q=0` recusa uma codificação, `*` vale para toda codificação que o campo não nomeia, `x-gzip` conta como `gzip`, e os nomes não diferenciam maiúsculas. Um elemento com um parâmetro que não seja `q`, ou com um `q` fora da gramática da RFC 9110 (`0` a `1`, no máximo três casas decimais — `q=1.5` e `q=.5` não são), é ignorado. Quando o campo pesa `identity`, pelo nome ou por `*`, uma codificação com peso menor perde para o próprio arquivo. Quando a codificação preferida não tem sidecar utilizável, a próxima aceita é tentada.
+- **Headers** — a resposta mantém o `Content-Type` e o `Cache-Control` do próprio arquivo; o `Content-Length` é o do sidecar.
+- **`Vary`** — toda resposta para um arquivo que tem um sidecar utilizável leva `Vary: Accept-Encoding`, a crua inclusive, para que um cache compartilhado mantenha as representações separadas. Um arquivo sem sidecar utilizável não recebe `Vary` do `Statics` (o middleware `Compression` adiciona o seu).
+- **Sidecar utilizável** — um arquivo regular legível, não vazio, sob as mesmas regras do próprio arquivo — dentro da pasta do `Statics`, um symlink julgado pelo seu alvo (o horário de modificação incluído), nunca um fonte PHP — e pelo menos tão novo quanto o arquivo. Um sidecar mais velho que o seu arquivo está desatualizado e é ignorado. Os horários são comparados em segundos inteiros, então gere os sidecars depois dos arquivos que eles comprimem, nunca antes.
+- **Trocar sidecars** — toda requisição lê o disco como ele está: um sidecar substituído, regenerado ou removido aparece na requisição seguinte, e nada é pré-carregado. Troque um sidecar de forma atômica — escreva-o sob um nome temporário e depois renomeie-o por cima do antigo, como a receita faz: `gzip` e `brotli` escrevem a saída no próprio lugar, e um sidecar ainda sendo escrito poderia ser enviado truncado. Um sidecar que não pode ser lido inteiro — um erro de leitura, ou um tamanho diferente do que tinha ao ser aberto — cai para o arquivo.
+- **Confiança** — um sidecar é enviado como o próprio arquivo, com o media type do arquivo: ligue o `precompressed` só para uma pasta que apenas o seu build escreve. Se clientes podem enviar uploads para ela, um `index.html.gz` enviado responde por `index.html`.
+- **`Range` e `HEAD`** — um campo `Range` não é atendido: a representação inteira responde `200`. O `HEAD` recebe os mesmos headers sem body.
+- **Middlewares** — o `ETag` marca cada representação separadamente (ele faz o hash dos bytes enviados), então uma tag de `br` nunca revalida o arquivo cru. O `Compression` deixa em paz um body que já tem `Content-Encoding`, então um sidecar nunca é codificado duas vezes; uma resposta crua continua sendo comprimida por ele como antes.
+
+O `SPA` aceita a mesma opção, para os arquivos do build e para o seu fallback `index.html`: `new SPA(excludes: ['api'], precompressed: true)`.
 
 ## Single-page apps
 
@@ -478,10 +529,10 @@ Expande uma declaração de recurso MVC na tabela de rotas acima. Nomes de açã
 A rotina de arquivos que `SPA` e `Statics` compartilham. Use-a diretamente para servir arquivos a partir de um handler seu.
 
 ```php
-public function __construct (string $path = 'statics')
+public function __construct (string $path = 'statics', bool $precompressed = false)
 ```
 
-Prende todo nome sob o diretório de projeto `path` (relativo à raiz do projeto).
+Prende todo nome sob o diretório de projeto `path` (relativo à raiz do projeto). `precompressed` faz o `serve()` enviar o sidecar pré-comprimido de um arquivo quando a requisição o aceita.
 
 ```php
 public function resolve (string $file): null|string
@@ -493,13 +544,21 @@ Transforma um nome pedido — o param catch-all da rota exatamente como o router
 public function serve (string $file, Response $Response, string $cache): false|Response
 ```
 
-Envia um nome resolvido inline com o media type da extensão do seu alvo real (um symlink é tipado e julgado pelo arquivo para o qual aponta) e o `Cache-Control` dado, lendo o arquivo inteiro para a memória. O nome não é decodificado de novo. Retorna `false`, sem escrever nada, quando o arquivo é um fonte PHP (`.php`, `.php<N>`, `.phps`, `.phtml`, `.pht`, `.phar`), não existe, é um diretório, não é legível ou está fora da jail — a conversão do `File` do core para `<nome>.php` / `<nome>/index.php` fica desligada.
+Envia um nome resolvido inline com o media type da extensão do seu alvo real (um symlink é tipado e julgado pelo arquivo para o qual aponta) e o `Cache-Control` dado, lendo o arquivo inteiro para a memória. O nome não é decodificado de novo. Retorna `false`, sem escrever nada, quando o arquivo é um fonte PHP (`.php`, `.php<N>`, `.phps`, `.phtml`, `.pht`, `.phar`), não existe, é um diretório, não é legível ou está fora da jail — a conversão do `File` do core para `<nome>.php` / `<nome>/index.php` fica desligada. O arquivo é lido por um handle aberto no seu caminho resolvido e conferido como o arquivo ao qual o nome leva no disco: um nome — o seu alvo, uma pasta no seu caminho ou a própria jail — trocado desde que o PHP guardou a sua resolução em cache é resolvido de novo e julgado por aquilo a que leva agora; um que ainda não leva ao arquivo aberto é recusado. Quem escreve na pasta ainda pode disputar essas verificações: mantenha-a gravável só pelo seu build ou deploy. Um campo `Range` não é atendido: a resposta é sempre a representação inteira.
+
+Com `precompressed`, o sidecar `<nome>.br` ou `<nome>.gz` (veja `CODINGS`) é enviado no lugar quando o `Accept-Encoding` da requisição aceita a sua codificação — vence o maior peso, um empate fica com a ordem de `CODINGS`, `q=0` recusa, `*` cobre as codificações não nomeadas, `x-gzip` é `gzip`, um elemento com outro parâmetro ou um qvalue fora da gramática da RFC 9110 é ignorado, e uma codificação com peso menor que `identity` (quando o campo o pesa) perde para o arquivo — e o sidecar é utilizável: um arquivo regular legível na jail, não vazio, que não é fonte PHP, julgado como o próprio arquivo, e pelo menos tão novo quanto o arquivo (horário de modificação, segundos inteiros). Ele mantém o `Content-Type` do arquivo, adiciona `Content-Encoding` e tem o seu próprio `Content-Length`; um sidecar que não pode ser lido inteiro (um erro de leitura, ou um tamanho diferente do que tinha ao ser aberto) cai para o arquivo. Toda resposta para um arquivo com sidecar utilizável, o próprio arquivo incluído, leva `Vary: Accept-Encoding`.
 
 ```php
 public private(set) string $path
 ```
 
 O diretório da jail, relativo à raiz do projeto, como o construtor o recebeu (`'statics'` por padrão). Somente leitura.
+
+```php
+public private(set) bool $precompressed
+```
+
+Se o `serve()` envia o sidecar pré-comprimido de um arquivo que a requisição aceita, no lugar do próprio arquivo (`false` por padrão). Somente leitura.
 
 ```php
 public string $base { get }
@@ -513,6 +572,12 @@ public const array TYPES
 
 Media type por extensão em minúsculas (26 entradas: CSS, JavaScript, JSON e source maps, HTML, SVG, o web manifest e os formatos usuais de imagem, fonte, vídeo, PDF e WebAssembly). Tipos de texto levam `charset=UTF-8`; JSON não (a RFC 8259 não define parâmetro charset). Uma extensão fora da lista é enviada como `application/octet-stream`.
 
+```php
+public const array CODINGS
+```
+
+Codificação de conteúdo => sufixo do sidecar, na ordem de preferência do servidor: `['br' => '.br', 'gzip' => '.gz']`. Um empate entre os pesos do cliente fica com a codificação listada primeiro.
+
 ### Web\App\SPA
 
 ```php
@@ -524,11 +589,12 @@ public function __construct (
    string $immutable = 'assets/',
    string $cache = 'public, max-age=3600',
    null|string $robots = null,
-   array $aliases = []
+   array $aliases = [],
+   bool $precompressed = false
 )
 ```
 
-Handler invocável de single-page app para a rota raiz e uma rota de param catch-all (`/:file*`) — ou para um prefixo e o catch-all sob ele (`/admin`, `/admin/:file*`). Cada argumento fica guardado na propriedade somente leitura de mesmo nome abaixo; `path` é lido do seu `Files`.
+Handler invocável de single-page app para a rota raiz e uma rota de param catch-all (`/:file*`) — ou para um prefixo e o catch-all sob ele (`/admin`, `/admin/:file*`). Cada argumento fica guardado na propriedade somente leitura de mesmo nome abaixo; `path` e `precompressed` são lidos do seu `Files`.
 
 ```php
 public function __invoke (object $Request, object $Response): object
@@ -585,6 +651,12 @@ public private(set) array $aliases
 Nome pedido => nome servido (`['favicon.ico' => 'favicon.svg']`; nenhum por padrão); o arquivo servido mantém o próprio media type.
 
 ```php
+public bool $precompressed { get }
+```
+
+Se os arquivos do build e o index são respondidos com os seus sidecars pré-comprimidos (`<nome>.br`, `<nome>.gz`) quando a requisição os aceita — `false` por padrão, lido do `$Files->precompressed`. Veja [Assets pré-comprimidos](#assets-pré-comprimidos).
+
+```php
 public private(set) Files $Files
 ```
 
@@ -593,10 +665,15 @@ O servidor de arquivos com jail sobre `path` — a mesma rotina `Files` pela qua
 ### Web\App\Statics
 
 ```php
-public function __construct (string $path = 'statics', string $param = 'file', string $cache = 'public, max-age=3600')
+public function __construct (
+   string $path = 'statics',
+   string $param = 'file',
+   string $cache = 'public, max-age=3600',
+   bool $precompressed = false
+)
 ```
 
-Handler invocável de arquivos estáticos para uma rota de param catch-all (`/statics/:file*`). Cada argumento fica guardado na propriedade somente leitura de mesmo nome abaixo; `path` é lido do seu `Files`.
+Handler invocável de arquivos estáticos para uma rota de param catch-all (`/statics/:file*`). Cada argumento fica guardado na propriedade somente leitura de mesmo nome abaixo; `path` e `precompressed` são lidos do seu `Files`.
 
 ```php
 public function __invoke (object $Request, object $Response): object
@@ -621,6 +698,12 @@ public private(set) string $cache
 ```
 
 `Cache-Control` de todo asset servido (`'public, max-age=3600'` por padrão).
+
+```php
+public bool $precompressed { get }
+```
+
+Se um asset é respondido com o seu sidecar pré-comprimido (`<nome>.br`, `<nome>.gz`) quando a requisição o aceita — `false` por padrão, lido do `$Files->precompressed`. Veja [Assets pré-comprimidos](#assets-pré-comprimidos).
 
 ```php
 public private(set) Files $Files

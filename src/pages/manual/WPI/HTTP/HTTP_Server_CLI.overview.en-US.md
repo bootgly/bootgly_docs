@@ -1241,7 +1241,8 @@ not) or names a missing file answers `404`, and so do dotfiles (`.env`, `.git/co
 sources, even when they exist in the folder — only `.well-known/` (RFC 8615) is served, for files
 such as `security.txt`.
 
-The constructor takes the folder, the route parameter and the `Cache-Control` value. For
+The constructor takes the folder, the route parameter, the `Cache-Control` value and
+`precompressed` (pre-compressed sidecars, below). For
 fingerprinted file names (`app.3f9a1c.css`) that never change, let browsers keep them for a year:
 
 ```php
@@ -1274,6 +1275,11 @@ Content-Length: 73
 HTTP/1.1 304 Not Modified
 ETag: W/"f060e02266f84f8e"
 ```
+
+`Compression` gzips an eligible body on every request. To spend that CPU once, at build time, write
+`<name>.br` / `<name>.gz` beside the assets and serve them with `new Statics(precompressed: true)`
+— see [Pre-compressed assets](/manual/Web/App/overview/#pre-compressed-assets). `Compression`
+leaves those already-encoded answers alone.
 
 ### Keep `Statics` for web assets
 

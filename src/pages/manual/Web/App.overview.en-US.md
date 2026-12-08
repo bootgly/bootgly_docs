@@ -178,9 +178,60 @@ A public folder never hands out server-side code or secrets — these answer `40
 - PHP sources: `.php`, `.phtml`, `.pht`, `.phar` and `.php<N>`/`.phps`, in any letter case — a symlink is judged by the file it points to, so `notes.txt -> config.php` is refused too, and a symlink out of the folder answers `404` like `../`;
 - names the core `File` would complete to `<name>.php` or `<name>/index.php` (`/statics/config` with a `config.php` beside it).
 
+These rules hold on every request: the file is read through the one handle the checks approved, and a name — its target, a folder on its path or the folder itself, such as a `statics` symlink switched to a new build — replaced since it was last served is judged afresh, by what it leads to now (new in 1.5). The folder is found in the project as resolved when the server starts: a `current` release symlink above the project is not followed by a request. The jail judges the disk as each request finds it: it is no defense against someone who can write to the folder while the server reads it, so keep the folder writable only by your build or deploy.
+
 The one public dot-directory is `.well-known/` ([RFC 8615](https://www.rfc-editor.org/rfc/rfc8615)), as the first segment only: `/statics/.well-known/security.txt` and `/statics/.well-known/assetlinks.json` are served, while a dotfile below it (`/.well-known/.env`) and a nested `a/.well-known/` stay refused. Other server-side leftovers — `.inc` includes, `.bak` copies, editor swap files — are served like any other unknown extension: keeping them out of the public folder is the deployer's call.
 
 `Statics` reads the whole file into memory on each request — right for stylesheets, scripts, images and fonts, wrong for video or multi-megabyte downloads (use `Response->upload()` or a CDN). Add `middlewares: [new ETag, new Compression]` for `304` revalidation and gzip; [Static Files](/manual/WPI/HTTP/HTTP_Server_CLI/#static-files) in the HTTP Server CLI manual walks through the setup and the production trade-offs.
+
+### Pre-compressed assets
+
+Compress once at build time instead of on every request. With `precompressed: true`, `Statics` answers with the `<name>.br` or `<name>.gz` file stored beside an asset when the request accepts that coding, and with the asset itself otherwise (new in 1.5):
+
+```php
+yield $Router->route('/statics/:file*', new Statics(precompressed: true), [GET, HEAD]);
+```
+
+`precompressed` never compresses or writes a sidecar: generate them in your build step, next to each file, keeping the originals — each one written under a temporary name and renamed into place, so the step can run again after you edit a file; a failed compression leaves nothing behind and fails the step:
+
+```bash
+failed=0
+for f in statics/assets/*.css statics/assets/*.js; do
+   [ -f "$f" ] || continue
+   brotli --best --stdout "$f" > "$f.br.tmp" && mv "$f.br.tmp" "$f.br" || { rm -f "$f.br.tmp"; failed=1; }
+   gzip --best --stdout "$f" > "$f.gz.tmp" && mv "$f.gz.tmp" "$f.gz" || { rm -f "$f.gz.tmp"; failed=1; }
+done
+[ "$failed" -eq 0 ]
+```
+
+```text
+statics/assets/
+├── app.css
+├── app.css.br
+├── app.css.gz
+└── logo.webp        ← no sidecar: always sent as it is
+```
+
+What `/statics/assets/app.css` answers:
+
+| Request `Accept-Encoding` | Body | Added headers |
+|---|---|---|
+| `br, gzip` or `gzip, br` | `app.css.br` | `Content-Encoding: br`, `Vary: Accept-Encoding` |
+| `gzip;q=1, br;q=0.5` | `app.css.gz` | `Content-Encoding: gzip`, `Vary: Accept-Encoding` |
+| `br;q=0, gzip` | `app.css.gz` | `Content-Encoding: gzip`, `Vary: Accept-Encoding` |
+| `identity`, `deflate, zstd` or no field | `app.css` | `Vary: Accept-Encoding` |
+| `identity;q=1, br;q=0.5` | `app.css` | `Vary: Accept-Encoding` |
+
+- **Choice** — the coding with the highest weight (`q`) wins and a tie goes to `br`. `q=0` refuses a coding, `*` stands for every coding the field does not name, `x-gzip` counts as `gzip`, and names are case-insensitive. An element with a parameter other than `q`, or a `q` outside the RFC 9110 grammar (`0` to `1`, at most three decimals — `q=1.5` and `q=.5` are not), is ignored. When the field weighs `identity`, by name or through `*`, a coding weighed below it loses to the file itself. When the preferred coding has no usable sidecar, the next accepted one is tried.
+- **Headers** — the answer keeps the file's own `Content-Type` and `Cache-Control`; `Content-Length` is the sidecar's.
+- **`Vary`** — every answer for a file that has a usable sidecar carries `Vary: Accept-Encoding`, the raw one included, so a shared cache keeps the representations apart. A file without a usable sidecar gets no `Vary` from `Statics` (the `Compression` middleware adds its own).
+- **Usable sidecar** — a readable regular file, not empty, under the same rules as the file itself — inside the `Statics` folder, a symlink judged by its target (its modification time included), never a PHP source — and at least as new as the file. A sidecar older than its file is stale and ignored. Times compare in whole seconds, so regenerate the sidecars after the files they compress, never before.
+- **Replacing sidecars** — every request reads the disk as it is: a replaced, regenerated or removed sidecar shows on the next request, and nothing is preloaded. Replace a sidecar atomically — write it under a temporary name, then rename it over the old one, as the recipe does: `gzip` and `brotli` write their output in place, and a sidecar still being written could be sent truncated. A sidecar that cannot be read whole — a read error, or a size other than the one it had when opened — falls back to the file.
+- **Trust** — a sidecar is sent as the file itself, with the file's media type: turn `precompressed` on only for a folder your build alone writes. If clients can upload into it, an uploaded `index.html.gz` answers for `index.html`.
+- **`Range` and `HEAD`** — a `Range` field is not honored: the whole representation answers `200`. `HEAD` gets the same headers with no body.
+- **Middlewares** — `ETag` tags each representation apart (it hashes the bytes sent), so a `br` tag never revalidates the raw file. `Compression` leaves a body that already has a `Content-Encoding` alone, so a sidecar is never encoded twice; a raw answer is still compressed by it as before.
+
+`SPA` takes the same option, for the files of the build and for its `index.html` fallback: `new SPA(excludes: ['api'], precompressed: true)`.
 
 ## Single-page apps
 
@@ -478,10 +529,10 @@ Expands one MVC resource declaration into the route table above. Unknown `only`/
 The file routine `SPA` and `Statics` share. Use it directly to serve files from a handler of your own.
 
 ```php
-public function __construct (string $path = 'statics')
+public function __construct (string $path = 'statics', bool $precompressed = false)
 ```
 
-Jails every name under the project directory `path` (relative to the project root).
+Jails every name under the project directory `path` (relative to the project root). `precompressed` makes `serve()` send a file's pre-compressed sidecar when the request accepts it.
 
 ```php
 public function resolve (string $file): null|string
@@ -493,13 +544,21 @@ Turns a requested name — the catch-all route param exactly as the router hands
 public function serve (string $file, Response $Response, string $cache): false|Response
 ```
 
-Sends one resolved name inline with the media type of its real target's extension (a symlink is typed and judged by the file it points to) and the given `Cache-Control`, reading the whole file into memory. The name is not decoded again. Returns `false`, writing nothing, when the file is a PHP source (`.php`, `.php<N>`, `.phps`, `.phtml`, `.pht`, `.phar`), missing, a directory, unreadable or outside the jail — the core `File` conversion to `<name>.php` / `<name>/index.php` is disabled.
+Sends one resolved name inline with the media type of its real target's extension (a symlink is typed and judged by the file it points to) and the given `Cache-Control`, reading the whole file into memory. The name is not decoded again. Returns `false`, writing nothing, when the file is a PHP source (`.php`, `.php<N>`, `.phps`, `.phtml`, `.pht`, `.phar`), missing, a directory, unreadable or outside the jail — the core `File` conversion to `<name>.php` / `<name>/index.php` is disabled. The file is read through one handle opened on its resolved path and checked to be the file the name leads to on disk: a name — its target, a folder on its path or the jail itself — replaced since PHP cached its resolution is resolved afresh and judged by what it leads to now; one that still does not lead to the opened file is refused. A writer of the folder can still race these checks: keep it writable only by your build or deploy. A `Range` field is not honored: the answer is always the whole representation.
+
+With `precompressed`, the sidecar `<name>.br` or `<name>.gz` (see `CODINGS`) is sent instead when the request's `Accept-Encoding` accepts its coding — the highest weight wins, a tie goes to the order of `CODINGS`, `q=0` refuses, `*` covers the codings not named, `x-gzip` is `gzip`, an element with another parameter or a qvalue out of the RFC 9110 grammar is ignored, and a coding weighed below `identity` (when the field weighs it) loses to the file — and the sidecar is usable: a readable regular file in the jail, not empty, that is not a PHP source, judged like the file itself, and at least as new as the file (modification time, whole seconds). It keeps the file's `Content-Type`, adds `Content-Encoding` and has its own `Content-Length`; a sidecar that cannot be read whole (a read error, or a size other than the one it had when opened) falls back to the file. Every answer for a file with a usable sidecar, the file itself included, carries `Vary: Accept-Encoding`.
 
 ```php
 public private(set) string $path
 ```
 
 The jail directory, relative to the project root, as the constructor received it (`'statics'` by default). Read-only.
+
+```php
+public private(set) bool $precompressed
+```
+
+Whether `serve()` sends the pre-compressed sidecar of a file that the request accepts, instead of the file itself (`false` by default). Read-only.
 
 ```php
 public string $base { get }
@@ -513,6 +572,12 @@ public const array TYPES
 
 Media type by lowercase extension (26 entries: CSS, JavaScript, JSON and source maps, HTML, SVG, the web manifest and the usual image, font, video, PDF and WebAssembly formats). Text types carry `charset=UTF-8`; JSON does not (RFC 8259 defines no charset parameter). An extension not listed is sent as `application/octet-stream`.
 
+```php
+public const array CODINGS
+```
+
+Content coding => sidecar suffix, in server preference order: `['br' => '.br', 'gzip' => '.gz']`. A tie between client weights goes to the coding listed first.
+
 ### Web\App\SPA
 
 ```php
@@ -524,11 +589,12 @@ public function __construct (
    string $immutable = 'assets/',
    string $cache = 'public, max-age=3600',
    null|string $robots = null,
-   array $aliases = []
+   array $aliases = [],
+   bool $precompressed = false
 )
 ```
 
-Invokable single-page-app handler for the root route and a catch-all param route (`/:file*`) — or for a prefix and the catch-all under it (`/admin`, `/admin/:file*`). Each argument is kept in the read-only property of the same name below; `path` is read from its `Files`.
+Invokable single-page-app handler for the root route and a catch-all param route (`/:file*`) — or for a prefix and the catch-all under it (`/admin`, `/admin/:file*`). Each argument is kept in the read-only property of the same name below; `path` and `precompressed` are read from its `Files`.
 
 ```php
 public function __invoke (object $Request, object $Response): object
@@ -585,6 +651,12 @@ public private(set) array $aliases
 Requested name => served name (`['favicon.ico' => 'favicon.svg']`; none by default); the served file keeps its own media type.
 
 ```php
+public bool $precompressed { get }
+```
+
+Whether the build's files and the index are answered with their pre-compressed sidecars (`<name>.br`, `<name>.gz`) when the request accepts them — `false` by default, read from `$Files->precompressed`. See [Pre-compressed assets](#pre-compressed-assets).
+
+```php
 public private(set) Files $Files
 ```
 
@@ -593,10 +665,15 @@ The jailed file server over `path` — the same `Files` routine `Statics` serves
 ### Web\App\Statics
 
 ```php
-public function __construct (string $path = 'statics', string $param = 'file', string $cache = 'public, max-age=3600')
+public function __construct (
+   string $path = 'statics',
+   string $param = 'file',
+   string $cache = 'public, max-age=3600',
+   bool $precompressed = false
+)
 ```
 
-Invokable static-file handler for a catch-all param route (`/statics/:file*`). Each argument is kept in the read-only property of the same name below; `path` is read from its `Files`.
+Invokable static-file handler for a catch-all param route (`/statics/:file*`). Each argument is kept in the read-only property of the same name below; `path` and `precompressed` are read from its `Files`.
 
 ```php
 public function __invoke (object $Request, object $Response): object
@@ -621,6 +698,12 @@ public private(set) string $cache
 ```
 
 `Cache-Control` of every served asset (`'public, max-age=3600'` by default).
+
+```php
+public bool $precompressed { get }
+```
+
+Whether an asset is answered with its pre-compressed sidecar (`<name>.br`, `<name>.gz`) when the request accepts it — `false` by default, read from `$Files->precompressed`. See [Pre-compressed assets](#pre-compressed-assets).
 
 ```php
 public private(set) Files $Files

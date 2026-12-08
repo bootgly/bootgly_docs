@@ -1268,7 +1268,8 @@ desconhecida é enviada como `application/octet-stream`. Um caminho que sai da p
 dotfiles (`.env`, `.git/config`) e fontes PHP, mesmo quando existem na pasta — só o `.well-known/`
 (RFC 8615) é servido, para arquivos como o `security.txt`.
 
-O construtor recebe a pasta, o parâmetro da rota e o valor de `Cache-Control`. Para nomes de
+O construtor recebe a pasta, o parâmetro da rota, o valor de `Cache-Control` e o
+`precompressed` (sidecars pré-comprimidos, abaixo). Para nomes de
 arquivo com fingerprint (`app.3f9a1c.css`), que nunca mudam, deixe os navegadores guardá-los por
 um ano:
 
@@ -1302,6 +1303,11 @@ Content-Length: 73
 HTTP/1.1 304 Not Modified
 ETag: W/"f060e02266f84f8e"
 ```
+
+O `Compression` comprime em gzip um corpo elegível a cada requisição. Para gastar essa CPU uma vez só, no
+build, gere `<nome>.br` / `<nome>.gz` ao lado dos assets e sirva-os com
+`new Statics(precompressed: true)` — veja [Assets pré-comprimidos](/manual/Web/App/overview/#assets-pré-comprimidos).
+O `Compression` deixa em paz essas respostas já codificadas.
 
 ### Use o `Statics` para assets web
 
