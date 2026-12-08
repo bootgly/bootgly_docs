@@ -9,9 +9,12 @@ O Cookbook ensina Bootgly **construindo projetos reais e pequenos** — uma pág
 - **Conferido no caminho.** Os passos terminam com algo que você pode rodar para confirmar que está no rumo, e toda página fecha rodando o projeto e o teste dele.
 - **Testado do zero.** Toda página foi executada, em ordem, dentro de um container Linux novo sem nada do Bootgly instalado — o código que você vê é o código que rodou.
 
+> [!TIP]
+> **Vai construir um projeto web full-stack?** Comece pelas páginas de SPA. Elas constroem um single-page app em React ou Vue para a interface e uma API JSON do Bootgly para os dados, com um único projeto Bootgly servindo os dois: [Campaigns](/cookbook/web/campaigns/overview/) (React, MUI, PostgreSQL) e [Publisher](/cookbook/web/publisher/overview/) (Vue, Vuetify, MySQL). Esse é o jeito recomendado de construir um projeto web full-stack com o Bootgly. As páginas renderizadas no servidor (Guestbook, Shop, Polls) servem para sites que não precisam de um app no cliente.
+
 ## Requisitos
 
-Linux (ou WSL2) com um terminal. O instalador verifica **git** e **PHP 8.4+** e oferece instalar o que faltar pelo seu gerenciador de pacotes — nada mais é necessário. O Shop e o Polls precisam, além disso, de **Docker** para rodar o banco em um container (ou de um servidor MySQL/PostgreSQL existente para apontar).
+Linux (ou WSL2) com um terminal. O instalador verifica **git** e **PHP 8.4+** e oferece instalar o que faltar pelo seu gerenciador de pacotes — nada mais é necessário. O Shop, o Polls, o Campaigns e o Publisher precisam, além disso, de **Docker** para rodar o banco em um container (ou de um servidor MySQL/PostgreSQL existente para apontar). O Campaigns e o Publisher também precisam de **Node.js** (22.22+ para React, 22.12+ para Vue) e de **npm** para fazer o build da interface. O servidor que a roda continua sendo só o Bootgly.
 
 ## Projetos
 
@@ -31,6 +34,18 @@ Linux (ou WSL2) com um terminal. O instalador verifica **git** e **PHP 8.4+** e 
 </d-block-cards>
 
 <d-block-cards title="Plataforma Web — sites e APIs">
+  <d-block-card
+    title="Construa um Web SPA com React"
+    description="Campaigns — um dashboard de campanhas de anúncios: React, MUI e Vite sobre uma API JSON do Bootgly em PostgreSQL, o Query Builder, relações do ORM, escritas com rate limit e um SPA com fallback de histórico servido pelo Bootgly."
+    to="/cookbook/web/campaigns/overview/"
+    icon="campaign"
+  />
+  <d-block-card
+    title="Construa um Web SPA com Vue"
+    description="Publisher — um planejador de posts para redes sociais: Vue, Vuetify e Vite sobre uma API JSON do Bootgly em MySQL, paginação e busca pelo ORM, contagens agrupadas e um SPA com fallback de histórico servido pelo Bootgly."
+    to="/cookbook/web/publisher/overview/"
+    icon="schedule_send"
+  />
   <d-block-card
     title="Construa um Web App em SQLite"
     description="Guestbook — um app web MVC: um formulário, uma lista, migrations SQLite, CSRF, um layout e assets estáticos."

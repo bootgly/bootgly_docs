@@ -2,6 +2,9 @@
 
 Build web applications — MVC sites and REST APIs — with Bootgly's opinionated Web platform. Controllers, resource routing, problem+json errors and view conventions over the native HTTP server. Zero dependencies, pure PHP.
 
+> [!TIP]
+> **The recommended shape for a full-stack web project** is a single-page app (React or Vue) for the interface over a Bootgly JSON API. One project serves both the API and the built app, with the history fallback of `Web\App\SPA`. The Cookbook builds it step by step: [Campaigns](/cookbook/web/campaigns/overview/) with React and [Publisher](/cookbook/web/publisher/overview/) with Vue. The MVC shell and its views below remain the tool for server-rendered sites.
+
 ## Set it up
 
 The [canonical installer](/guide/getting-started) sets it up right away — every platform comes installed, with no question asked:
@@ -143,4 +146,4 @@ Each is a compact reference: **Blog** for the full MVC loop (ORM models, migrati
 - [App](/manual/Web/App) — the MVC shell: App, Controller, Controllers, Statics, Views.
 - [Static Files](/manual/WPI/HTTP/HTTP_Server_CLI/#static-files) — serving assets and downloads, browser caching and when a CDN belongs in front.
 - [API](/manual/Web/API) — the REST shell: Action, Problem/Problems, Resource, Routes.
-- Cookbook — build [Guestbook](/cookbook/web/guestbook/overview/), an MVC app on the App shell, [Contacts](/cookbook/web/contacts/overview/), a REST API on the API shell, [Shop](/cookbook/web/shop/overview/), a store on MySQL, and [Polls](/cookbook/web/polls/overview/), a voting app on PostgreSQL, step by step.
+- Cookbook — build a full-stack SPA, the recommended shape: [Campaigns](/cookbook/web/campaigns/overview/) (React over a JSON API on PostgreSQL) and [Publisher](/cookbook/web/publisher/overview/) (Vue over a JSON API on MySQL). Then [Guestbook](/cookbook/web/guestbook/overview/), an MVC app on the App shell, [Contacts](/cookbook/web/contacts/overview/), a REST API on the API shell, [Shop](/cookbook/web/shop/overview/), a store on MySQL, and [Polls](/cookbook/web/polls/overview/), a voting app on PostgreSQL, step by step.

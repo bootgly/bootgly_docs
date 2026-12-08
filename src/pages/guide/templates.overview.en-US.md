@@ -10,6 +10,9 @@ HTML-escaped output and template-accurate error reporting come built in.
 > On the Web side, views rendered with `$Response->View->render()` are files of this same
 > engine — everything below applies to `views/*.template.php` files too.
 
+> [!TIP]
+> Building a full-stack web app? Server-rendered templates fit sites and pages that need no client app. For an interactive app, the recommended way is a React or Vue single-page app over a Bootgly JSON API: see the Cookbook's [Campaigns](/cookbook/web/campaigns/overview/) (React) and [Publisher](/cookbook/web/publisher/overview/) (Vue).
+
 ## Render your first template
 
 A `Template` accepts an inline string or a `File`, and `render()` returns the output:

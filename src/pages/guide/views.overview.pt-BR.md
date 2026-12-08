@@ -11,6 +11,9 @@ renderização simples, a camada Web adiciona um **layout padrão** e **content 
 > `@>>`, verbatim, o cache de compilação e os erros na linha do template) vale para
 > `views/*.template.php` sem mudanças. Esta página é a integração Web ao redor disso.
 
+> [!TIP]
+> Vai construir um app web full-stack? Templates renderizados no servidor servem para sites e páginas que não precisam de um app no cliente. Para um app interativo, o jeito recomendado é um single-page app em React ou Vue sobre uma API JSON do Bootgly: veja o [Campaigns](/cookbook/web/campaigns/overview/) (React) e o [Publisher](/cookbook/web/publisher/overview/) (Vue) do Cookbook.
+
 ## Renderize sua primeira view
 
 `render()` compila e renderiza uma view no corpo da resposta; encadeie `send()` para enviá-la:

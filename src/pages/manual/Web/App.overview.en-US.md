@@ -237,6 +237,9 @@ What `/statics/assets/app.css` answers:
 
 A React, Vue or Svelte build is an `index.html` plus fingerprinted assets, and the browser-side router owns the paths: a reload on `/settings/profile` must answer the `index.html`, while `/assets/index-4f9a2c1e.js` must answer the script. `SPA` does both — the history-API fallback — from one catch-all route.
 
+> [!TIP]
+> A SPA over a Bootgly JSON API is the recommended way to build a full-stack web project. The Cookbook builds two from an empty machine, [Campaigns](/cookbook/web/campaigns/overview/) with React and [Publisher](/cookbook/web/publisher/overview/) with Vue, including the Vite dev-server proxy, CORS and the tests.
+
 ### Serve a build with history routing
 
 Copy the build output (Vite's `dist/`) into the project's `statics/` folder:

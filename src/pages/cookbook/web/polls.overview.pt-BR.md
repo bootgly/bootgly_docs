@@ -2,6 +2,9 @@
 
 Construa o **Polls**, um pequeno app de votação em PostgreSQL: qualquer um faz uma pergunta com duas ou três opções, cada um vota uma vez por enquete — e pode mudar de ideia, porque o voto é um **upsert** sobre um índice único — e os resultados mostram as contagens ao vivo. A enquete e suas opções são gravadas em uma transação com `RETURNING`, os timestamps são `TIMESTAMPTZ`, os models carregam as relações pelo ORM. O PostgreSQL roda em um container que você sobe com um comando; o Bootgly fala com ele nativamente, sem extensão PHP envolvida. O shell **App** da plataforma Web traz o servidor HTTP, a pilha de middlewares (cabeçalhos seguros, ids de requisição, parsing do corpo, CSRF), sessões, controllers, views e arquivos estáticos; você escreve o app.
 
+> [!NOTE]
+> Esta página renderiza o HTML no servidor, com views. Para um projeto web full-stack novo, o jeito recomendado é um single-page app sobre uma API JSON do Bootgly: veja o [Campaigns](/cookbook/web/campaigns/overview/) (React) e o [Publisher](/cookbook/web/publisher/overview/) (Vue).
+
 Você vai escrever 20 arquivos curtos (uns 45 minutos) e aprender como um `Web\App` se conecta ao PostgreSQL, como uma migration declara chaves estrangeiras e um índice único composto, como um seeder reexecutável grava ids fixos, como models e relações do ORM funcionam, como `transact()` e `RETURNING` se encaixam, como um `INSERT … ON CONFLICT` substitui um ler-e-depois-escrever e como um projeto é testado com `bootgly test`.
 
 ```text
@@ -37,7 +40,7 @@ cd bootgly.kit
 O app precisa de um servidor PostgreSQL. O mais rápido é a imagem oficial em um container — um banco `polls` do usuário `polls`, senha `secret`, na porta padrão:
 
 ```bash :toolbar="true";
-docker run --name polls-postgres -e POSTGRES_USER=polls -e POSTGRES_PASSWORD=secret -e POSTGRES_DB=polls -p 5432:5432 -d postgres:16
+docker run --name polls-postgres -e POSTGRES_USER=polls -e POSTGRES_PASSWORD=secret -e POSTGRES_DB=polls -p 127.0.0.1:5432:5432 -d postgres:16
 ```
 
 O PostgreSQL leva alguns segundos para inicializar na primeira subida. Este laço retorna assim que o servidor aceita conexões na porta — rode-o antes de seguir, ou o projeto tentaria migrar um banco que ainda não existe. Ele imprime `no response` enquanto o PostgreSQL inicializa; se continuar por mais de um minuto, o container não subiu (`docker ps -a`, `docker logs polls-postgres` — um PostgreSQL já na porta 5432 é o motivo usual):
@@ -146,7 +149,7 @@ return new Project(
 
   <d-block-step title="Configure o banco de dados">
 
-O escopo `database` declara a conexão PostgreSQL, cada valor vinculado a uma variável de ambiente com as credenciais do container como padrão. O modo TLS padrão do driver é `prefer`: o container não tem certificado, o servidor avisa, e a conexão segue em texto puro — em um servidor real, `DB_SSLMODE=verify-full` com `DB_SSLCAFILE` a torna estrita:
+O escopo `database` declara a conexão PostgreSQL, cada valor vinculado a uma variável de ambiente com as credenciais do container como padrão. O modo TLS padrão do driver é `prefer`: o container não tem certificado, o servidor avisa, e a conexão segue em texto puro — em um servidor real, adicione um nó `Secure` que vincula `Mode` a `DB_SSLMODE` e `CAFile` a `DB_SSLCAFILE` (a config do [Campaigns](/cookbook/web/campaigns/overview/) tem um), e então `DB_SSLMODE=verify-full` com `DB_SSLCAFILE` a torna estrita:
 
 **Arquivo** `projects/Polls/configs/database/database.Config.php`
 

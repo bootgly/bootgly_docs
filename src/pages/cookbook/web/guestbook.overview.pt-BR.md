@@ -2,6 +2,9 @@
 
 Construa o **Guestbook**, um pequeno app web em que visitantes assinam um livro: um formulário e a lista de entradas em uma página, guardados em SQLite, protegidos por CSRF, dentro de um layout com a própria folha de estilo. O shell **App** da plataforma Web traz o servidor HTTP, a pilha de middlewares (cabeçalhos seguros, ids de requisição, parsing do corpo, CSRF), sessões, controllers, views e arquivos estáticos; você escreve o app.
 
+> [!NOTE]
+> Esta página renderiza o HTML no servidor, com views. Para um projeto web full-stack novo, o jeito recomendado é um single-page app sobre uma API JSON do Bootgly: veja o [Campaigns](/cookbook/web/campaigns/overview/) (React) e o [Publisher](/cookbook/web/publisher/overview/) (Vue).
+
 Você vai escrever 11 arquivos curtos (uns 30 minutos) e aprender como um `Web\App` inicia, como uma migration cria o banco, como um controller lista e cria registros, como views e layouts renderizam, como o token CSRF viaja por um formulário e como um projeto é testado com `bootgly test`.
 
 ```text

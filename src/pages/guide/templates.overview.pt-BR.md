@@ -11,6 +11,9 @@ de fábrica.
 > No lado Web, as views renderizadas com `$Response->View->render()` são arquivos deste mesmo
 > motor — tudo abaixo vale também para os arquivos `views/*.template.php`.
 
+> [!TIP]
+> Vai construir um app web full-stack? Templates renderizados no servidor servem para sites e páginas que não precisam de um app no cliente. Para um app interativo, o jeito recomendado é um single-page app em React ou Vue sobre uma API JSON do Bootgly: veja o [Campaigns](/cookbook/web/campaigns/overview/) (React) e o [Publisher](/cookbook/web/publisher/overview/) (Vue) do Cookbook.
+
 ## Renderize seu primeiro template
 
 Um `Template` aceita uma string inline ou um `File`, e `render()` retorna o output:

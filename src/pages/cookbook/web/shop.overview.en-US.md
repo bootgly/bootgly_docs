@@ -2,6 +2,9 @@
 
 Build **Shop**, a small store on MySQL: a product catalogue with pagination, a cart kept in the session, a checkout that writes the order and its items in **one transaction** — with row locks, so two shoppers cannot both buy the last unit — and an order page that loads its relations through the ORM. MySQL runs in a container you start with one command; Bootgly talks to it natively, no PHP extension involved. The Web platform's **App** shell brings the HTTP server, the middleware stack (secure headers, request ids, body parsing, CSRF), sessions, controllers, views and static files; you write the store.
 
+> [!NOTE]
+> This page renders its HTML on the server, with views. For a new full-stack web project, the recommended way is a single-page app over a Bootgly JSON API: see [Campaigns](/cookbook/web/campaigns/overview/) (React) and [Publisher](/cookbook/web/publisher/overview/) (Vue).
+
 You will write 26 short files (about an hour) and learn how a `Web\App` connects to MySQL, how migrations declare foreign keys and `DECIMAL` money, how a seeder upserts, how ORM models declare relations and load them, how the Query Builder, raw SQL and `transact()` fit together, how the core paginates, and how a project is tested with `bootgly test`.
 
 ```text
@@ -33,7 +36,7 @@ cd bootgly.kit
 The store needs a MySQL server. The quickest one is the official image in a container — a database `shop` owned by the user `shop`, password `secret`, on the default port:
 
 ```bash :toolbar="true";
-docker run --name shop-mysql -e MYSQL_ROOT_PASSWORD=secret -e MYSQL_DATABASE=shop -e MYSQL_USER=shop -e MYSQL_PASSWORD=secret -p 3306:3306 -d mysql:8
+docker run --name shop-mysql -e MYSQL_ROOT_PASSWORD=secret -e MYSQL_DATABASE=shop -e MYSQL_USER=shop -e MYSQL_PASSWORD=secret -p 127.0.0.1:3306:3306 -d mysql:8
 ```
 
 MySQL takes a few seconds to initialize on its first start. This loop returns as soon as the server accepts connections on the port — run it before going on, or the project would try to migrate a database that is not there yet. It is quiet while MySQL initializes; if it keeps printing errors for more than a minute, the container did not start (`docker ps -a`, `docker logs shop-mysql` — a MySQL already on port 3306 is the usual reason):
@@ -176,7 +179,7 @@ return new Config(scope: 'database')
 ```
 
 > [!NOTE]
-> The `Secure` block keeps this page working on every release it covers. The MySQL image enables TLS with a self-signed certificate: up to 1.0.2, Bootgly's driver verified certificates even in its default `prefer` mode, so without `DB_SSLMODE=disable` the very first connection failed with `certificate verify failed`. Since 1.0.3, `prefer` encrypts without verifying — as it does in libpq and MySQL — and the block is optional. On a real server keep TLS on and verified: `DB_SSLMODE=verify-full` with `DB_SSLCAFILE` pointing at the server's CA certificate.
+> The `Secure` block keeps this page working on every release it covers. The MySQL image enables TLS with a self-signed certificate: up to 1.0.2, Bootgly's driver verified certificates even in its default `prefer` mode, so without `DB_SSLMODE=disable` the very first connection failed with `certificate verify failed`. Since 1.0.3, `prefer` encrypts without verifying — as it does in libpq and MySQL — and the block is optional. On a real server keep TLS on and verified: bind `CAFile` to `DB_SSLCAFILE` beside `Mode`, then set `DB_SSLMODE=verify-full` with `DB_SSLCAFILE` pointing at the server's CA certificate.
 
   </d-block-step>
 

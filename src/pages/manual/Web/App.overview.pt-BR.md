@@ -237,6 +237,9 @@ O `SPA` aceita a mesma opção, para os arquivos do build e para o seu fallback 
 
 Um build de React, Vue ou Svelte é um `index.html` mais assets com fingerprint, e o router do lado do browser é dono dos caminhos: um reload em `/settings/profile` precisa responder o `index.html`, enquanto `/assets/index-4f9a2c1e.js` precisa responder o script. O `SPA` faz as duas coisas — o fallback da history API — a partir de uma rota catch-all.
 
+> [!TIP]
+> Um SPA sobre uma API JSON do Bootgly é o jeito recomendado de construir um projeto web full-stack. O Cookbook constrói dois a partir de uma máquina vazia, o [Campaigns](/cookbook/web/campaigns/overview/) com React e o [Publisher](/cookbook/web/publisher/overview/) com Vue, incluindo o proxy do dev server do Vite, CORS e os testes.
+
 ### Servir um build com history routing
 
 Copie a saída do build (o `dist/` do Vite) para a pasta `statics/` do projeto:

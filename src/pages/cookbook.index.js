@@ -113,6 +113,58 @@ export default {
       }
     }
   },
+  '/web/campaigns': {
+    config: {
+      icon: 'campaign',
+      status: 'done',
+      version: 'v1.4.10',
+      meta: {
+        description: {
+          'en-US': 'Build Campaigns, an ad campaign dashboard: a React + MUI single-page app over a Bootgly JSON API on PostgreSQL, served by Bootgly with a history fallback — the recommended full-stack shape.',
+          'pt-BR': 'Construa o Campaigns, um dashboard de campanhas de anúncios: um single-page app em React + MUI sobre uma API JSON do Bootgly em PostgreSQL, servido pelo Bootgly com fallback de histórico — o formato full-stack recomendado.'
+        }
+      },
+      menu: {
+        subheader: '.web'
+      },
+      subpages: {
+        showcase: false
+      }
+    },
+    data: {
+      'en-US': {
+        title: 'Build a Web SPA with React'
+      },
+      'pt-BR': {
+        title: 'Construa um Web SPA com React'
+      }
+    }
+  },
+  '/web/publisher': {
+    config: {
+      icon: 'schedule_send',
+      status: 'done',
+      version: 'v1.4.10',
+      meta: {
+        description: {
+          'en-US': 'Build Publisher, a social post planner: a Vue + Vuetify single-page app over a Bootgly JSON API on MySQL, served by Bootgly with a history fallback — the recommended full-stack shape.',
+          'pt-BR': 'Construa o Publisher, um planejador de posts para redes sociais: um single-page app em Vue + Vuetify sobre uma API JSON do Bootgly em MySQL, servido pelo Bootgly com fallback de histórico — o formato full-stack recomendado.'
+        }
+      },
+      menu: {},
+      subpages: {
+        showcase: false
+      }
+    },
+    data: {
+      'en-US': {
+        title: 'Build a Web SPA with Vue'
+      },
+      'pt-BR': {
+        title: 'Construa um Web SPA com Vue'
+      }
+    }
+  },
   '/web/guestbook': {
     config: {
       icon: 'edit_note',
@@ -123,9 +175,7 @@ export default {
           'pt-BR': 'Construa o Guestbook, um app web MVC: um formulário, uma lista, migrations SQLite, CSRF, um layout e assets estáticos.'
         }
       },
-      menu: {
-        subheader: '.web'
-      },
+      menu: {},
       subpages: {
         showcase: false
       }

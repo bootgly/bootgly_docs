@@ -11,6 +11,9 @@ payload served as JSON, XML or HTML depending on the request `Accept` header.
 > `@component`, `@>>`, verbatim, the compilation cache and template-line error reporting)
 > applies to `views/*.template.php` unchanged. This page is the Web-side wiring around it.
 
+> [!TIP]
+> Building a full-stack web app? Server-rendered templates fit sites and pages that need no client app. For an interactive app, the recommended way is a React or Vue single-page app over a Bootgly JSON API: see the Cookbook's [Campaigns](/cookbook/web/campaigns/overview/) (React) and [Publisher](/cookbook/web/publisher/overview/) (Vue).
+
 ## Render your first view
 
 `render()` compiles and renders a view into the response body; chain `send()` to flush it:
