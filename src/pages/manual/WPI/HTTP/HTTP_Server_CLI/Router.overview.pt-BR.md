@@ -517,7 +517,7 @@ A classe `Route` (`Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Route`) expõe as se
 
 | Propriedade | Tipo | Descrição |
 |-------------|------|-----------|
-| `path` | `string` | O caminho da requisição que casou (`/user/42`), não o padrão da rota |
+| `path` | `string` | O caminho da requisição que casou (`/user/42`), não o padrão da rota — sem a query string nem a barra final; `/` para a raiz do site, qualquer que seja a grafia (`/`, `/?q=1`, `//`) |
 | `Params` | `Params` | Container dos parâmetros da rota |
 | `Middlewares` | `array<Middleware>` | A cadeia de middlewares dobrada em volta da rota casada (entradas do grupo primeiro, depois as da própria rota), presente só enquanto um dispatch com middleware roda — a cadeia que uma geração deferred mantém para suas fronteiras `Recovering` (veja [Middlewares](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares)) |
 | `base` | `string` | O caminho base da requisição (property hook) |

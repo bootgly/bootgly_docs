@@ -512,7 +512,7 @@ The `Route` class (`Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Route`) exposes the
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `path` | `string` | The path of the request that matched (`/user/42`), not the route pattern |
+| `path` | `string` | The path of the request that matched (`/user/42`), not the route pattern — without the query string or a trailing slash; `/` for the site root, however it is spelled (`/`, `/?q=1`, `//`) |
 | `Params` | `Params` | Route parameters container |
 | `Middlewares` | `array<Middleware>` | The middleware chain folded around the matched route (group entries first, then the route's own), present only while a middleware-bearing dispatch runs — the chain a deferred generation keeps for its `Recovering` boundaries (see [Middlewares](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares)) |
 | `base` | `string` | The request base path (property hook) |
