@@ -82,10 +82,17 @@ $Request->queries; // Array ( [query] => abc [query2] => xyz )
 $Request->Header->get('X-Requested-With'); // Get value of X-Requested-With Header
 ```
 
-`Header->remove()` drops one field from `Header->get()` and `headers` for the rest of the request — `true` when it was there. The cookies already parsed stay parsed (and paid for), unless the field removed is `Cookie` itself — then they are dropped, and on deferred work what they were charged stays charged until the request is cleaned. The raw header block is not rewritten, and values already read from the field stay as they were: removing `Authorization` after `$Request->token` was read leaves that token readable.
+`Header->remove()` drops one field from `Header->get()` and `headers` for the rest of the request — `true` when it was there. The cookies already parsed stay parsed (and paid for), unless the field removed is `Cookie` itself — then they are dropped, and on deferred work what they were charged stays charged until the request is cleaned. The raw header block is not rewritten — on HTTP/1 `$Request->raw` still shows the field, on HTTP/2 (no raw block: `raw` is built from the current fields) it does not — and values already read from the field stay as they were: removing `Authorization` after `$Request->token` was read leaves that token readable.
 
 ```php
 $Request->Header->remove('X-Debug'); // true; Header->get('X-Debug') is null from now on
+```
+
+`Header->append()` adds one field that `Header->get()` and `headers` see — `true` when it was added. It returns `false`, adding nothing, when a field of that name is already there, or when the field is one no request decoder would accept: a name that is not an HTTP token, or a value carrying a control character other than a tab (CR and LF included). Like `remove()`, it leaves the raw header block as received: the field shows in `$Request->raw` on HTTP/2 only.
+
+```php
+$Request->Header->append('X-Trace', 'abc');        // true
+$Request->Header->append('X-Note', "v\r\nX-A: 1"); // false: CR/LF in the value
 ```
 
 `headers`: The HTTP Headers in array.
@@ -273,10 +280,22 @@ reclaim and the reason is on `$Disk->error`.
 `raw`: The raw HTTP request data — the request line, the header block and the body, whether or
 not `input` was read. It is not the bytes on the wire, so never forward it as a request: a chunked
 body is held de-chunked under its `Transfer-Encoding: chunked` head, a multipart body streamed to
-files is absent, and an HTTP/2 head is rebuilt from its decoded fields.
+files is absent, and an HTTP/2 head is built from its decoded fields.
 
 ```php
 $Request->raw; // HTTP request data as string
+```
+
+On HTTP/1 the header block is the one received (`Header->raw`). An HTTP/2 request has no raw
+header block — HPACK carries none, so `Header->raw` is `''` and `Header->length` is `0` — and
+`raw` builds its field lines from the current fields each time it is read, one line per value of a
+repeated field. A field removed (or appended) before the read shows as it is now on HTTP/2, while
+HTTP/1 keeps the block as received:
+
+```php
+$Request->Header->remove('X-Debug');
+$Request->raw; // HTTP/2: no "x-debug" line · HTTP/1: "X-Debug: …" still there
+$Request->Header->raw; // HTTP/2: '' · HTTP/1: the header block as received
 ```
 
 `on`: The date on which the request was created.

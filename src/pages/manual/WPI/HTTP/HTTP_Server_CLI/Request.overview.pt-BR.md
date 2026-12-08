@@ -82,10 +82,17 @@ $Request->queries; // Array ( [query] => abc [query2] => xyz )
 $Request->Header->get('X-Requested-With'); // Get value of X-Requested-With Header
 ```
 
-`Header->remove()` remove um campo de `Header->get()` e de `headers` pelo resto da requisição — `true` quando ele existia. Os cookies já lidos continuam lidos (e pagos), a menos que o campo removido seja o próprio `Cookie` — então são descartados, e num trabalho diferido o que foi cobrado por eles continua cobrado até a requisição ser limpa. O bloco bruto de cabeçalhos não é reescrito, e valores já lidos do campo continuam como estavam: remover `Authorization` depois de ler `$Request->token` deixa esse token legível.
+`Header->remove()` remove um campo de `Header->get()` e de `headers` pelo resto da requisição — `true` quando ele existia. Os cookies já lidos continuam lidos (e pagos), a menos que o campo removido seja o próprio `Cookie` — então são descartados, e num trabalho diferido o que foi cobrado por eles continua cobrado até a requisição ser limpa. O bloco bruto de cabeçalhos não é reescrito — no HTTP/1 o `$Request->raw` continua mostrando o campo, no HTTP/2 (sem bloco raw: o `raw` é montado dos campos atuais) não — e valores já lidos do campo continuam como estavam: remover `Authorization` depois de ler `$Request->token` deixa esse token legível.
 
 ```php
 $Request->Header->remove('X-Debug'); // true; Header->get('X-Debug') é null daqui em diante
+```
+
+`Header->append()` adiciona um campo que `Header->get()` e `headers` passam a ver — `true` quando foi adicionado. Retorna `false`, sem adicionar nada, quando já existe um campo com esse nome, ou quando o campo é um que nenhum decodificador de requisição aceitaria: um nome que não é um token HTTP, ou um valor com um caractere de controle que não seja tab (CR e LF incluídos). Como o `remove()`, ele deixa o bloco raw de cabeçalhos como recebido: o campo aparece no `$Request->raw` só no HTTP/2.
+
+```php
+$Request->Header->append('X-Trace', 'abc');        // true
+$Request->Header->append('X-Note', "v\r\nX-A: 1"); // false: CR/LF no valor
 ```
 
 `headers`: Cabeçalhos HTTP em Array.
@@ -278,11 +285,23 @@ recuperá-lo e o motivo fica em `$Disk->error`.
 `raw`: Os dados brutos da requisição HTTP — a linha da requisição, o bloco de cabeçalhos e o corpo,
 tenha o `input` sido lido ou não. Não são os bytes da rede, então nunca o encaminhe como uma
 requisição: um corpo chunked fica decodificado sob o cabeçalho `Transfer-Encoding: chunked`, um
-corpo multipart gravado em arquivos não aparece, e um cabeçalho HTTP/2 é reconstruído a partir
-dos campos decodificados.
+corpo multipart gravado em arquivos não aparece, e um cabeçalho HTTP/2 é montado a partir dos
+campos decodificados.
 
 ```php
 $Request->raw; // HTTP request data as string
+```
+
+No HTTP/1 o bloco de cabeçalhos é o recebido (`Header->raw`). Uma requisição HTTP/2 não tem bloco
+raw de cabeçalhos — o HPACK não carrega nenhum, então `Header->raw` é `''` e `Header->length` é
+`0` — e `raw` monta as linhas dos campos a partir dos campos atuais a cada leitura, uma linha por
+valor de um campo repetido. Um campo removido (ou acrescentado) antes da leitura aparece como está
+agora no HTTP/2, enquanto o HTTP/1 mantém o bloco como recebido:
+
+```php
+$Request->Header->remove('X-Debug');
+$Request->raw; // HTTP/2: sem a linha "x-debug" · HTTP/1: "X-Debug: …" continua lá
+$Request->Header->raw; // HTTP/2: '' · HTTP/1: o bloco de cabeçalhos como recebido
 ```
 
 `on`: A data na qual a requisição foi criada.
