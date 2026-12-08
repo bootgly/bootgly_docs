@@ -275,7 +275,11 @@ recuperá-lo e o motivo fica em `$Disk->error`.
 
 ## Metadados
 
-`raw`: Os dados brutos da requisição HTTP.
+`raw`: Os dados brutos da requisição HTTP — a linha da requisição, o bloco de cabeçalhos e o corpo,
+tenha o `input` sido lido ou não. Não são os bytes da rede, então nunca o encaminhe como uma
+requisição: um corpo chunked fica decodificado sob o cabeçalho `Transfer-Encoding: chunked`, um
+corpo multipart gravado em arquivos não aparece, e um cabeçalho HTTP/2 é reconstruído a partir
+dos campos decodificados.
 
 ```php
 $Request->raw; // HTTP request data as string

@@ -270,7 +270,10 @@ reclaim and the reason is on `$Disk->error`.
 
 ## Metadata
 
-`raw`: The raw HTTP request data.
+`raw`: The raw HTTP request data — the request line, the header block and the body, whether or
+not `input` was read. It is not the bytes on the wire, so never forward it as a request: a chunked
+body is held de-chunked under its `Transfer-Encoding: chunked` head, a multipart body streamed to
+files is absent, and an HTTP/2 head is rebuilt from its decoded fields.
 
 ```php
 $Request->raw; // HTTP request data as string
