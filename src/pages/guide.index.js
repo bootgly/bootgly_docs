@@ -79,6 +79,38 @@ export default {
     }
   },
 
+  '/kit': {
+    config: {
+      icon: 'system_update_alt',
+      status: 'done',
+      version: 'v1.0.0',
+      updated: ['v1.0.4', 'v1.0.10', 'v1.0.12', 'v1.4.0'],
+      meta: {
+        description: {
+          'en-US': 'The kit CLI — `bootgly kit boot` lays down the resource directories; `upgrade`, `downgrade` and `list` move the Bootgly Kit between Bootgly Platform releases: tags fetched from the canonical kit, submodules following the pins, your projects untouched; cloned and template-generated kits alike.',
+          'pt-BR': 'O CLI do kit — `bootgly kit boot` instala os diretórios de recursos; `upgrade`, `downgrade` e `list` movem o Bootgly Kit entre releases da Bootgly Platform: tags buscadas do kit canônico, submódulos seguindo os pins, seus projetos intocados; kits clonados e gerados por template igualmente.'
+        }
+      },
+      book: 'guide',
+      menu: {
+        separators: {
+          lineBottom: true
+        }
+      },
+      subpages: {
+        showcase: false
+      }
+    },
+    data: {
+      'en-US': {
+        title: 'Kit CLI'
+      },
+      'pt-BR': {
+        title: 'CLI do Kit'
+      }
+    }
+  },
+
   '/configuration': {
     config: {
       icon: 'tune',
@@ -656,34 +688,6 @@ export default {
       },
       'pt-BR': {
         title: 'CLI de Logs'
-      }
-    }
-  },
-
-  '/kit': {
-    config: {
-      icon: 'system_update_alt',
-      status: 'done',
-      version: 'v1.0.0',
-      updated: ['v1.0.4', 'v1.0.10', 'v1.0.12', 'v1.4.0'],
-      meta: {
-        description: {
-          'en-US': 'The kit CLI — `bootgly kit boot` lays down the resource directories; `upgrade`, `downgrade` and `list` move the Bootgly Kit between Bootgly Platform releases: tags fetched from the canonical kit, submodules following the pins, your projects untouched; cloned and template-generated kits alike.',
-          'pt-BR': 'O CLI do kit — `bootgly kit boot` instala os diretórios de recursos; `upgrade`, `downgrade` e `list` movem o Bootgly Kit entre releases da Bootgly Platform: tags buscadas do kit canônico, submódulos seguindo os pins, seus projetos intocados; kits clonados e gerados por template igualmente.'
-        }
-      },
-      book: 'guide',
-      menu: {},
-      subpages: {
-        showcase: false
-      }
-    },
-    data: {
-      'en-US': {
-        title: 'Kit CLI'
-      },
-      'pt-BR': {
-        title: 'CLI do Kit'
       }
     }
   },
