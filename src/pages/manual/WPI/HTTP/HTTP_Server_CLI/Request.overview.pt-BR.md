@@ -28,19 +28,19 @@ $Request->scheme; // 'https'
 
 ## HTTP
 
-`method`: O método HTTP usado para a requisição.
+`method`: O método HTTP usado para a requisição. Os métodos implementados são `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` e `OPTIONS`; qualquer outro token HTTP válido é recusado com `501 Not Implemented` (tanto em HTTP/1.1 quanto em HTTP/2), enquanto tokens de método malformados recebem `400 Bad Request` (HTTP/1.1) ou `PROTOCOL_ERROR` (HTTP/2).
 
 ```php
 $Request->method; // 'GET'
 ```
 
-`URI`: O Identificador Uniforme de Recursos da requisição. No contexto de um Servidor HTTP, uma URI sempre terá um esquema `http` ou `https`, o domínio e a porta sempre serão os mesmos para o mesmo Host Virtual (VHost). Portanto, uma URI (identificador) no Bootgly é sempre tudo aquilo que vem após o `domínio:porta` sem o âncora/fragmento (#):
+`URI`: O Identificador Uniforme de Recursos da requisição. O Bootgly aceita `origin-form` (`/...`), `OPTIONS *` em escopo de servidor (respondido diretamente com `200 OK`, `Allow` e `Content-Length: 0` antes de middlewares e roteamento) e `absolute-form` (`http://...` em texto claro ou `https://...` sobre TLS — normalizado para caminho e query, com caminho vazio virando `/`, e cuja autoridade prevalece sobre `Host`) conforme a RFC 9112 §3.2. Alvos contendo bytes fora do alfabeto URI da RFC 3986 (como espaços, `#`, `\`, bytes de controle ou bytes não-ASCII brutos) ou `*` com método diferente de `OPTIONS` são recusados com `400 Bad Request`:
 
 ```php
 $Request->URI; // '/test/foo?query=abc&query2=xyz'
 ```
 
-`protocol`: A versão do protocolo usada na requisição, normalmente HTTP/1.1.
+`protocol`: A versão do protocolo usada na requisição (`HTTP/1.1` ou `HTTP/1.0`). Versões sintaticamente válidas porém não suportadas (`HTTP/DIGIT.DIGIT`) recebem `505 HTTP Version Not Supported`; tokens de versão malformados recebem `400 Bad Request`. Em `HTTP/1.0`, `Expect: 100-continue` é ignorado e nenhuma resposta provisória `1xx` é enviada (RFC 9110 §15.2):
 
 ```php
 $Request->protocol; // 'HTTP/1.1'
@@ -565,7 +565,7 @@ $Request->stale; // false
 public static array $allowedHosts = [];
 ```
 
-Quando não vazio, qualquer requisição cujo cabeçalho `Host` (case-insensitive, sem considerar porta) não corresponda a uma entrada da lista é rejeitada com `400 Bad Request` no momento da decodificação — antes de qualquer handler ou middleware ser executado.
+Quando não vazio, qualquer requisição cujo cabeçalho `Host` (case-insensitive, sem considerar porta) não corresponda a uma entrada da lista é rejeitada com `400 Bad Request` no momento da decodificação — antes de qualquer handler ou middleware ser executado. Em requisições `absolute-form` (RFC 9112 §3.2.2), a autoridade do request-target substitui o cabeçalho `Host` recebido e é o valor verificado contra `$allowedHosts`.
 
 Isso bloqueia ataques de spoofing do cabeçalho Host, como envenenamento de cache e envenenamento de reset de senha em aplicações multi-tenant (RFC 9112 §3.2 / §7.2).
 
@@ -604,6 +604,14 @@ Request::$allowedHosts = [];
 ```
 
 > **Nota:** Defina `$allowedHosts` antes do servidor iniciar (ex: no seu bootstrap ou arquivo de projeto). O valor é herdado por todos os processos worker.
+
+### Conformidade de Cabeçalho e Framing
+
+O parser de cabeçalho HTTP/1.1 e o decodificador chunked aplicam os limites e regras das RFCs 9110 e 9112 antes de qualquer middleware ou rota executar:
+
+- **Limites de cabeçalho (16 KiB no head total, 8 KiB no alvo, `Request::$maxHeaderFields` campos):** exceder um limite devolve o status específico da parte afetada, esteja o head completo ou fragmentado — `414 URI Too Long` para alvos longos, `431 Request Header Fields Too Large` para cabeçalhos longos ou em excesso, `501 Not Implemented` para tokens de método válidos não reconhecidos/longos e `400 Bad Request` para sintaxe malformada.
+- **Parser de lista `Transfer-Encoding`:** valores separados por vírgula seguem a RFC 9110 §5.6.1.2 (elementos vazios ignorados até 16). Apenas `chunked` como codificação final é aceito: valores vazios, `chunked` repetido, parametrizado ou não-final, `obs-fold` ou conflito de `Transfer-Encoding` com `Content-Length` retornam `400 Bad Request`; codificações não suportadas antes de um `chunked` final (como `gzip, chunked`) retornam `501 Not Implemented`.
+- **Framing de corpo chunked:** quebras de linha com LF isolado (`\n` sem `\r`) no tamanho do chunk, nos dados ou nos trailers são rejeitadas imediatamente com `400 Bad Request`. Tamanhos de chunk que estouram inteiro 64-bit com sinal (`> PHP_INT_MAX`) retornam `400 Bad Request`, enquanto tamanhos válidos acima de `Request::$maxBodySize` retornam `413 Request Entity Too Large`.
 
 ### Limite de Byte-ranges
 
