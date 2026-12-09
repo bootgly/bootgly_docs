@@ -8,11 +8,15 @@ export default {
   branding: {
     logo: 'https://docs.bootgly.com/images/logo/bootgly-logo.webp',
     name: 'Bootgly',
-    version: 'v1.4.12',
+    version: 'v1.4.13',
     versions: [
       {
-        id: 'v1.4.12',
+        id: 'v1.4.13',
         current: true,
+        released: true
+      },
+      {
+        id: 'v1.4.12',
         released: true
       },
       {
