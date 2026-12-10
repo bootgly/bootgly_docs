@@ -71,7 +71,10 @@ de volta para uma `v1.0.0` estável. Um kit alguns commits depois de uma release
 bootgly kit upgrade
 ```
 
-Sem argumento, o kit move para a release **mais nova**. O comando busca as tags de release, faz o
+Sem argumento, um kit em uma release estável (ou sem release) move para a release **estável mais
+nova** — pré-releases nunca são escolhidas automaticamente. Um kit que já está em uma pré-release
+acompanha a própria linha até a release estável (e qualquer estável mais nova depois dela), nunca
+pulando para a pré-release de outra versão. O comando busca as tags de release, faz o
 checkout do kit na tag e deixa os submódulos (`Bootgly/`, `Console/`, `Web/`) seguirem os pins que
 a tag registra — uma plataforma que você nunca inicializou continua assim. Seus `projects/`,
 `storage/` e todo outro diretório ignorado são seus: um movimento nunca escreve neles — exceto as
@@ -82,15 +85,17 @@ caso em que uma release carrega um arquivo nesse caminho é recusado pelo nome a
 mover. Atualizar **a partir de** uma release anterior às regras roda o código dessa release, que não
 sabe nada delas: rode `bootgly kit boot --agents` uma vez depois.
 
-Nomeie uma release para ir exatamente até ela, com ou sem o `v`:
+Nomeie uma release (estável ou pré-release) para ir exatamente até ela, com ou sem o `v`:
 
 ```bash :toolbar="true";
 bootgly kit upgrade v1.0.0
 bootgly kit upgrade 1.0.0
+bootgly kit upgrade v1.5.0-alpha.1
 ```
 
-Rodar de novo é um no-op explícito — "The kit is already on the newest release" — e sai com 0. Um
-kit alguns commits depois da release mais nova é *devolvido* a ela (o comando diz isso).
+Rodar de novo é um no-op explícito — "The kit is already on the newest release" (ou "newest stable
+release" quando existem pré-releases mais novas) — e sai com 0. Um kit alguns commits depois da
+release alvo é *devolvido* a ela (o comando diz isso).
 
 Enquanto move, o comando imprime as notas da release (a mensagem da sua tag anotada) e as linhas
 que o git escreve — o checkout, os submódulos seguindo seus pins — como texto: markup de Output não
@@ -112,9 +117,11 @@ Algo quebrou depois de subir? Volte com um comando:
 bootgly kit downgrade
 ```
 
-Sem argumento, o kit move para a release **logo abaixo** da atual; com um, para aquela release. Os
-verbos são honestos quanto à direção: `upgrade` para uma release mais antiga é recusado com a linha
-de `downgrade` a rodar no lugar, e vice-versa.
+Sem argumento, um kit em uma release estável move para a release **estável anterior** (pulando
+pré-releases intermediárias e parando na primeira estável); um kit em pré-release volta uma tag por
+vez. Com um argumento, move para aquela release nomeada. Os verbos são honestos quanto à direção:
+`upgrade` para uma release mais antiga é recusado com a linha de `downgrade` a rodar no lugar, e
+vice-versa.
 
 ## Quando ele para
 
@@ -214,17 +221,19 @@ git submodule update
 bootgly kit upgrade [<release>] [--json] [--yes]
 ```
 
-Move o kit para a release mais nova — ou para `<release>`, um nome de tag com ou sem o `v`
-(`v1.0.0`, `1.0.0`). Uma release mais antiga que a atual é recusada com o comando
+Move o kit para a release estável mais nova (ou para a mais nova da sua linha quando já está em uma
+pré-release) — ou para `<release>`, qualquer nome de tag estável ou pré-release com ou sem o `v`
+(`v1.0.0`, `1.0.0`, `v1.5.0-alpha.1`). Uma release mais antiga que a atual é recusada com o comando
 `downgrade` a rodar no lugar.
 
 ```php
 bootgly kit downgrade [<release>] [--json] [--yes]
 ```
 
-Move o kit para a release logo abaixo da atual — ou para `<release>`. Uma release mais nova que a
-atual é recusada com o comando `upgrade` a rodar no lugar. Um kit que não está em release nenhuma
-(e não tem pin do framework para ser localizado) precisa nomear a release.
+Move o kit para a release estável anterior (ou para a tag anterior quando já está em pré-release) —
+ou para `<release>`. Uma release mais nova que a atual é recusada com o comando `upgrade` a rodar
+no lugar. Um kit que não está em release nenhuma (e não tem pin do framework para ser localizado)
+precisa nomear a release.
 
 ```php
 bootgly kit boot [--resources] [--agents]

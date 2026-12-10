@@ -71,7 +71,10 @@ release its framework submodule delivers.
 bootgly kit upgrade
 ```
 
-Without an argument the kit moves to the **newest** release. The command fetches the release tags,
+Without an argument a kit on a stable release (or on no release) moves to the **newest stable**
+release — pre-releases are never picked automatically. A kit already on a pre-release follows its
+own pre-release line up to the stable release (and any newer stable past it), never jumping onto
+another version's pre-release. The command fetches the release tags,
 checks the kit out at the tag and lets the submodules (`Bootgly/`, `Console/`, `Web/`) follow the
 pins that tag records — a platform you never set up stays that way. Your `projects/`, `storage/`
 and every other ignored directory are yours: a move never writes into them — except the
@@ -82,15 +85,17 @@ file at such a path is refused by name before anything moves. Upgrading **from**
 predates the rules runs that release's code, which knows nothing of them: run
 `bootgly kit boot --agents` once afterwards.
 
-Name a release to go exactly there, with or without the `v`:
+Name a release (stable or pre-release) to go exactly there, with or without the `v`:
 
 ```bash :toolbar="true";
 bootgly kit upgrade v1.0.0
 bootgly kit upgrade 1.0.0
+bootgly kit upgrade v1.5.0-alpha.1
 ```
 
-Running it again is an explicit no-op — "The kit is already on the newest release" — and exits 0.
-A kit a few commits past the newest release is *returned* onto it (the command says so).
+Running it again is an explicit no-op — "The kit is already on the newest release" (or "newest
+stable release" when newer pre-releases exist) — and exits 0. A kit a few commits past the target
+release is *returned* onto it (the command says so).
 
 While it moves, the command prints the release's notes (its annotated tag's message) and the lines
 git writes — the checkout, the submodules following their pins — as text: Output markup is not
@@ -111,9 +116,11 @@ Something broke after moving up? Go back in one command:
 bootgly kit downgrade
 ```
 
-Without an argument the kit moves to the release **just below** the current one; with one, to that
-release. The verbs are honest about direction: `upgrade` to an older release is refused with the
-`downgrade` line to run instead, and vice versa.
+Without an argument a kit on a stable release moves to the **previous stable** release (skipping
+intermediate pre-releases and stopping at the earliest stable); a kit on a pre-release steps back
+one tag at a time. With an argument, it moves to that named release. The verbs are honest about
+direction: `upgrade` to an older release is refused with the `downgrade` line to run instead, and
+vice versa.
 
 ## When it stops
 
@@ -210,17 +217,19 @@ git submodule update
 bootgly kit upgrade [<release>] [--json] [--yes]
 ```
 
-Move the kit to the newest release — or to `<release>`, a tag name with or without its `v`
-(`v1.0.0`, `1.0.0`). A release older than the current one is refused with the
+Move the kit to the newest stable release (or the newest release in its line when already on a
+pre-release) — or to `<release>`, any stable or pre-release tag name with or without its `v`
+(`v1.0.0`, `1.0.0`, `v1.5.0-alpha.1`). A release older than the current one is refused with the
 `downgrade` command to run instead.
 
 ```php
 bootgly kit downgrade [<release>] [--json] [--yes]
 ```
 
-Move the kit to the release just below the current one — or to `<release>`. A release newer than
-the current one is refused with the `upgrade` command to run instead. A kit that is on no release
-(and has no framework pin to be located by) must name the release.
+Move the kit to the previous stable release (or the previous tag when already on a pre-release) —
+or to `<release>`. A release newer than the current one is refused with the `upgrade` command to
+run instead. A kit that is on no release (and has no framework pin to be located by) must name the
+release.
 
 ```php
 bootgly kit boot [--resources] [--agents]
