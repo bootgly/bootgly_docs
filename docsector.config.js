@@ -3,6 +3,10 @@
  *
  * @see https://github.com/docsector/docsector-reader
  */
+
+// @ Context7 Ask — the one source of the agent search endpoint (and its site key)
+const CONTEXT7_ASK_ENDPOINT = 'https://context7.com/api/v2/ask?siteKey=ask_4c7658891898ea48d9969c4c'
+
 export default {
   // @ Branding
   branding: {
@@ -353,6 +357,18 @@ export default {
       },
       stream: true
     }
+  },
+
+  // @ Agent search endpoint: verification meta, hidden note, llms.txt and .md
+  //   Search sections, rel="search" Link header — all from the endpoint
+  agentSearch: {
+    endpoint: CONTEXT7_ASK_ENDPOINT,
+    verification: {
+      name: 'context7-site-verification',
+      content: new URL(CONTEXT7_ASK_ENDPOINT).searchParams.get('siteKey')
+    },
+    attribute: 'data-context7-ask',
+    title: 'Search docs.bootgly.com'
   },
 
   // @ Homepage Link headers for agent discovery (optional)
