@@ -92,6 +92,31 @@ export default {
         }
       },
       book: 'guide',
+      menu: {},
+      subpages: {
+        showcase: false
+      }
+    },
+    data: {
+      'en-US': {
+        title: 'Kit CLI'
+      },
+      'pt-BR': {
+        title: 'CLI do Kit'
+      }
+    }
+  },
+  '/docker': {
+    config: {
+      icon: 'view_in_ar',
+      status: 'done',
+      meta: {
+        description: {
+          'en-US': 'Run the Bootgly kit image, build your own on the framework image, and benchmark against other frameworks — all with Docker.',
+          'pt-BR': 'Rode a imagem do kit Bootgly, construa a sua sobre a imagem do framework e compare com outros frameworks — tudo com Docker.'
+        }
+      },
+      book: 'guide',
       menu: {
         separators: {
           lineBottom: true
@@ -103,10 +128,10 @@ export default {
     },
     data: {
       'en-US': {
-        title: 'Kit CLI'
+        title: 'Docker'
       },
       'pt-BR': {
-        title: 'CLI do Kit'
+        title: 'Docker'
       }
     }
   },
@@ -993,32 +1018,6 @@ export default {
       },
       'pt-BR': {
         title: 'Seeders de banco'
-      }
-    }
-  },
-
-  '/docker': {
-    config: {
-      icon: 'view_in_ar',
-      status: 'done',
-      meta: {
-        description: {
-          'en-US': 'Run the Bootgly kit image, build your own on the framework image, and benchmark against other frameworks — all with Docker.',
-          'pt-BR': 'Rode a imagem do kit Bootgly, construa a sua sobre a imagem do framework e compare com outros frameworks — tudo com Docker.'
-        }
-      },
-      book: 'guide',
-      menu: {},
-      subpages: {
-        showcase: false
-      }
-    },
-    data: {
-      'en-US': {
-        title: 'Docker'
-      },
-      'pt-BR': {
-        title: 'Docker'
       }
     }
   },
