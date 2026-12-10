@@ -96,16 +96,44 @@ curl -sk --http1.1 https://127.0.0.1:8443/ -w '\n%{http_version}\n'
 # 1.1
 ```
 
-Para servir apenas HTTP/1.x — sem `h2` no anúncio ALPN E sem prior knowledge em texto
-claro — desligue explicitamente:
+## Escolher os protocolos aceitos
+
+O enum `Bootgly\WPI\Modules\HTTP\Protocols` seleciona em `Configs(protocols:)` o que a porta
+atende:
+
+- `Protocols::Auto` (padrão) — HTTP/1.x e HTTP/2 na mesma porta (ALPN `h2,http/1.1` sobre
+  TLS; prior knowledge `h2c` em texto claro).
+- `Protocols::HTTP1` — apenas HTTP/1.x, sem `h2` no anúncio ALPN e sem sondagem de
+  preface em texto claro.
+- `Protocols::HTTP2` — exclusivo HTTP/2 (`h2` no anúncio ALPN por padrão e decodificação
+  direta em `Decoder_HTTP2`). Bytes em texto claro que não formam um preface HTTP/2
+  recebem `GOAWAY(PROTOCOL_ERROR)` na hora, em vez de caírem no parser HTTP/1.1.
+
+> **Nota sobre ALPN sobre TLS**: uma conexão TLS em `Protocols::Auto` onde o cliente
+> negociou `http/1.1` (ou nenhum protocolo) via ALPN **não** muda para HTTP/2 ao receber
+> um preface na primeira leitura (RFC 9113 §3.2).
 
 ```php
+use Bootgly\WPI\Modules\HTTP\Protocols;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Configs;
+
+// Apenas HTTP/2 (ex.: porta h2c dedicada ou listener TLS exclusivo)
+$HTTP_Server_CLI->configure(
+   new Configs(
+      host: '0.0.0.0',
+      port: 8082,
+      workers: 8,
+      protocols: Protocols::HTTP2
+   )
+);
+
+// Apenas HTTP/1.x (sem h2 no ALPN e sem prior knowledge em texto claro)
 $HTTP_Server_CLI->configure(
    new Configs(
       host: '0.0.0.0',
       port: 8080,
       workers: 8,
-      enableHTTP2: false
+      protocols: Protocols::HTTP1
    )
 );
 ```
@@ -183,7 +211,7 @@ new Bootgly\WPI\Nodes\HTTP_Server_CLI\Configs(
    port: 8080,
    workers: 8,
    secure: null,
-   enableHTTP2: null
+   protocols: null
    // ...
 )
 ```
@@ -192,12 +220,25 @@ O Configs do servidor entregue ao `configure()` — somente argumentos nomeados 
 guarda `Bootgly\ABI\Argument`, então uma chamada posicional lança um `TypeError`). A lista completa
 de campos está na página [HTTP Server CLI](/manual/WPI/HTTP/HTTP_Server_CLI/#referência).
 
-`enableHTTP2` é o interruptor único do HTTP/2. `null`/`true` (padrão) serve HTTP/2 nos
-dois caminhos: o ALPN anuncia `h2,http/1.1` sempre que `secure` estiver definido, e o
-preface de prior knowledge em texto claro é aceito. `false` torna o servidor
-HTTP/1.x-only — sem `h2` no ALPN e com a sondagem do preface desligada. Uma chave
-`alpn_protocols` custom dentro de `secure` tem precedência sobre o anúncio padrão. O
-valor resolvido é exposto em `HTTP_Server_CLI::$enableHTTP2`.
+`protocols` recebe `Bootgly\WPI\Modules\HTTP\Protocols` (ou `null`, que resolve para `Protocols::Auto`):
+
+- `Protocols::Auto` (padrão) — serve HTTP/1.x e HTTP/2: o ALPN anuncia `h2,http/1.1` sempre que
+  `secure` (ou `AutoTLS`) estiver definido, e o preface de prior knowledge é aceito **somente em
+  texto claro** (RFC 9113 §3.2/§3.3).
+- `Protocols::HTTP1` — serve apenas HTTP/1.x, sem `h2` no ALPN e sem sondagem de prior knowledge.
+- `Protocols::HTTP2` — serve apenas HTTP/2: o ALPN anuncia `h2` por padrão e todas as conexões entram
+  direto no `Decoder_HTTP2`, respondendo `GOAWAY(PROTOCOL_ERROR)` a prefaces inválidos em texto
+  claro e em TLS.
+
+Uma chave `alpn_protocols` custom dentro de `secure` tem precedência sobre o anúncio padrão em
+`Protocols::Auto`; `Protocols::HTTP2` rejeita qualquer `alpn_protocols` diferente de `'h2'` na
+construção do `Configs`, e rejeita conexões criptografadas que não negociaram `h2` via ALPN com
+`GOAWAY(PROTOCOL_ERROR)` em vez de promover via prior knowledge. O modo resolvido é exposto em
+`HTTP_Server_CLI::$protocols`.
+
+> `enableHTTP2` (`null|bool`) está **deprecado desde `1.5.0`** (removido na `2.0.0`): use `protocols:`
+> (`enableHTTP2: false` mapeia para `Protocols::HTTP1`). Passar `protocols:` e `enableHTTP2:` juntos
+> lança `InvalidArgumentException`.
 
 ### Estáticos de `Decoders\Decoder_HTTP2`
 

@@ -450,6 +450,7 @@ public function __construct (
    null|string $user = null,
    null|string $group = null,
    null|AutoTLS $AutoTLS = null,
+   null|Protocols $protocols = null,
    null|bool $enableHTTP2 = null,
    null|string $health = '/health',
    null|int $maxConnections = null,
@@ -469,7 +470,7 @@ public function __construct (
 )
 ```
 
-Extends `HTTP_Server_CLI\Configs` and carries every one of its options — the worker memory budget and worker recycling included — with the Web platform defaults filled in (`host`, `port` and `workers` fall back instead of being required), plus the three shell concerns; `App->configure()` forwards them all to the server. Named arguments only — the first slot is the `Bootgly\ABI\Argument` guard, so a positional call raises a `TypeError`. Throws `InvalidArgumentException` at `new` when both `secure` and `AutoTLS` are given, on a recycling option out of range (a negative `maxRequests` or `maxMemory`, a `jitter` outside `0`–`1`, a `maxMemory` size that does not parse), on a `Middlewares` entry that is not a `Middleware`, or on a `Resources` value that is not a Closure keyed by name.
+Extends `HTTP_Server_CLI\Configs` and carries every one of its options — the worker memory budget and worker recycling included — with the Web platform defaults filled in (`host`, `port` and `workers` fall back instead of being required), plus the three shell concerns; `App->configure()` forwards them all to the server. Named arguments only — the first slot is the `Bootgly\ABI\Argument` guard, so a positional call raises a `TypeError`. Throws `InvalidArgumentException` at `new` when both `secure` and `AutoTLS` are given, when both `protocols` and `enableHTTP2` are given (or a non-`'h2'` `alpn_protocols` is set with `Protocols::HTTP2`), on a recycling option out of range (a negative `maxRequests` or `maxMemory`, a `jitter` outside `0`–`1`, a `maxMemory` size that does not parse), on a `Middlewares` entry that is not a `Middleware`, or on a `Resources` value that is not a Closure keyed by name.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
@@ -480,7 +481,8 @@ Extends `HTTP_Server_CLI\Configs` and carries every one of its options — the w
 | `user` | `null\|string` | `null` | POSIX user name to demote the process to after binding. |
 | `group` | `null\|string` | `null` | POSIX group name to demote the process to after binding. |
 | `AutoTLS` | `null\|AutoTLS` | `null` | Automatic HTTPS via Let's Encrypt (ACME). Mutually exclusive with `secure`. See the [Auto-TLS](/guide/auto-tls) guide. |
-| `enableHTTP2` | `null\|bool` | `null` (= enabled) | `false` serves HTTP/1.x only. |
+| `protocols` | `null\|Protocols` | `null` (= `Protocols::Auto`) | Served HTTP protocol mode (`Protocols::Auto`, `Protocols::HTTP1`, or `Protocols::HTTP2`). |
+| `enableHTTP2` | `null\|bool` | `null` | Deprecated (`1.5.0`, removed in `2.0.0`): use `protocols`. `false` maps to `Protocols::HTTP1`; passing both throws `InvalidArgumentException`. |
 | `health` | `null\|string` | `'/health'` | Built-in health-check endpoint, answered before any middleware. `null` disables it. |
 | `maxConnections` | `null\|int` | `null` (= `10000`) | Maximum established connections per worker; `0` disables the limit. |
 | `maxConnectionsPerIP` | `null\|int` | `null` (= `0`) | Maximum established connections per client IP; `0` means unlimited. |

@@ -173,7 +173,7 @@ $Server->configure(
       secure: null,                    // null — plain HTTP; an array (or AutoTLS:) switches to https://
       user: null,                      // null — no privilege dropping
       group: null,
-      enableHTTP2: true,               // true (default) — h2 over ALPN and h2c prior knowledge
+      protocols: Protocols::Auto,      // Protocols::Auto (padrão) — h2 via ALPN e prior knowledge h2c
       health: null,                    // null — the built-in health endpoint is opt-in
       maxConnections: 10000,           // 10000 (default) — concurrent-connection ceiling per worker (0 = unlimited)
       maxConnectionsPerIP: 0,          // 0 (default, opt-in) — per-IP concurrent-connection ceiling
@@ -597,8 +597,8 @@ dois lança `InvalidArgumentException` na construção.
 
 O servidor fala HTTP/2 nativamente na mesma porta e rotas. Com `secure` definido, o ALPN
 anuncia `h2,http/1.1` automaticamente; em texto claro, clientes conectam com prior
-knowledge — sem configuração alguma (desligue o HTTP/2 por completo com
-`enableHTTP2: false` no Configs do servidor):
+knowledge — sem configuração alguma (restrinja a HTTP/1.x com `protocols: Protocols::HTTP1` ou
+dedique a porta a HTTP/2 com `protocols: Protocols::HTTP2` no Configs do servidor):
 
 ```bash
 curl -s --http2-prior-knowledge http://127.0.0.1:8080/ -w '%{http_version}\n'
@@ -1442,7 +1442,8 @@ O servidor em si. Somente argumentos nomeados — o primeiro slot do construtor 
 | `user` | `null\|string` | `null` | Nome do usuário POSIX para rebaixar o processo após o bind. |
 | `group` | `null\|string` | `null` | Nome do grupo POSIX para rebaixar o processo após o bind. |
 | `AutoTLS` | `null\|AutoTLS` | `null` | Ciclo de vida gerenciado do certificado (ACME): bootstrap, emissão em segundo plano, hot swap e renovação. Mutuamente exclusivo com `secure` — passar os dois lança `InvalidArgumentException`. Veja o guia [Auto-TLS](/guide/auto-tls). |
-| `enableHTTP2` | `null\|bool` | `null` (= habilitado) | `false` serve apenas HTTP/1.x — sem `h2` no anúncio ALPN e sem a sondagem do preface por prior knowledge em texto claro. Veja a página [HTTP/2](/manual/WPI/HTTP/HTTP_Server_CLI/HTTP2/). |
+| `protocols` | `null\|Protocols` | `null` (= `Protocols::Auto`) | Modo de protocolo HTTP servido (`Bootgly\WPI\Modules\HTTP\Protocols`): `Auto` (HTTP/1.x + HTTP/2), `HTTP1` (apenas HTTP/1.x), ou `HTTP2` (apenas HTTP/2 — ALPN `h2` e despacho direto em `Decoder_HTTP2`). Veja a página [HTTP/2](/manual/WPI/HTTP/HTTP_Server_CLI/HTTP2/). |
+| `enableHTTP2` | `null\|bool` | `null` | Deprecado (`1.5.0`, removido na `2.0.0`): use `protocols`. `false` mapeia para `Protocols::HTTP1`. Passar `protocols` e `enableHTTP2` juntos lança `InvalidArgumentException`. |
 | `health` | `null\|string` | `null` | Caminho do endpoint de health-check embutido (ex.: `'/health'`). Requisições GET/HEAD nesse caminho exato são respondidas antes do pipeline de middlewares, então nenhum middleware do usuário quebra um probe. `null` o mantém desligado. |
 | `maxConnections` | `null\|int` | `null` (= `10000`) | Número máximo de conexões estabelecidas simultaneamente **por worker**. Conexões aceitas além desse teto são imediatamente descartadas (aceitas e então fechadas) para limitar o uso de file descriptors e memória sob um DoS de inundação de conexões. `0` desativa o limite. Avaliado uma vez por accept — nunca no hot path por requisição. |
 | `maxConnectionsPerIP` | `null\|int` | `null` (= `0`) | Número máximo de conexões estabelecidas simultaneamente **de um único IP de origem**. Opcional: `0` significa ilimitado, porque um proxy reverso concentra todos os clientes em um único IP de origem — habilite apenas quando o IP do par é o cliente real. |
