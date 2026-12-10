@@ -1,11 +1,11 @@
 # Queues
 
 Bootgly ships a native, dependency-free job queue at `Bootgly\ACI\Queues`. Push slow work —
-emails, PDFs, image resizing, third-party API calls — out of the request and run it later in a
-separate worker process. Two drivers (File and Redis), retry with backoff, a dead-letter store
-and lifecycle events come built in. The File driver needs zero setup; the Redis driver speaks
-the protocol through Bootgly's own RESP codec (no Composer dependency, optional `ext-redis`
-fast-path).
+emails, PDFs, image resizing, third-party API calls — out of the request and run it later in
+supervised background worker processes. Three drivers (File, Redis and an in-memory Sync test
+driver), retry with backoff, a dead-letter store and lifecycle events come built in. The File
+driver needs zero setup; the Redis driver speaks the protocol through Bootgly's own RESP codec
+(no Composer dependency, optional `ext-redis` fast-path).
 
 > [!NOTE]
 > This is the **on-demand job queue** (run work as soon as a worker is free), distinct from the
@@ -68,21 +68,42 @@ $Queues = new Queues(['driver' => 'file']);
 $Queues->fetch('emails')->enqueue(new Job(SendEmail::class, ['to' => '...']));
 ```
 
-## Run the worker
+## Run supervised workers
 
 ```bash
-bootgly queue run            # drain the 'default' queue until SIGTERM/SIGINT
-bootgly queue run emails     # drain a named queue
-bootgly queue list           # print known queues and their ready counts
+bootgly queue run                                              # 1 supervised worker on 'default'
+bootgly queue run emails --workers=4 --memory=128M             # 4 workers, recycle cleanly at 128M
+bootgly queue run emails --workers=4 --stop-when-empty         # drain and exit 0 (batch / CI)
+bootgly queue run emails --drain=30 --sleep=0.1                # custom drain timeout & idle poll
+bootgly queue list                                             # print known queues and ready counts
 ```
 
-`queue run` reserves the next due job, runs its handler, and acknowledges it on success. A
-failure is retried with backoff and, once attempts are exhausted, moved to a dead-letter store —
-one bad job never kills the worker. It installs `SIGTERM`/`SIGINT` handlers for a graceful
-shutdown, and on boot recovers stale claims left by a previous crash.
+`queue run` hosts its worker processes under [`ACI\Process\Supervisor`](/guide/workers/overview/)
+(with each worker running on the portable `ACI\Events\Watcher` loop — zero `usleep()` polling
+and zero `WPI` dependency):
 
-Run several workers (even across hosts on Redis) for more throughput — the drivers claim each
-job atomically, so a job is never processed twice.
+- **Crash recovery**: if a worker dies mid-job (fatal error, `SIGKILL`, OOM), the supervisor
+  reforks its slot with exponential backoff, and the visibility-timeout reaper returns the
+  stale reserved job to ready so at-least-once delivery is preserved.
+- **Memory recycling (`--memory=SIZE`)**: parsed with `Bytes::parse()` (`128M`, `512MB`, `1G`,
+  matching server `maxMemory`). After completing the current job past the real-memory ceiling,
+  the worker exits cleanly with code `75` (`Supervisor::RECYCLE`) and is immediately replaced
+  without crash backoff.
+- **Graceful drain (`--drain=SECONDS`)**: on `SIGTERM`/`SIGINT`/`SIGQUIT`, each worker finishes
+  its in-flight job, leaves remaining queued jobs untouched and exits `0`; stragglers past the
+  drain budget are escalated to `SIGKILL`.
+- **Empty-queue termination (`--stop-when-empty`)**: workers exit `0` once no due job remains
+  and are not reforked, making batch and CI runs exit cleanly.
+- **Fork safety**: each worker builds its own `Queues` / `Driver` instance after `pcntl_fork()`,
+  so Redis sockets are never shared across workers.
+
+| Option | Default | Description |
+|---|---|---|
+| `--workers=N` | `1` | Number of supervised worker processes (`>= 1`) |
+| `--memory=SIZE` | `0` (off) | Real-memory ceiling per worker (`Bytes::parse()`, e.g. `128M`, `512MB`, `1G`) |
+| `--stop-when-empty` | off | Exit cleanly with status `0` once the queue has no due job |
+| `--drain=SECONDS` | `30` | Graceful drain timeout in seconds before `SIGKILL` escalation |
+| `--sleep=SECONDS` | `0.1` | Idle poll interval in seconds on the `Watcher` loop |
 
 ## Configure retries, backoff and drivers
 
@@ -94,7 +115,7 @@ without it, sensible defaults run):
 use Bootgly\ACI\Queues\Backoffs;
 
 return [
-   'driver'     => 'file',                 // 'file' (default) or 'redis'
+   'driver'     => 'file',                 // 'file' (default), 'redis', or 'sync' (tests)
    'attempts'   => 3,                      // tries before a job is dead-lettered
    'backoff'    => Backoffs::Exponential,  // Fixed | Linear | Exponential
    'base'       => 10,                     // backoff base, in seconds
@@ -154,6 +175,31 @@ Queues::push($Job, 'emails');
 |---|---|---|---|
 | **File** (default) | none | one host | zero-config, single host; atomic-rename claim under `storage/queues/<name>/` |
 | **Redis** | a Redis server | cross-host | many workers / hosts; `ZADD`/`ZREM` claim, `O(log N)` per op, one round-trip |
+| **Sync** | none | in-process | tests and local verification; executes jobs synchronously inside `enqueue()` without disk or Redis |
+
+### Test synchronously without a worker process
+
+Select `'driver' => 'sync'` in tests to run every enqueued job synchronously in memory with
+the same retry, dead-letter and event semantics (`Dispatch` → `Failed` / `Processed`) as
+`Worker`:
+
+```php
+use Bootgly\ACI\Queues;
+use Bootgly\ACI\Queues\Drivers\Sync;
+use Bootgly\ACI\Queues\Job;
+
+$Queues = new Queues(['driver' => 'sync', 'attempts' => 2]);
+$Queues->fetch('emails')->enqueue(new Job(SendEmail::class, ['to' => 'test@example.com']));
+
+/** @var Sync $Driver */
+$Driver = $Queues->Drivers->fetch();
+$processed = $Driver->Processed['emails'] ?? []; // completed jobs
+$failed = $Driver->Failed['emails'] ?? [];       // dead-lettered jobs after exhausting attempts
+```
+
+The `Sync` driver is registered through the same `Drivers` registry seam (`'sync'`) and
+never propagates handler exceptions out of `enqueue()` — exhausted jobs are dead-lettered in
+`$Driver->Failed` and announced via `Events::Failed` with `$willRetry === false`.
 
 The File driver scans the ready directory per reserve (`O(N·log N)`), which is fine for modest
 backlogs; prefer **Redis** when a single queue holds a large backlog or workers span hosts.
@@ -186,11 +232,13 @@ Emitter::$Instance->listen(Events::Failed,    function (Emission $E) {
 
 | Event | When | Payload |
 |---|---|---|
-| `Dispatch` | a job was enqueued | `$queue`, `Job` |
+| `Dispatch` | a job was stored (or before synchronous execution) | `$queue`, `Job` |
 | `Processed` | a job ran successfully | `Job`, `$durationMs` (float) |
 | `Failed` | a job threw | `Job`, `Throwable`, `$willRetry` (bool) |
 
-See the **[Events](/guide/events/overview/)** guide for the full bus API.
+`Queues\Events` implements `Observing`: a listener that throws is reported through
+`Throwables::notify()` and never aborts or re-executes a completed job. See the
+**[Events](/guide/events/overview/)** guide for the full bus API.
 
 ## Security
 
@@ -212,19 +260,24 @@ never appears as a stack-trace argument. See [Redaction](/manual/Bootgly/essenti
 - **Job** — `Queues\Job(class-string $Handler, array $payload = [])`: read-only `$Handler`,
   `$payload`, `$attempts`, `$available`, `$id`; `attempt()`, `postpone(int $timestamp)`.
 - **Handler** — `Queues\Handler`: `handle(Job $Job): void`.
-- **Worker** — `Queues\Worker(Queue, Config)`: `tick(): bool` (process one job). Driven by the
-  `QueueCommand` (`bootgly queue run|list`).
-- **Drivers** — `Queues\Drivers` registry (`'file'`, `'redis'`); `register(name, class)` plugs in
-  a custom driver. Both implement `Queues\Driver`.
+- **Worker** — `Queues\Worker(Queue, Config)`: `tick(): bool` (process one job),
+  `run(float $sleep = 0.1, float $recover = 10.0, int|string $memory = 0, bool $stopWhenEmpty = false, null|Watcher $Loop = null): int`
+  (long-running consume loop over `ACI\Events\Watcher`, returning `0` or `Supervisor::RECYCLE`),
+  and `stop(): void`. Driven under `ACI\Process\Supervisor` by `QueueCommand`
+  (`bootgly queue run|list`).
+- **Drivers** — `Queues\Drivers` registry (`'file'`, `'redis'`, `'sync'`);
+  `register(name, class)` plugs in a custom driver. All implement `Queues\Driver`.
 - **Enums** — `Queues\Backoffs` (`Fixed`, `Linear`, `Exponential`) and `Queues\Events`
-  (`Dispatch`, `Processed`, `Failed`).
+  (`Dispatch`, `Processed`, `Failed`, implementing `Observing`).
 - **WPI adapter** — the `Bootgly\WPI\Queues` facade (`dispatch()`, `push()`, `boot()`) over
   `WPI\Queues\Messenger`.
-- **Layering** — `ACI\Queues` depends only on the ABI (`IO/FS`, `Data/RESP`, events); the CLI
-  worker and the `WPI\Queues` adapter consume it — no `ACI → WPI` back-dependency.
+- **Layering** — `ACI\Queues` depends only on `ABI` and earlier `ACI` roots (`Events`,
+  `Process`); the CLI worker and the `WPI\Queues` adapter consume it — zero `ACI → WPI`
+  dependency.
 
 ## Next references
 
+- **[Background Workers](/guide/workers/overview/)** - portable `Watcher` loop, `Process\Supervisor` and process lifecycle verbs.
 - **[Scheduler](/guide/scheduler/overview/)** - run wall-clock cron jobs with a worker command.
 - **[Events](/guide/events/overview/)** - the full event bus API (`Emission`, priorities).
 - **[Cache](/guide/cache/overview/)** - File/APCu/Shared/Redis caching over the same RESP codec.

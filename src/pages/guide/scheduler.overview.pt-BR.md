@@ -120,11 +120,12 @@ bootgly schedule run    # inicia o loop do worker alinhado ao minuto
 bootgly schedule list   # lista os jobs registrados e a próxima execução
 ```
 
-`schedule run` recupera execuções perdidas uma vez, depois despacha cada job cujo cron casa
-com o minuto atual, alinhado ao limite de minuto do relógio. Instala handlers de
-`SIGTERM`/`SIGINT` para um desligamento gracioso — o loop termina o minuto corrente e para
-de forma limpa. Cada job roda dentro de um `try/catch (\Throwable)`, então um job que falha
-nunca derruba o worker.
+`schedule run` roda sobre o loop portável [`ACI\Events\Watcher`](/guide/workers/overview/):
+recupera execuções perdidas uma vez e agenda cada tick exatamente para o próximo limite de
+minuto do relógio (zero polling com `sleep()`). Captura `SIGTERM`/`SIGINT`/`SIGQUIT` para
+desligamento gracioso imediato — o minuto em execução termina e o worker para de forma limpa.
+Cada job roda dentro de um `try/catch (\Throwable)`, então um job que falha nunca derruba o
+worker.
 
 ```text
 $ bootgly project App schedule list
@@ -191,6 +192,7 @@ Veja o guia **[Events](/guide/events/overview/)** para a API completa do barrame
 
 ## Próximas referências
 
+- **[Workers em Background](/guide/workers/overview/)** - loop portável `Watcher` e `Process\Supervisor`.
 - **[Cache](/guide/cache/overview/)** - limpe ou aqueça caches a partir de um job agendado.
 - **[Configuration](/guide/configuration/overview/)** - carregue configs por escopo e `.env`.
 - **[Performance](/guide/performance/overview/)** - ajuste workers, pools e concorrência.

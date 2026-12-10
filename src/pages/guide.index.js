@@ -501,11 +501,11 @@ export default {
       icon: 'queue',
       status: 'done',
       version: 'v0.17.0',
-      updated: ['v0.19.0', 'v1.0.0', 'v1.1.0', 'v1.4.0'],
+      updated: ['v0.19.0', 'v1.0.0', 'v1.1.0', 'v1.4.0', 'v1.5.0'],
       meta: {
         description: {
-          'en-US': 'Enqueue background jobs and run workers — File or Redis drivers, retry/backoff, dead-letter, the queue worker command and lifecycle events.',
-          'pt-BR': 'Enfileire jobs em background e rode workers — drivers File ou Redis, retry/backoff, dead-letter, comando de worker e eventos de ciclo de vida.'
+          'en-US': 'Enqueue background jobs and run supervised multi-worker consumers — File, Redis and Sync test drivers, memory recycle, stop-when-empty, retry/backoff, dead-letter and lifecycle events.',
+          'pt-BR': 'Enfileire jobs em background e rode workers supervisionados — drivers File, Redis e Sync para testes, reciclagem por memória, stop-when-empty, retry/backoff, dead-letter e eventos de ciclo de vida.'
         }
       },
       book: 'guide',
@@ -524,16 +524,43 @@ export default {
     }
   },
 
+  '/workers': {
+    config: {
+      icon: 'engineering',
+      status: 'done',
+      version: 'v1.5.0',
+      meta: {
+        description: {
+          'en-US': 'Run long-running background workers outside WPI: the portable Watcher loop (timers, signals, stream readiness, Fibers), Process\\Supervisor (reap/refork, backoff, recycle, graceful drain) and consolidated Process lifecycle verbs.',
+          'pt-BR': 'Rode workers de longa duração fora de WPI: o loop portável Watcher (timers, sinais, prontidão de streams, Fibers), Process\\Supervisor (reap/refork, backoff, reciclagem, graceful drain) e verbos consolidados de ciclo de vida em Process.'
+        }
+      },
+      book: 'guide',
+      menu: {},
+      subpages: {
+        showcase: false
+      }
+    },
+    data: {
+      'en-US': {
+        title: 'Background Workers'
+      },
+      'pt-BR': {
+        title: 'Workers em Background'
+      }
+    }
+  },
+
   '/scheduler': {
     config: {
       icon: 'schedule',
       status: 'done',
       version: 'v0.17.0',
-      updated: ['v0.19.0', 'v1.0.0'],
+      updated: ['v0.19.0', 'v1.0.0', 'v1.5.0'],
       meta: {
         description: {
-          'en-US': 'Schedule cron-style jobs with repeat(), overlap locks, missed-run recovery, a worker command and lifecycle events.',
-          'pt-BR': 'Agende jobs no estilo cron com repeat(), locks de sobreposição, recuperação de execuções perdidas, comando worker e eventos de ciclo de vida.'
+          'en-US': 'Schedule cron-style jobs with repeat(), overlap locks, missed-run recovery, a Watcher-driven worker command and lifecycle events.',
+          'pt-BR': 'Agende jobs no estilo cron com repeat(), locks de sobreposição, recuperação de execuções perdidas, comando worker sobre Watcher e eventos de ciclo de vida.'
         }
       },
       book: 'guide',

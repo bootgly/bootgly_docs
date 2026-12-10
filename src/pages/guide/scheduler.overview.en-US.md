@@ -120,11 +120,11 @@ bootgly schedule run    # start the minute-aligned worker loop
 bootgly schedule list   # print registered jobs and their next run
 ```
 
-`schedule run` recovers missed runs once, then ticks every job whose cron matches the
-current minute, aligned to the wall-clock minute boundary. It installs `SIGTERM`/`SIGINT`
-handlers for a graceful shutdown — the loop finishes the current minute and stops cleanly.
-Each job runs inside a `try/catch (\Throwable)`, so one failing job can never kill the
-worker.
+`schedule run` runs on the portable [`ACI\Events\Watcher`](/guide/workers/overview/) loop: it
+recovers missed runs once, then defers each tick to the exact wall-clock minute boundary (zero
+`sleep()` polling). It traps `SIGTERM`/`SIGINT`/`SIGQUIT` for immediate graceful shutdown — any
+running minute finishes and the worker stops cleanly. Each job runs inside a
+`try/catch (\Throwable)`, so one failing job can never kill the worker.
 
 ```text
 $ bootgly project App schedule list
@@ -188,6 +188,7 @@ priorities, propagation).
 
 ## Next references
 
+- **[Background Workers](/guide/workers/overview/)** - portable `Watcher` loop and `Process\Supervisor`.
 - **[Cache](/guide/cache/overview/)** - prune or warm caches from a scheduled job.
 - **[Configuration](/guide/configuration/overview/)** - load scoped configs and `.env` values.
 - **[Performance](/guide/performance/overview/)** - tune workers, pools and concurrency.

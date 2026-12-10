@@ -2,10 +2,11 @@
 
 O Bootgly traz uma fila de jobs nativa e sem dependências em `Bootgly\ACI\Queues`. Tire trabalho
 lento — e-mails, PDFs, redimensionamento de imagens, chamadas a APIs externas — de dentro da
-requisição e rode depois em um processo worker separado. Dois drivers (File e Redis), retry com
-backoff, um armazenamento dead-letter e eventos de ciclo de vida já vêm embutidos. O driver File
-não exige nenhuma configuração; o driver Redis fala o protocolo pelo próprio codec RESP do
-Bootgly (sem dependência via Composer, com fast-path opcional por `ext-redis`).
+requisição e rode depois em processos worker supervisionados em background. Três drivers
+(File, Redis e o driver de teste síncrono em memória Sync), retry com backoff, um
+armazenamento dead-letter e eventos de ciclo de vida já vêm embutidos. O driver File não exige
+nenhuma configuração; o driver Redis fala o protocolo pelo próprio codec RESP do Bootgly (sem
+dependência via Composer, com fast-path opcional por `ext-redis`).
 
 > [!NOTE]
 > Esta é a **fila de jobs sob demanda** (roda o trabalho assim que um worker estiver livre),
@@ -69,21 +70,42 @@ $Queues = new Queues(['driver' => 'file']);
 $Queues->fetch('emails')->enqueue(new Job(SendEmail::class, ['to' => '...']));
 ```
 
-## Rode o worker
+## Rode workers supervisionados
 
 ```bash
-bootgly queue run            # drena a fila 'default' até SIGTERM/SIGINT
-bootgly queue run emails     # drena uma fila nomeada
-bootgly queue list           # lista as filas conhecidas e suas contagens de prontos
+bootgly queue run                                              # 1 worker supervisionado na fila 'default'
+bootgly queue run emails --workers=4 --memory=128M             # 4 workers, recicla limpo em 128M
+bootgly queue run emails --workers=4 --stop-when-empty         # drena e sai com 0 (batch / CI)
+bootgly queue run emails --drain=30 --sleep=0.1                # timeout de drain e intervalo ocioso
+bootgly queue list                                             # lista as filas conhecidas e contagens
 ```
 
-`queue run` reserva o próximo job devido, roda seu handler e o confirma em caso de sucesso. Uma
-falha é repetida com backoff e, esgotadas as tentativas, movida para um armazenamento dead-letter
-— um job ruim nunca derruba o worker. Instala handlers de `SIGTERM`/`SIGINT` para desligamento
-gracioso e, no boot, recupera reivindicações órfãs deixadas por um crash anterior.
+`queue run` hospeda seus processos worker sob [`ACI\Process\Supervisor`](/guide/workers/overview/)
+(com cada worker rodando sobre o loop portável `ACI\Events\Watcher` — zero polling com
+`usleep()` e zero dependência de `WPI`):
 
-Rode vários workers (até em hosts diferentes com Redis) para mais throughput — os drivers
-reivindicam cada job de forma atômica, então um job nunca é processado duas vezes.
+- **Recuperação de crash**: se um worker morrer no meio de um job (erro fatal, `SIGKILL`, OOM),
+  o supervisor refaz o fork do slot com backoff exponencial, e o reaper de *visibility timeout*
+  devolve o job reservado expirado para pronto preservando a entrega *at-least-once*.
+- **Reciclagem por memória (`--memory=SIZE`)**: interpretado com `Bytes::parse()` (`128M`,
+  `512MB`, `1G`, idêntico a `maxMemory` dos servidores). Ao ultrapassar o teto de memória real
+  após concluir o job atual, o worker encerra de forma limpa com código `75`
+  (`Supervisor::RECYCLE`) e é substituído imediatamente sem backoff de crash.
+- **Graceful drain (`--drain=SECONDS`)**: em `SIGTERM`/`SIGINT`/`SIGQUIT`, cada worker conclui
+  o job em voo, mantém o restante na fila intacto e sai com `0`; workers presos além do prazo
+  são escalados para `SIGKILL`.
+- **Encerramento em fila vazia (`--stop-when-empty`)**: workers saem com `0` quando não há job
+  devido e não são reforkados, permitindo execuções em batch e CI encerrarem de forma limpa.
+- **Segurança pós-fork**: cada worker cria sua própria instância de `Queues` / `Driver` após o
+  `pcntl_fork()`, garantindo que sockets Redis nunca sejam compartilhados entre workers.
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `--workers=N` | `1` | Número de processos worker supervisionados (`>= 1`) |
+| `--memory=SIZE` | `0` (desligado) | Teto de memória real por worker (`Bytes::parse()`, ex.: `128M`, `512MB`, `1G`) |
+| `--stop-when-empty` | desligado | Encerra de forma limpa com código `0` assim que não houver job devido |
+| `--drain=SECONDS` | `30` | Timeout de *graceful drain* em segundos antes de `SIGKILL` |
+| `--sleep=SECONDS` | `0.1` | Intervalo de poll ocioso em segundos no loop `Watcher` |
 
 ## Configure tentativas, backoff e drivers
 
@@ -95,7 +117,7 @@ rodam padrões sensatos):
 use Bootgly\ACI\Queues\Backoffs;
 
 return [
-   'driver'     => 'file',                 // 'file' (padrão) ou 'redis'
+   'driver'     => 'file',                 // 'file' (padrão), 'redis' ou 'sync' (testes)
    'attempts'   => 3,                      // tentativas antes de um job virar dead-letter
    'backoff'    => Backoffs::Exponential,  // Fixed | Linear | Exponential
    'base'       => 10,                     // base do backoff, em segundos
@@ -155,6 +177,31 @@ Queues::push($Job, 'emails');
 |---|---|---|---|
 | **File** (padrão) | nenhum | um host | sem config, host único; reivindicação por rename atômico em `storage/queues/<name>/` |
 | **Redis** | um servidor Redis | cross-host | muitos workers / hosts; reivindicação `ZADD`/`ZREM`, `O(log N)` por op, um round-trip |
+| **Sync** | nenhum | em processo | testes e verificação local; executa jobs sincronamente dentro de `enqueue()` sem disco nem Redis |
+
+### Teste sincronamente sem processo worker
+
+Selecione `'driver' => 'sync'` nos testes para rodar cada job enfileirado sincronamente em
+memória com a mesma semântica de retry, dead-letter e eventos (`Dispatch` → `Failed` /
+`Processed`) do `Worker`:
+
+```php
+use Bootgly\ACI\Queues;
+use Bootgly\ACI\Queues\Drivers\Sync;
+use Bootgly\ACI\Queues\Job;
+
+$Queues = new Queues(['driver' => 'sync', 'attempts' => 2]);
+$Queues->fetch('emails')->enqueue(new Job(SendEmail::class, ['to' => 'test@example.com']));
+
+/** @var Sync $Driver */
+$Driver = $Queues->Drivers->fetch();
+$processed = $Driver->Processed['emails'] ?? []; // jobs concluídos
+$failed = $Driver->Failed['emails'] ?? [];       // jobs em dead-letter após esgotar tentativas
+```
+
+O driver `Sync` é registrado pelo mesmo seam `Drivers` (`'sync'`) e nunca propaga exceções
+de handler para fora de `enqueue()` — jobs esgotados vão para `$Driver->Failed` e são
+anunciados via `Events::Failed` com `$willRetry === false`.
 
 O driver File varre o diretório de prontos a cada reserve (`O(N·log N)`), o que serve para
 backlogs modestos; prefira **Redis** quando uma fila acumula um backlog grande ou os workers
@@ -190,11 +237,13 @@ Emitter::$Instance->listen(Events::Failed,    function (Emission $E) {
 
 | Evento | Quando | Payload |
 |---|---|---|
-| `Dispatch` | um job foi enfileirado | `$queue`, `Job` |
+| `Dispatch` | um job foi armazenado (ou antes da execução síncrona) | `$queue`, `Job` |
 | `Processed` | um job rodou com sucesso | `Job`, `$durationMs` (float) |
 | `Failed` | um job lançou exceção | `Job`, `Throwable`, `$willRetry` (bool) |
 
-Veja o guia de **[Eventos](/guide/events/overview/)** para a API completa do barramento.
+`Queues\Events` implementa `Observing`: um listener que lança exceção é reportado via
+`Throwables::notify()` e nunca interrompe nem reexecuta um job concluído. Veja o guia de
+**[Eventos](/guide/events/overview/)** para a API completa do barramento.
 
 ## Segurança
 
@@ -217,19 +266,23 @@ aparece como argumento de stack trace. Veja [Redação](/manual/Bootgly/essentia
 - **Job** — `Queues\Job(class-string $Handler, array $payload = [])`: somente-leitura `$Handler`,
   `$payload`, `$attempts`, `$available`, `$id`; `attempt()`, `postpone(int $timestamp)`.
 - **Handler** — `Queues\Handler`: `handle(Job $Job): void`.
-- **Worker** — `Queues\Worker(Queue, Config)`: `tick(): bool` (processa um job). Conduzido pelo
+- **Worker** — `Queues\Worker(Queue, Config)`: `tick(): bool` (processa um job),
+  `run(float $sleep = 0.1, float $recover = 10.0, int|string $memory = 0, bool $stopWhenEmpty = false, null|Watcher $Loop = null): int`
+  (loop de consumo de longa duração sobre `ACI\Events\Watcher`, retornando `0` ou
+  `Supervisor::RECYCLE`) e `stop(): void`. Conduzido sob `ACI\Process\Supervisor` pelo
   `QueueCommand` (`bootgly queue run|list`).
-- **Drivers** — registro `Queues\Drivers` (`'file'`, `'redis'`); `register(name, class)` pluga um
-  driver custom. Ambos implementam `Queues\Driver`.
+- **Drivers** — registro `Queues\Drivers` (`'file'`, `'redis'`, `'sync'`);
+  `register(name, class)` pluga um driver custom. Todos implementam `Queues\Driver`.
 - **Enums** — `Queues\Backoffs` (`Fixed`, `Linear`, `Exponential`) e `Queues\Events`
-  (`Dispatch`, `Processed`, `Failed`).
+  (`Dispatch`, `Processed`, `Failed`, implementando `Observing`).
 - **Adaptador WPI** — a facade `Bootgly\WPI\Queues` (`dispatch()`, `push()`, `boot()`) sobre
   `WPI\Queues\Messenger`.
-- **Camadas** — `ACI\Queues` depende apenas da ABI (`IO/FS`, `Data/RESP`, eventos); o worker CLI
-  e o adaptador `WPI\Queues` o consomem — sem back-dependency `ACI → WPI`.
+- **Camadas** — `ACI\Queues` depende apenas da `ABI` e de raízes `ACI` anteriores (`Events`,
+  `Process`); o worker CLI e o adaptador `WPI\Queues` o consomem — zero dependência `ACI → WPI`.
 
 ## Próximas referências
 
+- **[Workers em Background](/guide/workers/overview/)** - loop portável `Watcher`, `Process\Supervisor` e verbos de ciclo de vida de processo.
 - **[Scheduler](/guide/scheduler/overview/)** - rode jobs cron por relógio com um comando worker.
 - **[Eventos](/guide/events/overview/)** - a API completa do barramento de eventos (`Emission`, prioridades).
 - **[Cache](/guide/cache/overview/)** - cache File/APCu/Shared/Redis sobre o mesmo codec RESP.
