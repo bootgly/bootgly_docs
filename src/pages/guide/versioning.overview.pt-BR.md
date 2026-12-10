@@ -67,7 +67,7 @@ está marcada `@internal`, pode mudar em qualquer release.
 | --- | --- | --- |
 | Minor `1.x` mais recente | ✅ | ✅ |
 | Minors `1.x` anteriores | ❌ | ❌ — atualize para a minor mais recente |
-| Pré-releases `-beta` / `-rc` | até sair a release que precedem | até sair a release que precedem |
+| Pré-releases `-alpha` / `-beta` / `-rc` | até sair a release que precedem | até sair a release que precedem |
 | `0.x` | ❌ | ❌ |
 
 As correções saem como **patches da minor mais recente**; não há backports. Como uma atualização
@@ -80,9 +80,19 @@ versão do PHP que o framework ainda suporta é uma mudança major; adotar uma n
 
 ## Pré-releases
 
-Tags `-beta.N` e `-rc.N` precedem uma release e não carregam promessa de compatibilidade entre
-si. Só são suportadas até sair a release que precedem. No Docker Hub uma pré-release nunca move
-`latest` nem os aliases `1`/`1.x` — só a tag exata e o alias de canal `beta`/`rc`.
+Pré-releases seguem o [Semantic Versioning 2.0.0 §9](https://semver.org/#spec-item-9) e precedem
+uma release MINOR (`X.Y.0`) ou MAJOR (`X.0.0`) — releases PATCH nunca têm pré-releases. São sempre
+numeradas (`N >= 1`) em três estágios:
+
+| Estágio | Exemplo | Escopo e expectativas |
+| --- | --- | --- |
+| **Alpha** | `1.5.0-alpha.1` | Escopo parcial da milestone para validação antecipada e feedback. APIs novas introduzidas na milestone podem mudar sem aviso entre alphas. |
+| **Beta** | `1.5.0-beta.1` | Capacidades principais implementadas e em estabilização. Ajustes pontuais de API ainda são possíveis antes do congelamento de escopo. |
+| **Release Candidate** | `1.5.0-rc.1` | Escopo da milestone congelado. Apenas correções críticas de bugs e regressões antes de promover para a release estável. |
+
+Pré-releases não carregam promessa de compatibilidade entre si e só são suportadas até sair a
+release estável que precedem. No Docker Hub uma pré-release nunca move `latest` nem os aliases
+`1`/`1.x` — só a tag exata e o alias de canal `alpha`/`beta`/`rc`.
 
 Os repositórios de plataforma (`bootgly-console`, `bootgly-web`) e o kit inicial (`bootgly.kit`)
 são tagueados em sincronia com o framework e seguem as mesmas regras.
@@ -92,12 +102,13 @@ são tagueados em sincronia com o framework e seguem as mesmas regras.
 ### String de versão
 
 ```text
-{MAJOR}.{MINOR}.{PATCH}[-{beta|rc}.{N}]
+{MAJOR}.{MINOR}.{PATCH}                     # release estável (ex.: 1.4.14, 1.5.0, 2.0.0)
+{MAJOR}.{MINOR}.0-{alpha|beta|rc}.{N}       # pré-release MINOR / MAJOR (N >= 1; ex.: 1.5.0-alpha.1, 2.0.0-rc.1)
 ```
 
-A tag git carrega o prefixo `v` (`v1.2.3`); `BOOTGLY_VERSION` e as tags Docker não. Entre
-releases a `main` reporta o próximo alvo com o sufixo `-dev` (`1.3.0-dev`); essa string nunca é
-tagueada nem publicada.
+A tag git carrega o prefixo `v` (`v1.2.3`, `v1.5.0-alpha.1`); `BOOTGLY_VERSION` e as tags Docker
+não. Entre releases a `dev` reporta o próximo alvo com o sufixo `-dev` (`1.5.0-dev`); essa string
+nunca é tagueada nem publicada, e a `main` acompanha sempre a última release estável.
 
 ### Convenção de commits
 

@@ -66,7 +66,7 @@ documented, or is marked `@internal`, it may change in any release.
 | --- | --- | --- |
 | Latest `1.x` minor | ✅ | ✅ |
 | Older `1.x` minors | ❌ | ❌ — upgrade to the latest minor |
-| `-beta` / `-rc` pre-releases | until the release they precede ships | until the release they precede ships |
+| `-alpha` / `-beta` / `-rc` pre-releases | until the release they precede ships | until the release they precede ships |
 | `0.x` | ❌ | ❌ |
 
 Fixes ship as **patch releases of the latest minor**; there are no backports. Because a minor
@@ -79,10 +79,19 @@ the framework still supports is a major change; adopting a new one is a minor.
 
 ## Pre-releases
 
-`-beta.N` and `-rc.N` tags precede a release and carry no compatibility promise between one
-another. They are supported only until the release they precede ships. On Docker Hub a
-pre-release never moves `latest` or the `1`/`1.x` aliases — only the exact tag and the
-`beta`/`rc` channel alias.
+Pre-releases follow [Semantic Versioning 2.0.0 §9](https://semver.org/#spec-item-9) and precede a
+MINOR (`X.Y.0`) or MAJOR (`X.0.0`) release — PATCH releases never have pre-releases. They are
+always numbered (`N >= 1`) across three stages:
+
+| Stage | Example | Scope & expectations |
+| --- | --- | --- |
+| **Alpha** | `1.5.0-alpha.1` | Partial milestone scope for early validation and feedback. New APIs introduced in the milestone may change without notice between alphas. |
+| **Beta** | `1.5.0-beta.1` | Core capabilities implemented and stabilizing. Targeted API adjustments are still possible before feature freeze. |
+| **Release Candidate** | `1.5.0-rc.1` | Milestone scope frozen. Only critical bug and regression fixes before promoting to the stable release. |
+
+Pre-releases carry no compatibility promise between one another and are supported only until the
+stable release they precede ships. On Docker Hub a pre-release never moves `latest` or the
+`1`/`1.x` aliases — only the exact tag and the `alpha`/`beta`/`rc` channel alias.
 
 The platform repositories (`bootgly-console`, `bootgly-web`) and the starter kit
 (`bootgly.kit`) are tagged in lockstep with the framework and follow the same rules.
@@ -92,12 +101,13 @@ The platform repositories (`bootgly-console`, `bootgly-web`) and the starter kit
 ### Version string
 
 ```text
-{MAJOR}.{MINOR}.{PATCH}[-{beta|rc}.{N}]
+{MAJOR}.{MINOR}.{PATCH}                     # stable release (e.g. 1.4.14, 1.5.0, 2.0.0)
+{MAJOR}.{MINOR}.0-{alpha|beta|rc}.{N}       # MINOR / MAJOR pre-release (N >= 1; e.g. 1.5.0-alpha.1, 2.0.0-rc.1)
 ```
 
-The git tag carries a `v` prefix (`v1.2.3`); `BOOTGLY_VERSION` and Docker tags do not. Between
-releases `main` reports the next target with a `-dev` suffix (`1.3.0-dev`); that string is never
-tagged or published.
+The git tag carries a `v` prefix (`v1.2.3`, `v1.5.0-alpha.1`); `BOOTGLY_VERSION` and Docker tags
+do not. Between releases `dev` reports the next target with a `-dev` suffix (`1.5.0-dev`); that
+string is never tagged or published, and `main` always tracks the latest stable release.
 
 ### Commit convention
 

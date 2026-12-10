@@ -28,7 +28,7 @@ Referência.
 > Tags já publicadas nunca são reescritas: a `bootgly/bootgly:1.0.0-rc.1` mantém os bytes com
 > que foi publicada, e os dois workflows de release recusam sobrescrever uma tag de versão
 > exata. O que se move são as tags móveis — a `latest`, a `1` e a `1.0` do kit acompanham a
-> linha estável, e a `:rc` / `:beta` acompanham a pre-release mais nova do que aquele
+> linha estável, e a `:alpha` / `:beta` / `:rc` acompanham a pre-release mais nova do que aquele
 > repositório publica hoje —, então fixe uma versão exata se você precisa que uma imagem fique
 > onde está. A `:slim`, a `:full` e todas as `*-full` foram **deletadas** em 2026-09-04 e não
 > resolvem mais — um pull nelas falha de vez, em vez de entregar em silêncio uma variante cujo
@@ -539,7 +539,7 @@ O `<version>` abaixo é um placeholder para uma tag real — a `1.0.0` é a prim
 **depois** desta divisão: tudo até a `1.0.0-rc.1` é a imagem antiga, em formato de produto, e
 essas tags nunca são reescritas. Este repositório não publica `latest`, então o `FROM` sempre
 nomeia uma tag: uma versão exata (`bootgly/bootgly:1.0.0`) ou o major (`bootgly/bootgly:1`),
-que acompanha a linha estável 1.x; `:rc` / `:beta` seguem apenas pre-releases. Escolha a
+que acompanha a linha estável 1.x; `:alpha` / `:beta` / `:rc` seguem apenas pre-releases. Escolha a
 versão em [a lista de tags](https://hub.docker.com/r/bootgly/bootgly/tags).
 
 ```dockerfile
@@ -709,8 +709,9 @@ A versão **é** a tag; não há sufixo de variante para confundir com ela.
 |---------|------------------------------------|-----------------------------------|
 | Estável `1.2.3` | `1.2.3`, `1.2`, `1`, `latest` | `1.2.3`, `1.2`, `1` |
 | Manutenção `1.9.2` (depois da `2.0.0`) | `1.9.2`, `1.9`, `1` | `1.9.2`, `1.9`, `1` |
-| Pre-release `1.0.0-rc.1` | `1.0.0-rc.1`, `rc` | `1.0.0-rc.1`, `rc` |
+| Pre-release `1.5.0-alpha.1` | `1.5.0-alpha.1`, `alpha` | `1.5.0-alpha.1`, `alpha` |
 | Pre-release `1.0.0-beta.4` | `1.0.0-beta.4`, `beta` | `1.0.0-beta.4`, `beta` |
+| Pre-release `1.0.0-rc.1` | `1.0.0-rc.1`, `rc` | `1.0.0-rc.1`, `rc` |
 
 **Só a imagem do kit recebe `latest`.** Um `docker pull bootgly/bootgly` sem tag entregaria o
 framework sozinho — sem Console, sem Web, sem o comando `kit` —, que é exatamente a confusão que
@@ -719,7 +720,7 @@ esta separação existe para encerrar. A imagem do framework é sempre puxada po
 Uma pre-release **nunca** move a `latest`, nem os apelidos de major/minor — caso contrário um
 `docker pull bootgly/bootgly.kit` puro entregaria código de pre-release a todo mundo. A `latest`,
 a `1` e a `1.0` acompanham a linha estável; uma versão exata (`1.0.0`) nunca se move. Os apelidos
-de canal (`rc`, `beta`) são tags móveis que você escolhe usar deliberadamente: cada um acompanha
+de canal (`alpha`, `beta`, `rc`) são tags móveis que você escolhe usar deliberadamente: cada um acompanha
 a pre-release mais nova do seu tipo e fica parado quando uma estável sai — depois da `1.0.0`, a
 `:rc` continua nomeando a `1.0.0-rc.1` até a próxima release candidate ser publicada.
 

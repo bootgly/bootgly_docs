@@ -28,7 +28,7 @@ page until the Reference.
 > Tags already published are never rewritten: `bootgly/bootgly:1.0.0-rc.1` keeps the bytes it
 > shipped with, and both release workflows refuse to overwrite an exact version tag. The
 > **moving** tags are the ones to watch — `latest`, `1` and `1.0` on the kit follow the stable
-> line, and `:rc` / `:beta` follow the newest pre-release of whatever their repository
+> line, and `:alpha` / `:beta` / `:rc` follow the newest pre-release of whatever their repository
 > publishes today — so pin an exact version if you need an image to stay put. `:slim`, `:full`
 > and every `*-full` were **deleted** on 2026-09-04 and no longer resolve at all — a pull
 > against one now fails outright rather than quietly handing over a variant that means the
@@ -530,7 +530,7 @@ it when you ship your own image and do not want the kit's platforms or its proje
 **after** this split: everything up to `1.0.0-rc.1` is the old, product-shaped image, and those
 tags are never rewritten. This repository publishes no `latest`, so `FROM` always names a tag:
 an exact version (`bootgly/bootgly:1.0.0`) or the major (`bootgly/bootgly:1`), which follows
-the 1.x stable line; `:rc` / `:beta` follow pre-releases only. Pick the version you want from
+the 1.x stable line; `:alpha` / `:beta` / `:rc` follow pre-releases only. Pick the version you want from
 [the tag list](https://hub.docker.com/r/bootgly/bootgly/tags).
 
 ```dockerfile
@@ -699,8 +699,9 @@ The version **is** the tag; there is no variant suffix to confuse it with.
 |---------|-------------------------------------|------------------------------------|
 | Stable `1.2.3` | `1.2.3`, `1.2`, `1`, `latest` | `1.2.3`, `1.2`, `1` |
 | Maintenance `1.9.2` (after `2.0.0`) | `1.9.2`, `1.9`, `1` | `1.9.2`, `1.9`, `1` |
-| Pre-release `1.0.0-rc.1` | `1.0.0-rc.1`, `rc` | `1.0.0-rc.1`, `rc` |
+| Pre-release `1.5.0-alpha.1` | `1.5.0-alpha.1`, `alpha` | `1.5.0-alpha.1`, `alpha` |
 | Pre-release `1.0.0-beta.4` | `1.0.0-beta.4`, `beta` | `1.0.0-beta.4`, `beta` |
+| Pre-release `1.0.0-rc.1` | `1.0.0-rc.1`, `rc` | `1.0.0-rc.1`, `rc` |
 
 **Only the kit image gets `latest`.** `docker pull bootgly/bootgly` with no tag would otherwise
 hand you the framework alone — no Console, no Web, no `kit` command — which is exactly the
@@ -709,7 +710,7 @@ confusion this split exists to end. The framework image is always pulled by an e
 A pre-release **never** moves `latest`, nor the major/minor aliases — otherwise a plain
 `docker pull bootgly/bootgly.kit` would hand pre-release code to every user. `latest`, `1` and
 `1.0` follow the stable line; an exact version (`1.0.0`) never moves. The channel aliases
-(`rc`, `beta`) are moving tags you opt into deliberately: each follows the newest pre-release
+(`alpha`, `beta`, `rc`) are moving tags you opt into deliberately: each follows the newest pre-release
 of its kind and stays put when a stable ships — after `1.0.0`, `:rc` still names `1.0.0-rc.1`
 until the next release candidate is published.
 
