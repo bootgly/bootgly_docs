@@ -1,7 +1,7 @@
 # Kit CLI
 
 The kit you installed is a delivery vehicle: you never commit to it, everything of yours at its
-root (`projects/`, `storage/`, `scripts/`, `tests/`) is ignored by git, and every kit
+root (`.agents`, `projects/`, `storage/`, `scripts/`, `tests/`, `*.local.md`, `*.override.md`) is ignored by git, and every kit
 **release** is a tag pinning one coherent set of Bootgly Platform versions — framework, Console,
 Web. `bootgly kit` is the kit's own command: `boot` lays down the directories a kit runs on, and
 `upgrade`, `downgrade` and `list` move it between releases — forward, back, and a look at them. No
@@ -23,14 +23,16 @@ last, so a boot that fails leaves the kit unprepared for the next run to complet
 kit boots it for you.
 
 The one exception is the agent rules — `projects/AGENTS.md`, `projects/.agents/rules/` and the
-`bootgly-*` skills in `projects/.agents/skills/` (linked into `projects/.claude/skills/` for Claude
-Code), the Bootgly rules and recipes adapted for the AI agents that build your projects: the
+`bootgly-*` skills in `projects/.agents/skills/` (bridged at the kit root via `.agents ->
+projects/.agents` and mirrored physically into every booted `projects/<Name>/.agents/`), the
+Bootgly rules and recipes adapted for the AI agents that build your projects: the
 framework's skills (`bootgly-project`, `bootgly-build`, `bootgly-config`, `bootgly-test`,
 `bootgly-review`) plus a `bootgly-build-<platform>` from each platform package set up in the kit
 (`bootgly-build-console`, `bootgly-build-web`). A platform set up with `projects create --platform=`
 brings its skill at once; one set up or removed any other way does on the next `kit boot`. They are
 Bootgly's: `kit boot` lays them down and rewrites them whenever they differ from the pinned
-framework's and platforms' templates, so do not edit them. It recognizes them by a stamp — the first
+framework's and platforms' templates, so do not edit them (and prunes any legacy skill links
+left by older releases). It recognizes them by a stamp — the first
 line of `AGENTS.md`, the line under each skill's frontmatter — and leaves anything unstamped alone: an
 `AGENTS.md` of yours in their place (the boot says so), and everything else you keep in
 `projects/.agents/`, your own skills included. An `AGENTS.md` of yours takes over the whole set: the
@@ -39,7 +41,10 @@ stay until you remove them. What is stamped is replaced whole, `.agents/rules/`
 included: keep nothing of yours inside it. The `bootgly-` skill prefix is reserved, so name your own
 skills otherwise: one of yours already under a name Bootgly ships is kept, and that Bootgly skill is
 not laid (the boot says so too — rename yours and the next boot lays it). `kit boot --agents` lays
-down only the rules and skills, `--resources` only the directories.
+down only the rules, skills, kit-root `.agents` link and booted projects' `.agents/` mirrors (even
+before `projects/` exists); `--resources` lays down only the directories. `bootgly project <Name> boot`
+requires `kit boot` ready first and equips each booted project with an initial `AGENTS.md` (yours to
+extend) and a gitignored physical `.agents/` mirror.
 
 ## See what you can move to
 
@@ -78,8 +83,8 @@ another version's pre-release. The command fetches the release tags,
 checks the kit out at the tag and lets the submodules (`Bootgly/`, `Console/`, `Web/`) follow the
 pins that tag records — a platform you never set up stays that way. Your `projects/`, `storage/`
 and every other ignored directory are yours: a move never writes into them — except the
-agent rules in `projects/` (`AGENTS.md`, `.agents/rules/`, the stamped `bootgly-*` skills and their
-`.claude/skills/` links), which the new release
+agent rules (`AGENTS.md`, `.agents/rules/`, the stamped `bootgly-*` skills, the kit-root `.agents`
+link and booted projects' `.agents/` mirrors), which the new release
 lays down again (or removes, when it predates them) — and the one case where a release carries a
 file at such a path is refused by name before anything moves. Upgrading **from** a release that
 predates the rules runs that release's code, which knows nothing of them: run
@@ -238,7 +243,8 @@ bootgly kit boot [--resources] [--agents]
 Lay down the kit's resource directories — the framework's `scripts/` template, the `storage/`
 layout, and `projects/` with the empty registry — each only where it does not exist yet; then the
 agent rules (`projects/AGENTS.md`, `projects/.agents/rules/`, the stamped `bootgly-*` skills in
-`projects/.agents/skills/` and their `projects/.claude/skills/` links), rewritten whenever they differ
+`projects/.agents/skills/`, the kit-root `.agents -> projects/.agents` link, and booted projects'
+physical `.agents/` mirrors), rewritten whenever they differ
 from the framework's and platforms' templates while they carry the stamp. `--resources` lays down only
 the directories, `--agents` only the rules and skills (and fails when it cannot write them; a file of yours in their place is a skip, not
 a failure); both flags, or neither, lay down both. Refused in the framework checkout, whose directories are

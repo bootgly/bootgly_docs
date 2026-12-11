@@ -84,10 +84,14 @@ montagens**, e são elas que fazem dele o mesmo kit.
 
 Repetir o comando puro **não** reabre o wizard: a primeira execução deixa um marcador
 `projects/.initialized`, que está no volume, então dali em diante um `docker run` simples
-imprime a ajuda. Toda inicialização de um kit preparado também reinstala as regras para agentes da
-imagem em `projects/AGENTS.md` e `projects/.agents/rules/` quando elas divergem — um `projects/`
-montado nunca vê o `kit upgrade`, então é uma imagem nova que as atualiza; os seus próprios arquivos
-em outros lugares de `projects/.agents/` nunca são mexidos. Use uma destas formas.
+imprime a ajuda. Toda inicialização de um kit preparado também atualiza as regras e skills para
+agentes da imagem em `projects/AGENTS.md`, `projects/.agents/`, no link `/bootgly/.agents` da raiz
+do container e nos espelhos `.agents/` (ignorados pelo git) de cada projeto bootado
+(`projects/<Name>/.agents/`) quando elas divergem — um `projects/` montado nunca vê o `kit upgrade`,
+então é uma imagem nova que as atualiza (entregando a propriedade ao dono de `projects/` no host);
+os seus próprios arquivos em outros lugares de `.agents/` e o `AGENTS.md` de cada projeto nunca são
+mexidos. No host, abra o agente de IA em `projects/` ou direto em `projects/<Name>/`. Use uma destas
+formas.
 
 **Rodar um comando.** Qualquer comando explícito vai direto para a CLI do `bootgly`:
 

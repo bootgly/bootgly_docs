@@ -117,7 +117,7 @@ O frame mantém as sequências de escape (movimentos de cursor, cores). `BOOTGLY
 
 ## Skill de agente
 
-A plataforma traz uma skill para agentes de IA, a `bootgly-build-console`, dentro do pacote: `Console/templates/projects/.agents/skills/bootgly-build-console/SKILL.md`. O `bootgly kit boot` — que o primeiro `projects create` ou `import` executa — a instala em `<kit>/projects/.agents/skills/`, ao lado das skills `bootgly-*` do próprio framework e com um link em `projects/.claude/skills/` para o Claude Code, e a atualiza sempre que a release da plataforma traz uma versão diferente: ela é gerenciada pela máquina, então não a edite. Ela estende a `bootgly-build` para o trabalho com Console: escolher entre um comando, um App e um Game, os dois shells, o smoke test com `BOOTGLY_TTY=0` e testes que dirigem views sem terminal.
+A plataforma traz uma skill para agentes de IA, a `bootgly-build-console`, dentro do pacote: `Console/templates/projects/.agents/skills/bootgly-build-console/SKILL.md`. O `bootgly kit boot` — que o primeiro `projects create` ou `import` executa — a instala em `<kit>/projects/.agents/skills/` (ligada na raiz via `<kit>/.agents/skills/` e espelhada em cada `projects/<Name>/.agents/skills/` bootado), ao lado das skills `bootgly-*` do próprio framework, e a atualiza sempre que a release da plataforma traz uma versão diferente: ela é gerenciada pela máquina, então não a edite. Ela estende a `bootgly-build` para o trabalho com Console: escolher entre um comando, um App e um Game, os dois shells, o smoke test com `BOOTGLY_TTY=0` e testes que dirigem views sem terminal.
 
 ---
 

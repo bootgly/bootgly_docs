@@ -1,7 +1,7 @@
 # CLI do Kit
 
 O kit que você instalou é um veículo de entrega: você nunca commita nele, tudo que é seu na raiz
-(`projects/`, `storage/`, `scripts/`, `tests/`) é ignorado pelo git, e cada **release**
+(`.agents`, `projects/`, `storage/`, `scripts/`, `tests/`, `*.local.md`, `*.override.md`) é ignorado pelo git, e cada **release**
 do kit é uma tag que pina um conjunto coerente de versões da Bootgly Platform — framework, Console,
 Web. `bootgly kit` é o comando do próprio kit: `boot` instala os diretórios em que um kit roda, e
 `upgrade`, `downgrade` e `list` o movem entre releases — para frente, para trás, e uma olhada nelas.
@@ -23,14 +23,16 @@ deixa o kit por preparar para a próxima execução completar. Você raramente o
 primeiro `projects create` ou `projects import` num kit novo faz o boot por você.
 
 A única exceção são as regras para agentes — `projects/AGENTS.md`, `projects/.agents/rules/` e as
-skills `bootgly-*` em `projects/.agents/skills/` (ligadas em `projects/.claude/skills/` para o Claude
-Code), as regras e receitas do Bootgly adaptadas para os agentes de IA que constroem os seus
+skills `bootgly-*` em `projects/.agents/skills/` (ligadas na raiz do kit via `.agents ->
+projects/.agents` e espelhadas fisicamente em cada `projects/<Name>/.agents/` bootado), as regras e
+receitas do Bootgly adaptadas para os agentes de IA que constroem os seus
 projetos: as skills do framework (`bootgly-project`, `bootgly-build`, `bootgly-config`, `bootgly-test`,
 `bootgly-review`) mais uma `bootgly-build-<plataforma>` de cada pacote de plataforma configurado no kit
 (`bootgly-build-console`, `bootgly-build-web`). Uma plataforma configurada com `projects create
 --platform=` traz a sua skill na hora; uma configurada ou removida de outro jeito, no próximo `kit boot`.
 Elas são do Bootgly: o `kit boot` as instala e as reescreve sempre que diferem dos templates do
-framework e das plataformas fixados, então não as edite. Ele as reconhece por um selo — a primeira
+framework e das plataformas fixados, então não as edite (e limpa links legados de skills
+deixados por releases anteriores). Ele as reconhece por um selo — a primeira
 linha do `AGENTS.md`, a linha abaixo do frontmatter de cada skill — e deixa em paz tudo o que não tem
 selo: um `AGENTS.md` seu no lugar delas (o boot avisa) e tudo o mais que você guardar em
 `projects/.agents/`, inclusive as suas próprias skills. Um `AGENTS.md` seu assume o conjunto inteiro: o
@@ -39,7 +41,10 @@ ficam até você removê-las. O que tem selo é substituído por inteiro,
 `.agents/rules/` incluído: não guarde nada seu lá dentro. O prefixo de skill `bootgly-` é reservado,
 então dê outro nome às suas: uma sua já com um nome que o Bootgly entrega é mantida, e aquela skill do
 Bootgly não é instalada (o boot avisa também — renomeie a sua e o próximo boot a instala). `kit boot
---agents` instala só as regras e skills, `--resources` só os diretórios.
+--agents` instala só as regras, skills, o link `.agents` na raiz e os espelhos `.agents/` dos projetos
+bootados (mesmo antes de `projects/` existir); `--resources` instala só os diretórios. `bootgly project
+<Name> boot` exige que o `kit boot` esteja pronto antes e equipa cada projeto bootado com um `AGENTS.md`
+inicial (seu para estender) e um espelho físico `.agents/` ignorado pelo git.
 
 ## Veja para onde pode mover
 
@@ -78,8 +83,8 @@ pulando para a pré-release de outra versão. O comando busca as tags de release
 checkout do kit na tag e deixa os submódulos (`Bootgly/`, `Console/`, `Web/`) seguirem os pins que
 a tag registra — uma plataforma que você nunca inicializou continua assim. Seus `projects/`,
 `storage/` e todo outro diretório ignorado são seus: um movimento nunca escreve neles — exceto as
-regras para agentes em `projects/` (`AGENTS.md`, `.agents/rules/`, as skills `bootgly-*` com selo e os
-links delas em `.claude/skills/`), que a nova release
+regras para agentes (`AGENTS.md`, `.agents/rules/`, as skills `bootgly-*` com selo, o link `.agents` na
+raiz e os espelhos `.agents/` dos projetos bootados), que a nova release
 instala de novo (ou remove, quando é anterior a elas) — e o único
 caso em que uma release carrega um arquivo nesse caminho é recusado pelo nome antes de qualquer coisa
 mover. Atualizar **a partir de** uma release anterior às regras roda o código dessa release, que não
@@ -242,7 +247,8 @@ bootgly kit boot [--resources] [--agents]
 Instala os diretórios de recursos do kit — o template `scripts/` do framework, o layout de
 `storage/` e `projects/` com o registro vazio — cada um só onde ainda não existe; depois as regras
 para agentes (`projects/AGENTS.md`, `projects/.agents/rules/`, as skills `bootgly-*` com selo em
-`projects/.agents/skills/` e os links delas em `projects/.claude/skills/`), reescritas sempre que
+`projects/.agents/skills/`, o link `.agents -> projects/.agents` na raiz e os espelhos físicos `.agents/`
+dos projetos bootados), reescritas sempre que
 diferem dos templates do framework e das plataformas enquanto carregam o selo. `--resources` instala só
 os diretórios, `--agents` só as regras e skills
 (e falha quando não consegue escrevê-las; um arquivo seu no lugar delas é um pulo, não uma falha);

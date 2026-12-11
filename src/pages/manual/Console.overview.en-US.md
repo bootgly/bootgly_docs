@@ -117,7 +117,7 @@ The frame keeps its escape sequences (cursor moves, colors). `BOOTGLY_TTY=1` for
 
 ## Agent skill
 
-The platform ships an agent skill for AI coding agents, `bootgly-build-console`, inside the package: `Console/templates/projects/.agents/skills/bootgly-build-console/SKILL.md`. `bootgly kit boot` — which the first `projects create` or `import` runs — lays it down in `<kit>/projects/.agents/skills/`, beside the framework's own `bootgly-*` skills and linked into `projects/.claude/skills/` for Claude Code, and refreshes it whenever the platform release ships a different one: it is machine-managed, so do not edit it. It extends `bootgly-build` for Console work: picking between a command, an App and a Game, the two shells, the `BOOTGLY_TTY=0` smoke test and tests that drive views without a terminal.
+The platform ships an agent skill for AI coding agents, `bootgly-build-console`, inside the package: `Console/templates/projects/.agents/skills/bootgly-build-console/SKILL.md`. `bootgly kit boot` — which the first `projects create` or `import` runs — lays it down in `<kit>/projects/.agents/skills/` (bridged at `<kit>/.agents/skills/` and mirrored into every booted `projects/<Name>/.agents/skills/`), beside the framework's own `bootgly-*` skills, and refreshes it whenever the platform release ships a different one: it is machine-managed, so do not edit it. It extends `bootgly-build` for Console work: picking between a command, an App and a Game, the two shells, the `BOOTGLY_TTY=0` smoke test and tests that drive views without a terminal.
 
 ---
 
