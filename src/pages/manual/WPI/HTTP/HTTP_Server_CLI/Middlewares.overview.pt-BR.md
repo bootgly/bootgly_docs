@@ -355,6 +355,41 @@ new Compression(
 
 ---
 
+### Decompression
+
+Descomprime corpos de requisição recebidos com `Content-Encoding` (`gzip`, `x-gzip`, `deflate` RFC 1950 e `identity`) de forma incremental em fatias limitadas usando apenas `ext-zlib`, protegendo handlers contra bombas de descompressão e bypass de codec sem dependências externas.
+
+```php
+use Bootgly\API\Workables\Server as SAPI;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\BodyParser;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\Decompression;
+
+// Ordene Decompression antes de BodyParser / Validator para que validem o corpo descomprimido
+SAPI::$Middlewares->pipe(
+   new Decompression(
+      maxSize: 1_048_576,            // Tamanho máximo do corpo descomprimido em bytes (padrão: 1 MiB)
+      maxRatio: null,                // Teto opcional de razão descomprimido/comprimido; null desativa (padrão: null)
+      maxLayers: 1,                  // Máximo de camadas encadeadas em Content-Encoding (padrão: 1)
+      encodings: ['gzip', 'deflate'] // Codecs de compressão permitidos: gzip (inclui x-gzip), deflate; identity é sempre aceito
+   ),
+   new BodyParser(maxSize: 1_048_576)
+);
+```
+
+Requisições sem `Content-Encoding` seguem direto para `$next` sem custo de inflação. Quando `Content-Encoding` está presente, as camadas são aplicadas em ordem reversa (RFC 9110 §8.4), `$Request->Body` recebe os bytes descomprimidos (`raw`, `length`, `downloaded`), o cache de `Body->input` e `$Request->fields` é limpo, `Content-Encoding` é removido e `Content-Length` é atualizado para o novo tamanho caso já estivesse presente (requisições HTTP/1.1 chunked ou HTTP/2 sem `Content-Length` nunca têm esse header fabricado).
+
+**Política de recusa:**
+
+- **`415 Unsupported Media Type`** (com o header `Accept-Encoding` anunciando os codecs configurados) — headers `Content-Encoding:` vazios, tokens malformados segundo a RFC 9110 (como parâmetros ou codecs separados por espaço), excesso de elementos/linhas vazias (`> 16`), codecs desconhecidos ou fora da allowlist (como `br` ou `zstd`), cadeias acima de `maxLayers` (contando `identity`) ou corpos `multipart/form-data` em streaming no HTTP/1.1 (`$Body->streaming`).
+- **`400 Bad Request`** — corpo vazio com codec diferente de `identity` em métodos distintos de `HEAD`, streams corrompidos ou truncados (sem trailer CRC32/ISIZE ou Adler-32 válido), streams RFC 1951 puros sob `Content-Encoding: deflate`, bytes residuais após o fim do stream, mais de `16` membros `gzip` concatenados ou enxurradas patológicas sem emissão / padding de cabeçalho (déficit contínuo limitado em zero `consumido - 2 × emitido > max(4096, maxSize / 64)`).
+- **`413 Content Too Large`** — camada comprimida acima de `maxSize + max(4096, maxSize / 64)` antes da inflação, corpo descomprimido acima de `maxSize`, razão de expansão acima do limite opcional `maxRatio` (ou do teto intermediário relativo ao fio `max(4096, 4 × wireSize)` quando `maxLayers > 1`), ou JSON descomprimido que excede o orçamento estrutural de memória do `Request::check()`.
+
+> **`HEAD`, `identity` e `maxRatio`.** Uma requisição `HEAD` com corpo vazio e `Content-Encoding` permitido remove `Content-Encoding` e segue adiante (codecs não suportados continuam retornando `415`, e corpos `HEAD` não vazios são validados normalmente). `identity` é sempre aceito como pass-through independentemente de `$encodings` (contando em `maxLayers`); passar `encodings: ['identity']` desativa todos os codecs de compressão. `maxRatio` vem como `null` por padrão para não recusar payloads JSON/CSV legítimos altamente repetitivos; configure-o explicitamente quando desejar teto de razão além de `maxSize`.
+
+**Fase:** Pré-processamento — infla corpos comprimidos antes de middlewares seguintes (`BodyParser`, `Validator`) e antes dos handlers lerem `$Request->input()` ou `$Request->fields`. Funciona em HTTP/1.1 (bufferizado e chunked), HTTP/2 e snapshots de requisições deferred.
+
+---
+
 ### ETag
 
 Gera e valida ETags para cache HTTP. Retorna `304 Not Modified` quando o header `If-None-Match` do cliente corresponde.
@@ -707,6 +742,44 @@ public private(set) array $expose
 ```
 
 Os nomes de headers de resposta expostos, na ordem configurada, unidos com `, ` em `Access-Control-Expose-Headers` em respostas reais para origens permitidas.
+
+### Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\Decompression
+
+```php
+public function __construct (int $maxSize = 1_048_576, null|int|float $maxRatio = null, int $maxLayers = 1, array $encodings = ['gzip', 'deflate'])
+```
+
+Cria o middleware de descompressão de requisições. `$maxSize` limita o corpo descomprimido em bytes (`>= 0`). `$maxRatio` define um teto finito e positivo opcional para a expansão `descomprimido / comprimido` (`null` desativa). `$maxLayers` limita a quantidade de codificações em `Content-Encoding` por requisição (`>= 1`, padrão `1`, contando `identity`). `$encodings` define a allowlist de codificações de compressão (`gzip`, `x-gzip` normalizado para `gzip`, `deflate`, `identity`), deduplicada na ordem configurada e anunciada em `Accept-Encoding` nas recusas `415`; `identity` é sempre aceito como pass-through independentemente de `$encodings` (passar `['identity']` desativa todos os codecs de compressão). Lança `InvalidArgumentException` em limites inválidos ou codecs não suportados, e `RuntimeException` quando as funções incrementais da `ext-zlib` (`inflate_init`, `inflate_add`, `inflate_get_status`, `inflate_get_read_len`) não estão disponíveis.
+
+```php
+public function process (object $Request, object $Response, Closure $next): object
+```
+
+Quando `Content-Encoding` está ausente, delega diretamente para `$next($Request, $Response)`. Caso contrário, lê o mapa bruto de headers `content-encoding` (sem descartar valores ou linhas vazias), valida a cadeia de codificações conforme a RFC 9110, recusa headers vazios/malformados/não permitidos/acima do limite de camadas ou corpos multipart em streaming com `415` (`Accept-Encoding` preenchido), remove cadeias somente `identity` e o header de requisições `HEAD` vazias, aplica um teto O(1) de entrada comprimida e um limite intermediário relativo ao fio de `max(4096, 4x)` (quando `maxLayers > 1`), infla incrementalmente camadas `gzip`/`x-gzip` (até `16` membros concatenados) e `deflate` RFC 1950 estrito em ordem reversa usando fatias limitadas (`CHUNK_SIZE = 4096`, `MIN_CHUNK_SIZE = 32`), recusa streams inválidos/truncados/com sobra/excesso de déficit com `400` e estouros de tamanho/razão/orçamento JSON com `413`, sincroniza `$Request->Body`, `$Request->fields` e headers (`Content-Encoding` removido, `Content-Length` existente atualizado) e chama `$next($Request, $Response)`.
+
+```php
+public private(set) int $maxSize
+```
+
+Tamanho máximo do corpo descomprimido da requisição em bytes (`1_048_576` por padrão).
+
+```php
+public private(set) null|int|float $maxRatio
+```
+
+Razão máxima opcional de expansão (`descomprimido / comprimido`), ou `null` quando desativada.
+
+```php
+public private(set) int $maxLayers
+```
+
+Número máximo de camadas encadeadas aceitas em `Content-Encoding` (`1` por padrão).
+
+```php
+public private(set) array $encodings
+```
+
+Allowlist canônica e deduplicada de codecs permitidos (`['gzip', 'deflate']` por padrão).
 
 ### Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\TrustedProxy
 
