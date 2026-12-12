@@ -1268,8 +1268,9 @@ desconhecida é enviada como `application/octet-stream`. Um caminho que sai da p
 dotfiles (`.env`, `.git/config`) e fontes PHP, mesmo quando existem na pasta — só o `.well-known/`
 (RFC 8615) é servido, para arquivos como o `security.txt`.
 
-O construtor recebe a pasta, o parâmetro da rota, o valor de `Cache-Control` e o
-`precompressed` (sidecars pré-comprimidos, abaixo). Para nomes de
+O construtor recebe a pasta, o parâmetro da rota, o valor de `Cache-Control`, o `precompressed`
+(sidecars pré-comprimidos, abaixo) e os controles do cache LRU em memória por worker (`maxMemory`,
+`maxFileSize`, `revalidate` — veja [Cache de assets em memória](/manual/Web/App/overview/#cache-de-assets-em-memória)). Para nomes de
 arquivo com fingerprint (`app.3f9a1c.css`), que nunca mudam, deixe os navegadores guardá-los por
 um ano:
 
@@ -1311,7 +1312,9 @@ O `Compression` deixa em paz essas respostas já codificadas.
 
 ### Use o `Statics` para assets web
 
-O `Statics` lê o arquivo inteiro para a memória a cada requisição. É a troca certa para
+O `Statics` guarda em cache em memória os assets elegíveis (até `maxFileSize`, 512 KiB por padrão)
+num cache LRU limitado por worker (`maxMemory`, 16 MiB por padrão), validando no disco a cada
+acerto (`revalidate: 0.0` por padrão) e lendo arquivos maiores sob demanda. É a troca certa para
 stylesheets, scripts, ícones e fontes — arquivos pequenos, servidos com frequência, que depois o
 navegador guarda em cache. É a troca errada para vídeo, PDFs grandes ou downloads de muitos
 megabytes: transmita esses com `upload()`, como mostrado a seguir, ou sirva-os a partir de um

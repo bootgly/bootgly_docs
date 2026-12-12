@@ -182,7 +182,7 @@ Essas regras valem a cada requisição: o arquivo é lido pelo único handle que
 
 O único dot-diretório público é o `.well-known/` ([RFC 8615](https://www.rfc-editor.org/rfc/rfc8615)), só como primeiro segmento: `/statics/.well-known/security.txt` e `/statics/.well-known/assetlinks.json` são servidos, enquanto um dotfile abaixo dele (`/.well-known/.env`) e um `a/.well-known/` aninhado continuam recusados. Outras sobras do lado do servidor — includes `.inc`, cópias `.bak`, arquivos de swap de editor — são servidas como qualquer outra extensão desconhecida: mantê-las fora da pasta pública é decisão de quem faz o deploy.
 
-O `Statics` lê o arquivo inteiro para a memória a cada requisição — certo para stylesheets, scripts, imagens e fontes, errado para vídeo ou downloads de vários megabytes (use `Response->upload()` ou um CDN). Adicione `middlewares: [new ETag, new Compression]` para revalidação com `304` e gzip; a seção [Arquivos Estáticos](/manual/WPI/HTTP/HTTP_Server_CLI/#arquivos-estáticos) do manual do HTTP Server CLI percorre a configuração e as trocas em produção.
+O `Statics` guarda em cache em memória os assets elegíveis (até `maxFileSize`, 512 KiB por padrão) num cache LRU limitado por worker (`maxMemory`, 16 MiB por padrão) e lê arquivos maiores sob demanda — certo para stylesheets, scripts, imagens e fontes, errado para vídeo ou downloads de vários megabytes (use `Response->upload()` ou um CDN). Adicione `middlewares: [new ETag, new Compression]` para revalidação com `304` e gzip; a seção [Arquivos Estáticos](/manual/WPI/HTTP/HTTP_Server_CLI/#arquivos-estáticos) do manual do HTTP Server CLI percorre a configuração e as trocas em produção.
 
 ### Assets pré-comprimidos
 
@@ -226,12 +226,36 @@ O que `/statics/assets/app.css` responde:
 - **Headers** — a resposta mantém o `Content-Type` e o `Cache-Control` do próprio arquivo; o `Content-Length` é o do sidecar.
 - **`Vary`** — toda resposta para um arquivo que tem um sidecar utilizável leva `Vary: Accept-Encoding`, a crua inclusive, para que um cache compartilhado mantenha as representações separadas. Um arquivo sem sidecar utilizável não recebe `Vary` do `Statics` (o middleware `Compression` adiciona o seu).
 - **Sidecar utilizável** — um arquivo regular legível, não vazio, sob as mesmas regras do próprio arquivo — dentro da pasta do `Statics`, um symlink julgado pelo seu alvo (o horário de modificação incluído), nunca um fonte PHP — e pelo menos tão novo quanto o arquivo. Um sidecar mais velho que o seu arquivo está desatualizado e é ignorado. Os horários são comparados em segundos inteiros, então gere os sidecars depois dos arquivos que eles comprimem, nunca antes.
-- **Trocar sidecars** — toda requisição lê o disco como ele está: um sidecar substituído, regenerado ou removido aparece na requisição seguinte, e nada é pré-carregado. Troque um sidecar de forma atômica — escreva-o sob um nome temporário e depois renomeie-o por cima do antigo, como a receita faz: `gzip` e `brotli` escrevem a saída no próprio lugar, e um sidecar ainda sendo escrito poderia ser enviado truncado. Um sidecar que não pode ser lido inteiro — um erro de leitura, ou um tamanho diferente do que tinha ao ser aberto — cai para o arquivo.
+- **Trocar sidecars** — por padrão (`revalidate: 0.0`), todo acerto de cache valida o arquivo e seu sidecar no disco via `lstat()`, então um sidecar substituído, regenerado ou removido aparece na requisição seguinte e nada é pré-carregado. Troque um sidecar de forma atômica — escreva-o sob um nome temporário e depois renomeie-o por cima do antigo, como a receita faz: `gzip` e `brotli` escrevem a saída no próprio lugar, e um sidecar ainda sendo escrito poderia ser enviado truncado. Um sidecar que não pode ser lido inteiro — um erro de leitura, ou um tamanho diferente do que tinha ao ser aberto — cai para o arquivo e não é guardado em cache.
 - **Confiança** — um sidecar é enviado como o próprio arquivo, com o media type do arquivo: ligue o `precompressed` só para uma pasta que apenas o seu build escreve. Se clientes podem enviar uploads para ela, um `index.html.gz` enviado responde por `index.html`.
 - **`Range` e `HEAD`** — um campo `Range` não é atendido: a representação inteira responde `200`. O `HEAD` recebe os mesmos headers sem body.
 - **Middlewares** — o `ETag` marca cada representação separadamente (ele faz o hash dos bytes enviados), então uma tag de `br` nunca revalida o arquivo cru. O `Compression` deixa em paz um body que já tem `Content-Encoding`, então um sidecar nunca é codificado duas vezes; uma resposta crua continua sendo comprimida por ele como antes.
 
 O `SPA` aceita a mesma opção, para os arquivos do build e para o seu fallback `index.html`: `new SPA(excludes: ['api'], precompressed: true)`.
+
+### Cache de assets em memória
+
+`Files`, `Statics` e `SPA` guardam as representações servidas em um mapa LRU limitado por worker (novo na 1.5), evitando reaberturas e leituras repetidas de disco entre requisições enquanto mantêm a memória limitada e acompanham mudanças no disco:
+
+```php
+// Padrões: orçamento de 16 MiB por worker, máximo de 512 KiB por arquivo, lstat() a cada acerto (0s stale)
+yield $Router->route('/statics/:file*', new Statics(precompressed: true), [GET, HEAD]);
+
+// Ajuste para alta vazão: reduz checagens lstat() no disco para uma vez a cada 0,5 s por asset
+yield $Router->route('/statics/:file*', new Statics(
+   precompressed: true,
+   maxMemory: 32 * 1024 * 1024,
+   maxFileSize: 1024 * 1024,
+   revalidate: 0.5
+), [GET, HEAD]);
+
+// Desativar completamente (sempre ler do disco)
+yield $Router->route('/statics/:file*', new Statics(maxMemory: 0), [GET, HEAD]);
+```
+
+- **Sob demanda e limitado** — nenhum asset é pré-carregado na inicialização; cada representação entra no cache no primeiro atendimento quando seu tamanho cabe em `maxFileSize` (padrão `524_288` bytes) e `maxMemory` (padrão `16_777_216` bytes por worker). Quando uma nova entrada ultrapassaria `maxMemory`, as entradas menos usadas recentemente são despejadas automaticamente. Arquivos ausentes (`404`) e nomes recusados nunca entram no cache.
+- **Validação ao vivo no disco** — sob o padrão `revalidate: 0.0`, todo acerto confere `lstat()` (`dev`, `ino`, `mode`, `size`, `mtime`, `ctime` — mais `stat()` do alvo e `readlink()` em symlinks e cada pasta ancestral e salto intermediário de symlink percorrido na jail), de modo que substituições atômicas com `mv` (mesmo com tamanho idêntico no mesmo segundo), adição/remoção de sidecars e trocas de symlink aparecem na requisição seguinte.
+- **Revalidação com janela** — definir `revalidate > 0` (ex.: `0.5` segundo) pula o `lstat()` dentro dessa janela monotônica (`hrtime()`) por entrada e por variante de sidecar pré-comprimido para máximo RPS em cargas estáticas quentes, e executa a validação completa de `lstat()` assim que a janela vence. Chame `$Statics->Files->flush()` para descartar as entradas em cache imediatamente.
 
 ## Single-page apps
 
@@ -534,10 +558,22 @@ Expande uma declaração de recurso MVC na tabela de rotas acima. Nomes de açã
 A rotina de arquivos que `SPA` e `Statics` compartilham. Use-a diretamente para servir arquivos a partir de um handler seu.
 
 ```php
-public function __construct (string $path = 'statics', bool $precompressed = false)
+public function __construct (
+   string $path = 'statics',
+   bool $precompressed = false,
+   int $maxMemory = 16_777_216,
+   int $maxFileSize = 524_288,
+   float $revalidate = 0.0
+)
 ```
 
-Prende todo nome sob o diretório de projeto `path` (relativo à raiz do projeto). `precompressed` faz o `serve()` enviar o sidecar pré-comprimido de um arquivo quando a requisição o aceita.
+Prende todo nome sob o diretório de projeto `path` (relativo à raiz do projeto). `precompressed` faz o `serve()` enviar o sidecar pré-comprimido de um arquivo quando a requisição o aceita. `maxMemory` define o orçamento LRU em bytes por worker (`0` desativa o cache), `maxFileSize` limita o tamanho máximo de uma única representação em cache (limitado a `maxMemory`; `0` desativa o cache) e `revalidate` define o intervalo em segundos entre checagens `lstat()` no disco (`0.0` valida todo acerto).
+
+```php
+public function flush (): void
+```
+
+Descarta todas as entradas de arquivos em cache e pesos memoizados de `Accept-Encoding` mantidos por este worker.
 
 ```php
 public function resolve (string $file): null|string
@@ -549,7 +585,7 @@ Transforma um nome pedido — o param catch-all da rota exatamente como o router
 public function serve (string $file, Response $Response, string $cache): false|Response
 ```
 
-Envia um nome resolvido inline com o media type da extensão do seu alvo real (um symlink é tipado e julgado pelo arquivo para o qual aponta) e o `Cache-Control` dado, lendo o arquivo inteiro para a memória. O nome não é decodificado de novo. Retorna `false`, sem escrever nada, quando o arquivo é um fonte PHP (`.php`, `.php<N>`, `.phps`, `.phtml`, `.pht`, `.phar`), não existe, é um diretório, não é legível ou está fora da jail — a conversão do `File` do core para `<nome>.php` / `<nome>/index.php` fica desligada. O arquivo é lido por um handle aberto no seu caminho resolvido e conferido como o arquivo ao qual o nome leva no disco: um nome — o seu alvo, uma pasta no seu caminho ou a própria jail — trocado desde que o PHP guardou a sua resolução em cache é resolvido de novo e julgado por aquilo a que leva agora; um que ainda não leva ao arquivo aberto é recusado. Quem escreve na pasta ainda pode disputar essas verificações: mantenha-a gravável só pelo seu build ou deploy. Um campo `Range` não é atendido: a resposta é sempre a representação inteira.
+Envia um nome resolvido inline com o media type da extensão do seu alvo real (um symlink é tipado e julgado pelo arquivo para o qual aponta) e o `Cache-Control` dado. Representações de até `maxFileSize` ficam guardadas no cache LRU limitado do worker (`maxMemory`, 16 MiB por padrão; `0` desativa o cache) e são servidas sem reabrir ou reler o arquivo em acertos repetidos; arquivos maiores são lidos sob demanda. Por padrão (`revalidate: 0.0`), todo acerto valida o descritor em cache no disco — `lstat()` da entrada (`dev`, `ino`, `mode`, `size`, `mtime`, `ctime`), `stat()` do alvo e `readlink()` em symlinks, além de diretórios ancestrais e saltos intermediários de symlink verificados — para que substituições, remoções, trocas de symlink e sidecars desatualizados tenham efeito na próxima requisição; definir `revalidate > 0` limita a frequência dessas checagens no disco por entrada e por variante de sidecar usando `hrtime()` monotônico. Todo cache miss lê o arquivo por um handle aberto no seu caminho resolvido e confere que o nome ainda leva a ele no disco: um nome — o seu alvo, uma pasta no seu caminho ou a própria jail — trocado desde que o PHP guardou a sua resolução em cache é resolvido de novo e julgado por aquilo a que leva agora; um que ainda não leva ao arquivo aberto é recusado. O nome não é decodificado de novo. Retorna `false`, sem escrever nada, quando o arquivo é um fonte PHP (`.php`, `.php<N>`, `.phps`, `.phtml`, `.pht`, `.phar`), não existe, é um diretório, não é legível ou está fora da jail — a conversão do `File` do core para `<nome>.php` / `<nome>/index.php` fica desligada. Quem escreve na pasta ainda pode disputar essas verificações: mantenha-a gravável só pelo seu build ou deploy. Um campo `Range` não é atendido: a resposta é sempre a representação inteira.
 
 Com `precompressed`, o sidecar `<nome>.br` ou `<nome>.gz` (veja `CODINGS`) é enviado no lugar quando o `Accept-Encoding` da requisição aceita a sua codificação — vence o maior peso, um empate fica com a ordem de `CODINGS`, `q=0` recusa, `*` cobre as codificações não nomeadas, `x-gzip` é `gzip`, um elemento com outro parâmetro ou um qvalue fora da gramática da RFC 9110 é ignorado, e uma codificação com peso menor que `identity` (quando o campo o pesa) perde para o arquivo — e o sidecar é utilizável: um arquivo regular legível na jail, não vazio, que não é fonte PHP, julgado como o próprio arquivo, e pelo menos tão novo quanto o arquivo (horário de modificação, segundos inteiros). Ele mantém o `Content-Type` do arquivo, adiciona `Content-Encoding` e tem o seu próprio `Content-Length`; um sidecar que não pode ser lido inteiro (um erro de leitura, ou um tamanho diferente do que tinha ao ser aberto) cai para o arquivo. Toda resposta para um arquivo com sidecar utilizável, o próprio arquivo incluído, leva `Vary: Accept-Encoding`.
 
@@ -564,6 +600,24 @@ public private(set) bool $precompressed
 ```
 
 Se o `serve()` envia o sidecar pré-comprimido de um arquivo que a requisição aceita, no lugar do próprio arquivo (`false` por padrão). Somente leitura.
+
+```php
+public private(set) int $maxMemory
+```
+
+Orçamento em bytes do cache em memória por worker (`16_777_216` por padrão; `0` desativa o cache). Somente leitura.
+
+```php
+public private(set) int $maxFileSize
+```
+
+Tamanho máximo em bytes de uma representação elegível para cache em memória (`524_288` por padrão, limitado a `$maxMemory`; `0` desativa o cache). Somente leitura.
+
+```php
+public private(set) float $revalidate
+```
+
+Intervalo mínimo em segundos entre revalidações `lstat()` no disco por entrada em cache (`0.0` por padrão — valida todo acerto no disco). Somente leitura.
 
 ```php
 public string $base { get }
@@ -595,11 +649,14 @@ public function __construct (
    string $cache = 'public, max-age=3600',
    null|string $robots = null,
    array $aliases = [],
-   bool $precompressed = false
+   bool $precompressed = false,
+   int $maxMemory = 16_777_216,
+   int $maxFileSize = 524_288,
+   float $revalidate = 0.0
 )
 ```
 
-Handler invocável de single-page app para a rota raiz e uma rota de param catch-all (`/:file*`) — ou para um prefixo e o catch-all sob ele (`/admin`, `/admin/:file*`). Cada argumento fica guardado na propriedade somente leitura de mesmo nome abaixo; `path` e `precompressed` são lidos do seu `Files`.
+Handler invocável de single-page app para a rota raiz e uma rota de param catch-all (`/:file*`) — ou para um prefixo e o catch-all sob ele (`/admin`, `/admin/:file*`). Cada argumento fica guardado na propriedade somente leitura de mesmo nome abaixo; `path`, `precompressed`, `maxMemory`, `maxFileSize` e `revalidate` são lidos do seu `Files`.
 
 ```php
 public function __invoke (object $Request, object $Response): object
@@ -662,6 +719,24 @@ public bool $precompressed { get }
 Se os arquivos do build e o index são respondidos com os seus sidecars pré-comprimidos (`<nome>.br`, `<nome>.gz`) quando a requisição os aceita — `false` por padrão, lido do `$Files->precompressed`. Veja [Assets pré-comprimidos](#assets-pré-comprimidos).
 
 ```php
+public int $maxMemory { get }
+```
+
+Orçamento em bytes do cache em memória por worker (`16_777_216` por padrão; `0` desativa o cache), lido do `$Files->maxMemory`. Veja [Cache de assets em memória](#cache-de-assets-em-memória).
+
+```php
+public int $maxFileSize { get }
+```
+
+Tamanho máximo em bytes de uma representação elegível para cache (`524_288` por padrão), lido do `$Files->maxFileSize`.
+
+```php
+public float $revalidate { get }
+```
+
+Intervalo em segundos de revalidação `lstat()` no disco (`0.0` por padrão — confere todo acerto), lido do `$Files->revalidate`.
+
+```php
 public private(set) Files $Files
 ```
 
@@ -674,11 +749,14 @@ public function __construct (
    string $path = 'statics',
    string $param = 'file',
    string $cache = 'public, max-age=3600',
-   bool $precompressed = false
+   bool $precompressed = false,
+   int $maxMemory = 16_777_216,
+   int $maxFileSize = 524_288,
+   float $revalidate = 0.0
 )
 ```
 
-Handler invocável de arquivos estáticos para uma rota de param catch-all (`/statics/:file*`). Cada argumento fica guardado na propriedade somente leitura de mesmo nome abaixo; `path` e `precompressed` são lidos do seu `Files`.
+Handler invocável de arquivos estáticos para uma rota de param catch-all (`/statics/:file*`). Cada argumento fica guardado na propriedade somente leitura de mesmo nome abaixo; `path`, `precompressed`, `maxMemory`, `maxFileSize` e `revalidate` são lidos do seu `Files`.
 
 ```php
 public function __invoke (object $Request, object $Response): object
@@ -709,6 +787,24 @@ public bool $precompressed { get }
 ```
 
 Se um asset é respondido com o seu sidecar pré-comprimido (`<nome>.br`, `<nome>.gz`) quando a requisição o aceita — `false` por padrão, lido do `$Files->precompressed`. Veja [Assets pré-comprimidos](#assets-pré-comprimidos).
+
+```php
+public int $maxMemory { get }
+```
+
+Orçamento em bytes do cache em memória por worker (`16_777_216` por padrão; `0` desativa o cache), lido do `$Files->maxMemory`. Veja [Cache de assets em memória](#cache-de-assets-em-memória).
+
+```php
+public int $maxFileSize { get }
+```
+
+Tamanho máximo em bytes de uma representação elegível para cache (`524_288` por padrão), lido do `$Files->maxFileSize`.
+
+```php
+public float $revalidate { get }
+```
+
+Intervalo em segundos de revalidação `lstat()` no disco (`0.0` por padrão — confere todo acerto), lido do `$Files->revalidate`.
 
 ```php
 public private(set) Files $Files

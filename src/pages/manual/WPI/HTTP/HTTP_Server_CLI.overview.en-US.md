@@ -1241,8 +1241,9 @@ not) or names a missing file answers `404`, and so do dotfiles (`.env`, `.git/co
 sources, even when they exist in the folder — only `.well-known/` (RFC 8615) is served, for files
 such as `security.txt`.
 
-The constructor takes the folder, the route parameter, the `Cache-Control` value and
-`precompressed` (pre-compressed sidecars, below). For
+The constructor takes the folder, the route parameter, the `Cache-Control` value, `precompressed`
+(pre-compressed sidecars, below), and the bounded per-worker LRU memory cache controls (`maxMemory`,
+`maxFileSize`, `revalidate` — see [In-memory asset cache](/manual/Web/App/overview/#in-memory-asset-cache)). For
 fingerprinted file names (`app.3f9a1c.css`) that never change, let browsers keep them for a year:
 
 ```php
@@ -1283,7 +1284,9 @@ leaves those already-encoded answers alone.
 
 ### Keep `Statics` for web assets
 
-`Statics` reads the whole file into memory on every request. That is the right trade for
+`Statics` caches eligible web assets (up to `maxFileSize`, 512 KiB by default) inside a bounded
+per-worker LRU memory cache (`maxMemory`, 16 MiB by default), validating against disk on every hit
+(`revalidate: 0.0` by default) and reading larger files on demand. That is the right trade for
 stylesheets, scripts, icons and fonts — small files, served often, that the browser then
 caches. It is the wrong one for video, large PDFs or downloads of many megabytes: stream those
 with `upload()`, as shown next, or serve them from a CDN.
