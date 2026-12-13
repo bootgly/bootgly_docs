@@ -16,6 +16,7 @@ A cobertura mede quais linhas executáveis foram percorridas durante a execuçã
 | `Coverage\Drivers\Nothing` | Driver no-op para smoke tests; não mede nada, então o runner nunca gera relatório nem aplica gate com ele. |
 | `Coverage\Gate` | Confere um mapa de hits medido contra um limite mínimo de statements e a regra "nenhuma classe zerada". |
 | `Coverage\Changes` | Lê as linhas que um range do git alterou, para um diff de cobertura. |
+| `Coverage\Snapshot` | Captura portátil do mapa bruto de hits para workers paralelos e fusão entre shards. |
 | `Coverage\Reports\Text` | Relatório textual para terminal. |
 | `Coverage\Reports\HTML` | Relatório HTML simples. |
 | `Coverage\Reports\Clover` | XML Clover para CI. |
@@ -147,6 +148,22 @@ Sob um range, as duas regras valem para os statements alterados: `--coverage-cla
 - Um arquivo alterado que o driver não consegue medir reprova o gate (veja acima).
 
 ## Cobertura no CI
+
+Execute todas as suítes em paralelo com PCOV, ou divida entre runners de CI usando `--coverage-export` e `--coverage-merge`:
+
+```bash :toolbar="true";
+# Runner único, 4 workers em paralelo (funde os snapshots automaticamente)
+php bootgly test --parallel=4 --coverage --coverage-driver=pcov \
+   --coverage-path=Bootgly/ --coverage-floor=65 --coverage-report=clover:/tmp/coverage.xml
+
+# Shards em múltiplos runners: exporta snapshots brutos por shard e aplica relatório/gate uma vez
+php bootgly test --parallel=4 --shard=1/2 --coverage-driver=pcov --coverage-export=shards/cov-1.json
+php bootgly test --parallel=4 --shard=2/2 --coverage-driver=pcov --coverage-export=shards/cov-2.json
+php bootgly test --coverage-merge='shards/cov-*.json' \
+   --coverage-path=Bootgly/ --coverage-floor=65 --coverage-report=clover:/tmp/coverage.xml
+```
+
+Os snapshots guardam o mapa bruto de hits canônico antes dos filtros de relatório, então a fusão por união entre workers ou shards preserva hits cruzados entre suítes, `--coverage-path`, `--coverage-diff` e as métricas do gate de forma idêntica à execução serial. Misturar snapshots do driver `Native` com `PCOV`/`XDebug` é recusado porque os denominadores diferem.
 
 Rode todas as suítes uma vez com o PCOV, aplique o gate ao resultado e guarde o relatório clover. Num pull request, o mesmo comando aplica o gate só às linhas que o pull request alterou. Um job do GitHub Actions para um Kit:
 
@@ -297,6 +314,8 @@ Defina as duas antes do `stop()`: ele aplica os filtros, depois adiciona os arqu
 | `--coverage-path=<dir>` | Mede todo arquivo PHP sob `dir`; arquivos que nenhum teste carregou contam como zero. |
 | `--coverage-floor=<percent>` | Falha quando os statements cobertos ficam abaixo de `percent` (`0`–`100`). |
 | `--coverage-classes` | Falha quando um arquivo de classe, trait ou enum não tem nenhum statement coberto. |
+| `--coverage-export=<path>` | Persiste o snapshot bruto de cobertura em JSON em `path` (antes dos filtros de relatório). |
+| `--coverage-merge=<glob>` | Funde arquivos de snapshot JSON exportados (caminhos separados por vírgula ou padrões glob) e renderiza relatórios/gates sem rodar testes. |
 
 ### Coverage
 
@@ -335,6 +354,56 @@ public const array REPORTS = ['clover' => Clover::class, 'html' => HTML::class, 
 ```
 
 Formatos de relatório que o `report()` renderiza, por nome; o `--coverage-report` aceita esses nomes.
+
+```php
+public private(set) null|Snapshot $Snapshot = null;
+```
+
+O `Coverage\Snapshot` bruto capturado por `stop()` ou carregado via `load()`.
+
+```php
+public function load (Snapshot $Snapshot): void
+```
+
+Compila um `Snapshot` bruto pré-capturado ou fundido pelos filtros ativos `$includes`, `$targets`, `$paths` e `$changes` em `$data` e `$unmeasured`.
+
+```php
+public function export (string $path): void
+```
+
+Grava `$Snapshot` atomicamente como JSON em `$path`. Lança `LogicException` se chamado antes de `stop()` ou `load()`.
+
+### Coverage\Snapshot
+
+```php
+public static function capture (Driver $Driver, array $hits, array $included = [], string $base = ''): self
+```
+
+Captura um snapshot bruto normalizado marcado com o nome de `$Driver` e a raiz opcional `$base` para rebaseamento entre runners.
+
+```php
+public function write (string $path): void
+```
+
+Persiste o snapshot JSON versionado atomicamente (`version: 1`); recusa symlinks e diretórios sem permissão de escrita.
+
+```php
+public static function read (string $path): self
+```
+
+Lê e valida estritamente um snapshot JSON persistido. Lança `RuntimeException` em arquivos ilegíveis ou malformados.
+
+```php
+public static function merge (array $Snapshots, string $base = ''): self
+```
+
+Funde um ou mais snapshots com semântica de união (estado máximo de hits por arquivo/linha) e rebaseamento opcional sobre `$base`. Recusa listas vazias e misturas incompatíveis entre `native` e drivers de extensão com `InvalidArgumentException`.
+
+```php
+public static function resolve (string $specification): array
+```
+
+Expande uma lista separada por vírgulas de caminhos ou padrões glob em uma lista ordenada e única de arquivos de snapshot. Lança `RuntimeException` quando algum item ou padrão não casa nenhum arquivo.
 
 ### Coverage\Gate
 

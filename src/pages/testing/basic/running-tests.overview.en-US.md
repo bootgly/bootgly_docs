@@ -190,6 +190,36 @@ AI_AGENT=1 php bootgly test --fail-fast
 
 `--fail-fast` is a bare switch (a value fails with an alert) and it decides the contract alone — `--view` never does, and neither does the agent mode. A suite that manages its own cases (the live E2E harnesses) stops where its runner decides; the run then stops at the end of that suite. Without `--fail-fast` the HTTP server harness runs every case even when one fails, times out or its request throws — it stops only when the server can no longer take a request, or when three consecutive timeouts are followed by an unanswered liveness probe (a server holding requests open on purpose still answers the probe, so the run goes on), and reports the rest as `not reached`; the HTTP client harness stays in lock-step with its mock server, so it stops at its first failure and reports the rest as `not reached`. The suites never reached are reported as skipped, in the summary line and in the agent document alike.
 
+## Parallel execution
+
+Run suites concurrently across isolated worker processes with `--parallel`:
+
+```bash :toolbar="true";
+php bootgly test --parallel=auto
+php bootgly test --parallel=6 --durations=15
+```
+
+- Pass a positive integer (`--parallel=4`) or `auto` (or bare `--parallel`) to match the host's logical CPU count. Without `--parallel`, suites run serially in a single process.
+- Each persistent worker gets its own process group and isolated `BOOTGLY_STORAGE_DIR` under `Temporaries`, pulls suites dynamically from the coordinator queue (work-stealing), and buffers stdout per suite so human output (`--output=suite|case|assertion`, `--view=heatmap`) and `AI_AGENT=1` JSON output never interleave.
+- If a worker crashes mid-suite, the coordinator records that suite as failed, reaps the dead worker's process group, and spawns a replacement worker so remaining suites still complete (unless `--fail-fast` is set, which terminates in-flight workers and accounts for unstarted suites as `skipped`).
+- Combining `--parallel` with `--coverage` runs each driver inside the workers and automatically merges their raw coverage snapshots in the coordinator before rendering reports and evaluating gates.
+
+## Sharding and durations
+
+Partition a large registry across CI jobs deterministically with `--shard=K/N` and profile per-suite wall time with `--durations`:
+
+```bash :toolbar="true";
+# Measure and save per-suite durations (prints the 15 slowest suites)
+php bootgly test --parallel=6 --durations=15 --durations-out=durations.json
+
+# Run shard 1 of 4 using LPT (Longest Processing Time first) load balancing
+php bootgly test --parallel=4 --shard=1/4 --durations-in=durations.json
+```
+
+- `--shard=K/N` (`1 <= K <= N`) assigns every registered suite to **exactly one** shard while preserving each suite's original 1-based index. Suites outside the shard count in `suites.skipped` so `total` stays equal to the registered count.
+- When `--durations-in=PATH` is supplied, the scheduler orders suites heaviest-first (LPT) and greedily assigns each suite to the shard with the lowest cumulative weight; unknown suites inherit the median known duration. If the input file does not exist yet (e.g. a cold CI cache), the runner warns on `stderr` and falls back to uniform round-robin sharding.
+- `--durations[=N]` prints the top `N` slowest suites (default `10`) in human mode; `--durations-out=PATH` writes the JSON timing ledger atomically.
+
 ## Coverage
 
 The runner accepts coverage flags handled by `Bootgly\ACI\Tests\Coverage`:
@@ -204,6 +234,8 @@ The runner accepts coverage flags handled by `Bootgly\ACI\Tests\Coverage`:
 | `--coverage-path=<dir>` | Measure every PHP source under `dir`; files no test loaded count at zero. |
 | `--coverage-floor=<percent>` | Fail the run when covered statements are below `percent`. |
 | `--coverage-classes` | Fail the run when a class, trait or enum has no covered statement. |
+| `--coverage-export=<path>` | Write the raw coverage snapshot JSON (before report filtering) to `path` for later merging across shards. |
+| `--coverage-merge=<glob>` | Merge exported snapshot JSON files (comma-separated paths or glob patterns) and run reports/gates without executing suites. |
 
 Example — native driver, text report to stdout, scoped to suite `8`:
 
@@ -295,3 +327,69 @@ public static function encode (): string
 
 `compile()` as a single-line JSON document (`JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE`)
 terminated by a newline — what the runner writes to `stdout`.
+
+### Suites\Durations
+
+`Bootgly\ACI\Tests\Suites\Durations` — per-suite wall-time duration ledger behind `--durations`, `--durations-in` and `--durations-out`.
+
+```php
+public function record (string $directory, float $milliseconds): void
+```
+
+Records one suite's elapsed wall time in milliseconds under its normalized directory key.
+
+```php
+public function rank (int $limit = 10): array
+```
+
+Returns up to `$limit` suites sorted descending by duration (tie-broken alphabetically; `<= 0` returns all).
+
+```php
+public function format (int $limit = 10): string
+```
+
+Renders the slowest-suites table with seconds and share of cumulative suite time.
+
+```php
+public static function read (string $path): self
+```
+
+Reads and validates a versioned JSON durations ledger (`version: 1`). Throws `RuntimeException` on unreadable or malformed files.
+
+```php
+public function write (string $path): void
+```
+
+Persists the sorted ledger atomically via sibling temp file and `rename()`; refuses symlinks and unwritable directories.
+
+### Suites\Scheduler
+
+`Bootgly\ACI\Tests\Suites\Scheduler` — deterministic LPT scheduler and CI shard partitioner behind `--shard` and `--parallel`.
+
+```php
+public static function parse (string $specification): array
+```
+
+Parses and validates a `K/N` shard specification (`1 <= K <= N`), returning `[part, total]`. Throws `InvalidArgumentException` otherwise.
+
+```php
+public static function detect (): int
+```
+
+Detects logical CPU cores (`/proc/cpuinfo`, falling back to `sysctl -n hw.ncpu` on Darwin or `nproc`, default `2`).
+
+```php
+public function plan (null|int $part = null, null|int $total = null): array
+```
+
+Builds the ordered list of `[index, directory, weight]` entries — all suites when `$part`/`$total` are `null`, or one LPT-balanced shard preserving original 1-based suite indices.
+
+### Suites\Workers
+
+`Bootgly\ACI\Tests\Suites\Workers` — persistent worker pool with dynamic work-stealing and isolated per-slot storage.
+
+```php
+public function execute (array $plan, Closure $Handler): int
+```
+
+Executes `$plan` across up to `$concurrency` persistent worker subprocesses, invokes `$Handler` with each completed suite report, collects raw `Coverage\Snapshot` files on clean shutdown when `$coverage` is enabled, and returns the count of unstarted suites after a `--fail-fast` abort.

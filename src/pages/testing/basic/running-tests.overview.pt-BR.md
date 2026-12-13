@@ -190,6 +190,36 @@ AI_AGENT=1 php bootgly test --fail-fast
 
 `--fail-fast` é um switch sem valor (um valor falha com um alerta) e decide o contrato sozinho — `--view` nunca decide, nem o modo agente. Uma suíte que gerencia os próprios casos (os harnesses E2E ao vivo) para onde o runner dela decidir; o run então para ao fim dessa suíte. Sem `--fail-fast`, o harness do servidor HTTP executa todos os casos mesmo quando um falha, estoura o tempo ou tem a requisição lançando exceção — só para quando o servidor não aceita mais requisições, ou quando três timeouts seguidos são seguidos de uma sonda de vida sem resposta (um servidor que segura requisições abertas de propósito ainda responde à sonda, então o run continua), e reporta o resto como `not reached`; o harness do cliente HTTP anda em lock-step com o servidor mock, então para na primeira falha e reporta o resto como `not reached`. As suítes nunca alcançadas são reportadas como skipped, tanto na linha de resumo quanto no documento do agente.
 
+## Execução em paralelo
+
+Execute suítes simultaneamente em processos worker isolados com `--parallel`:
+
+```bash :toolbar="true";
+php bootgly test --parallel=auto
+php bootgly test --parallel=6 --durations=15
+```
+
+- Passe um inteiro positivo (`--parallel=4`) ou `auto` (ou `--parallel` sem valor) para acompanhar o número de CPUs lógicas do host. Sem `--parallel`, as suítes executam em série no mesmo processo.
+- Cada worker persistente recebe seu próprio grupo de processos e um `BOOTGLY_STORAGE_DIR` isolado sob `Temporaries`, consome suítes dinamicamente da fila do coordenador (work-stealing) e acumula a saída por suíte para que tanto o formato humano (`--output=suite|case|assertion`, `--view=heatmap`) quanto o JSON de `AI_AGENT=1` nunca saiam intercalados.
+- Se um worker cair no meio de uma suíte, o coordenador marca essa suíte como falha, limpa o grupo de processos do worker morto e inicia um worker substituto para concluir as suítes restantes (salvo com `--fail-fast`, que encerra os workers em voo e contabiliza as suítes não iniciadas em `skipped`).
+- Combinar `--parallel` com `--coverage` roda o driver dentro de cada worker e funde automaticamente os snapshots brutos no coordenador antes de renderizar relatórios e avaliar gates.
+
+## Sharding e durações
+
+Particione um registro grande entre jobs de CI de forma determinística com `--shard=K/N` e perfilhe o tempo de parede por suíte com `--durations`:
+
+```bash :toolbar="true";
+# Mede e salva as durações por suíte (imprime as 15 suítes mais lentas)
+php bootgly test --parallel=6 --durations=15 --durations-out=durations.json
+
+# Executa o shard 1 de 4 com balanceamento LPT (Longest Processing Time first)
+php bootgly test --parallel=4 --shard=1/4 --durations-in=durations.json
+```
+
+- `--shard=K/N` (`1 <= K <= N`) atribui cada suíte registrada a **exatamente um** shard preservando o índice original (base 1) de cada suíte. As suítes fora do shard entram em `suites.skipped` para que `total` continue igual ao total registrado.
+- Com `--durations-in=PATH`, o agendador ordena as suítes da mais pesada para a mais leve (LPT) e distribui cada uma ao shard com menor carga acumulada; suítes desconhecidas herdam a mediana das durações conhecidas. Se o arquivo ainda não existir (ex.: cache frio de CI), o runner avisa na `stderr` e usa distribuição uniforme.
+- `--durations[=N]` imprime as `N` suítes mais lentas (padrão `10`) em modo humano; `--durations-out=PATH` grava o arquivo JSON de tempos atomicamente.
+
 ## Cobertura (Coverage)
 
 O runner aceita flags de cobertura tratadas por `Bootgly\ACI\Tests\Coverage`:
@@ -204,6 +234,8 @@ O runner aceita flags de cobertura tratadas por `Bootgly\ACI\Tests\Coverage`:
 | `--coverage-path=<dir>` | Mede todo arquivo PHP sob `dir`; arquivos que nenhum teste carregou contam como zero. |
 | `--coverage-floor=<percent>` | Falha o run quando os statements cobertos ficam abaixo de `percent`. |
 | `--coverage-classes` | Falha o run quando uma classe, trait ou enum não tem nenhum statement coberto. |
+| `--coverage-export=<path>` | Exporta o snapshot bruto de cobertura em JSON (antes dos filtros de relatório) para `path`, pronto para fusão entre shards. |
+| `--coverage-merge=<glob>` | Funde arquivos de snapshot JSON (caminhos separados por vírgula ou padrão glob) e roda relatórios/gates sem executar suítes. |
 
 Exemplo — driver nativo, relatório de texto na stdout, escopo apenas da suíte `8`:
 
@@ -295,3 +327,69 @@ public static function encode (): string
 
 O `compile()` como um documento JSON de uma linha (`JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE`)
 terminado por uma quebra de linha — o que o runner escreve na `stdout`.
+
+### Suites\Durations
+
+`Bootgly\ACI\Tests\Suites\Durations` — registro de tempo de parede por suíte por trás de `--durations`, `--durations-in` e `--durations-out`.
+
+```php
+public function record (string $directory, float $milliseconds): void
+```
+
+Registra o tempo de parede de uma suíte em milissegundos sob a chave de diretório normalizada.
+
+```php
+public function rank (int $limit = 10): array
+```
+
+Retorna até `$limit` suítes ordenadas por duração decrescente (desempate alfabético; `<= 0` retorna todas).
+
+```php
+public function format (int $limit = 10): string
+```
+
+Formata a tabela de suítes mais lentas em segundos e fração do tempo acumulado.
+
+```php
+public static function read (string $path): self
+```
+
+Lê e valida um arquivo JSON versionado de durações (`version: 1`). Lança `RuntimeException` se ilegível ou malformado.
+
+```php
+public function write (string $path): void
+```
+
+Grava o registro ordenado atomicamente via arquivo temporário irmão e `rename()`; recusa symlinks e diretórios sem escrita.
+
+### Suites\Scheduler
+
+`Bootgly\ACI\Tests\Suites\Scheduler` — agendador LPT determinístico e particionador de shards por trás de `--shard` e `--parallel`.
+
+```php
+public static function parse (string $specification): array
+```
+
+Interpreta e valida uma especificação `K/N` (`1 <= K <= N`), retornando `[part, total]`. Lança `InvalidArgumentException` caso contrário.
+
+```php
+public static function detect (): int
+```
+
+Detecta o número de núcleos lógicos de CPU (`/proc/cpuinfo`, com fallback para `sysctl -n hw.ncpu` no Darwin ou `nproc`, padrão `2`).
+
+```php
+public function plan (null|int $part = null, null|int $total = null): array
+```
+
+Monta a lista ordenada de entradas `[index, directory, weight]` — todas as suítes quando `$part`/`$total` são `null`, ou um shard balanceado por LPT preservando os índices originais (base 1).
+
+### Suites\Workers
+
+`Bootgly\ACI\Tests\Suites\Workers` — pool de workers persistentes com work-stealing dinâmico e armazenamento isolado por slot.
+
+```php
+public function execute (array $plan, Closure $Handler): int
+```
+
+Executa `$plan` em até `$concurrency` subprocessos worker persistentes, invoca `$Handler` para cada relatório de suíte concluída, coleta arquivos `Coverage\Snapshot` brutos no encerramento limpo quando `$coverage` está ativo e retorna quantas suítes ficaram sem iniciar após um abort por `--fail-fast`.

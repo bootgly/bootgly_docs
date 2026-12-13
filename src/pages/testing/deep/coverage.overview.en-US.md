@@ -16,6 +16,7 @@ Coverage measures which executable lines were reached while tests run and render
 | `Coverage\Drivers\Nothing` | No-op driver for smoke tests; it measures nothing, so the runner never reports or gates with it. |
 | `Coverage\Gate` | Checks a measured hit map against a statements floor and the "no class at zero" rule. |
 | `Coverage\Changes` | Reads the lines a git range changed, for a coverage diff. |
+| `Coverage\Snapshot` | Portable raw hit-map capture for parallel workers and cross-shard merging. |
 | `Coverage\Reports\Text` | Plain-text terminal report. |
 | `Coverage\Reports\HTML` | Simple HTML report. |
 | `Coverage\Reports\Clover` | Clover XML for CI. |
@@ -147,6 +148,22 @@ Under a range, both rules apply to the changed statements: `--coverage-classes` 
 - A changed source the driver cannot measure fails the gate (see above).
 
 ## Coverage in CI
+
+Run every suite in parallel under PCOV, or shard across CI runners with `--coverage-export` and `--coverage-merge`:
+
+```bash :toolbar="true";
+# Single runner, 4 parallel workers (merges snapshots automatically)
+php bootgly test --parallel=4 --coverage --coverage-driver=pcov \
+   --coverage-path=Bootgly/ --coverage-floor=65 --coverage-report=clover:/tmp/coverage.xml
+
+# Multi-runner CI shards: export raw snapshots per shard, then merge and gate once
+php bootgly test --parallel=4 --shard=1/2 --coverage-driver=pcov --coverage-export=shards/cov-1.json
+php bootgly test --parallel=4 --shard=2/2 --coverage-driver=pcov --coverage-export=shards/cov-2.json
+php bootgly test --coverage-merge='shards/cov-*.json' \
+   --coverage-path=Bootgly/ --coverage-floor=65 --coverage-report=clover:/tmp/coverage.xml
+```
+
+Snapshots store raw canonical hit maps before report filtering, so union-merging snapshots across workers or shards preserves cross-suite hits, `--coverage-path`, `--coverage-diff`, and gate metrics identically to a serial run. Mixing `Native` snapshots with `PCOV`/`XDebug` snapshots is refused because their denominators differ.
 
 Run every suite once under PCOV, gate the result and keep the clover report. On a pull request, the same command gates only the lines the pull request changed. A GitHub Actions job for a Kit:
 
@@ -297,6 +314,8 @@ Set both before `stop()`: it applies the filters, then adds the unloaded sources
 | `--coverage-path=<dir>` | Measure every PHP source under `dir`; files no test loaded count at zero. |
 | `--coverage-floor=<percent>` | Fail when covered statements are below `percent` (`0`–`100`). |
 | `--coverage-classes` | Fail when a class, trait or enum source has no covered statement. |
+| `--coverage-export=<path>` | Persist the raw coverage snapshot JSON to `path` (before report filtering). |
+| `--coverage-merge=<glob>` | Merge exported snapshot JSON files (comma-separated paths or glob patterns) and render reports/gates without running tests. |
 
 ### Coverage
 
@@ -335,6 +354,56 @@ public const array REPORTS = ['clover' => Clover::class, 'html' => HTML::class, 
 ```
 
 Report formats `report()` renders, by name; `--coverage-report` accepts these names.
+
+```php
+public private(set) null|Snapshot $Snapshot = null;
+```
+
+The raw `Coverage\Snapshot` captured by `stop()` or loaded via `load()`.
+
+```php
+public function load (Snapshot $Snapshot): void
+```
+
+Compiles a pre-captured or merged raw `Snapshot` through the active `$includes`, `$targets`, `$paths`, and `$changes` filters into `$data` and `$unmeasured`.
+
+```php
+public function export (string $path): void
+```
+
+Writes `$Snapshot` atomically as JSON to `$path`. Throws `LogicException` if called before `stop()` or `load()`.
+
+### Coverage\Snapshot
+
+```php
+public static function capture (Driver $Driver, array $hits, array $included = [], string $base = ''): self
+```
+
+Captures a normalized raw snapshot tagged with `$Driver`'s name and optional working-directory `$base` for cross-runner rebasing.
+
+```php
+public function write (string $path): void
+```
+
+Persists the versioned JSON snapshot atomically (`version: 1`); refuses symlinks and unwritable directories.
+
+```php
+public static function read (string $path): self
+```
+
+Reads and strictly validates a persisted JSON snapshot. Throws `RuntimeException` on unreadable or malformed files.
+
+```php
+public static function merge (array $Snapshots, string $base = ''): self
+```
+
+Merges one or more snapshots using union semantics (`max` hit state per file/line) and optional path rebasing onto `$base`. Refuses empty lists and incompatible `native` + extension combinations with `InvalidArgumentException`.
+
+```php
+public static function resolve (string $specification): array
+```
+
+Expands a comma-separated list of file paths or glob patterns into a sorted unique list of snapshot files. Throws `RuntimeException` when any entry or pattern matches nothing.
 
 ### Coverage\Gate
 
