@@ -255,7 +255,8 @@ new WS_Server_CLI\Configs (
    null|Closure $Fallback = null,
    int $maxRequests = 0,
    float $jitter = 0.1,
-   int|string $maxMemory = 0
+   int|string $maxMemory = 0,
+   array $Listeners = []
 )
 ```
 
@@ -287,7 +288,10 @@ other half stays for what the budget does not see — `maxMessageSize`, about fi
 `maxFrameSize` (decode copies) and the application's own heap. `memory_limit = -1` keeps the budget
 as configured. Directly reachable servers (no proxy in front) should also set `maxConnectionsPerIP`.
 `Fallback` answers plain (non-upgrade) HTTP requests — e.g. serving the client page on the same
-port. `secure` is a TLS stream-context array for `wss://`.
+port. `secure` is a TLS stream-context array for `wss://`. `Listeners` takes additional
+`Bootgly\WPI\Interfaces\TCP_Server_CLI\Configs\Listener` instances to serve multiple `ws://` and
+`wss://` ports from one master and worker pool (see
+[Multiple listeners](/manual/WPI/TCP/TCP_Server_CLI/overview/#multiple-listeners)).
 `maxRequests`, `jitter` and `maxMemory` recycle a worker: past `maxRequests` accepted connections
 (each worker at its own limit within ±`jitter`, default `0.1`) or past `maxMemory` bytes of real
 memory (an `int`, or a size such as `'512M'`) — checked when a connection is accepted, so a

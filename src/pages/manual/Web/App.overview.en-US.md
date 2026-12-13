@@ -488,6 +488,7 @@ public function __construct (
    bool $collectors = false,
    null|string $metrics = null,
    null|Access $Access = null,
+   array $Listeners = [],
    null|array $Middlewares = null,
    null|array $Resources = null,
    null|int|float $deferredTimeout = null
@@ -519,6 +520,7 @@ Extends `HTTP_Server_CLI\Configs` and carries every one of its options — the w
 | `collectors` | `bool` | `false` | Transport and event-loop-lag metrics in each worker; implied by `metrics`. |
 | `metrics` | `null\|string` | `null` | Built-in metrics endpoint path (e.g. `'/metrics'`), answered before any middleware with every worker's metrics in Prometheus text, to the scrapers `Access` allows. `null` keeps it off. See the [HTTP server](/manual/WPI/HTTP/HTTP_Server_CLI/) manual. |
 | `Access` | `null\|Access` | `null` (= loopback, no token) | Who may scrape `metrics` — socket peers and an optional Bearer token. Only with `metrics`. |
+| `Listeners` | `list<Listener>` | `[]` | Additional HTTP listeners (`Bootgly\WPI\Nodes\HTTP_Server_CLI\Configs\Listener`) served under the same master and worker pool (plain, TLS, `AutoTLS`, and per-listener `Protocols`). See [Multiple listeners](/manual/WPI/HTTP/HTTP_Server_CLI/#multiple-listeners). |
 | `Middlewares` | `null\|array<int,Middleware>` | `null` | Replaces the default middleware stack wholesale; `null` keeps it. |
 | `Resources` | `null\|array<string,Closure>` | `null` | Extra response resources (name => factory), merged with the automatic Database/KV — explicit entries win. |
 | `deferredTimeout` | `null\|int\|float` | `null` (= server default) | Seconds a deferred response may take before it is cancelled. |

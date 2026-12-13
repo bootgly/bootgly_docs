@@ -184,7 +184,8 @@ $Server->configure(
       maxMemory: 0,                    // 0 (default, off) — real memory (bytes, or a size like '512M') past which a worker is recycled
       collectors: false,               // false (default) — transport and loop-lag metrics in each worker
       metrics: null,                   // null — the built-in metrics endpoint is opt-in
-      Access: null                     // null — with metrics on: this host's loopback addresses, no token
+      Access: null,                    // null — with metrics on: this host's loopback addresses, no token
+      Listeners: []                    // [] — additional listeners served by the same master and worker pool
    ),
    new RequestConfigs(
       maxFileSize: 500 * 1024 * 1024,         // 500 MB (default) — max size per uploaded file part
@@ -202,6 +203,39 @@ $Server->configure(
    )
 );
 ```
+
+### Multiple listeners
+
+A single `HTTP_Server_CLI` can listen on several ports at once — plain HTTP, HTTPS (HTTP/1.1-only or ALPN HTTP/2 + HTTP/1.1), and cleartext HTTP/2 (`h2c`) — under **one master process and one shared pool of workers**. Keep the primary port in `Configs` and add extra endpoints through `Listeners:` using `HTTP_Server_CLI\Configs\Listener`:
+
+```php
+use Bootgly\WPI\Modules\HTTP\Protocols;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Configs as ServerConfigs;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Configs\Listener;
+
+$TLS = [
+   'local_cert' => '/certs/server.crt',
+   'local_pk' => '/certs/server.key',
+];
+
+$Server->configure(
+   new ServerConfigs(
+      host: '0.0.0.0',
+      port: 8080,
+      workers: 4,
+      Listeners: [
+         new Listener(port: 8081, secure: $TLS + ['alpn_protocols' => 'http/1.1'], protocols: Protocols::HTTP1),
+         new Listener(port: 8443, secure: $TLS, protocols: Protocols::Auto),
+         new Listener(port: 8082, protocols: Protocols::HTTP2),
+      ]
+   )
+);
+```
+
+- **Optional `host`:** omitting `host:` on a `Listener` inherits the primary `Configs::$host`. Duplicate or wildcard-overlapping `(host, port)` pairs are rejected at `new ServerConfigs(...)`; multiple ephemeral `port: 0` listeners are allowed.
+- **Per-listener TLS, ALPN and protocol mode:** every accepted connection inherits the encryption, ALPN table, and `Protocols` mode (`Auto`, `HTTP1`, `HTTP2`) of the listener that accepted it. Safe server defaults (`verify_peer => false`, `verify_peer_name => false`) apply to every TLS listener. Inside handlers, `$Request->scheme` (`'http'` / `'https'`) and `$Request->secure` reflect the accepting connection, and both the HTTP/1.1 L1 parser cache and the route cache partition entries by scheme so plain and TLS traffic never collide.
+- **`AutoTLS` across listeners:** `AutoTLS` may be placed on the primary listener or on any extra `Listener`, and the same `AutoTLS` instance can be shared across multiple TLS listeners (at most one distinct `AutoTLS` instance per server). Its HTTP-01 validation port cannot match any configured listener port; hot certificate swaps update only the `AutoTLS`-owned listeners with their respective ALPN offers, and HTTP-01 redirects target the `AutoTLS` listener's port.
+- **Fail-closed startup and full lifecycle:** if any listener fails to bind or register on the event loop, already-bound sockets are closed before `start()` aborts. Graceful reloads (`SIGUSR2`, chunked over `SCM_RIGHTS` batches when total listener descriptors exceed 200), worker recycling (`maxRequests` / `maxMemory`), pause/resume and crash recovery preserve every configured listener.
 
 ### Connection limits
 
@@ -1429,6 +1463,30 @@ The server itself. Named arguments only — the constructor's first slot is the 
 | `collectors` | `bool` | `false` | Registers each worker's transport and event-loop-lag metrics on `Observability::$Instance`. See the [Observability](/guide/observability) guide. Implied by `metrics`. |
 | `metrics` | `null\|string` | `null` | Built-in metrics endpoint path (e.g. `'/metrics'`): every worker's metrics, merged, as Prometheus text — or JSON on `Accept: application/json` — answered before the middleware pipeline to the scrapers `Access` allows. One exact absolute path without query, fragment, whitespace, empty segment or trailing slash, other than `health`; anything else throws `InvalidArgumentException`. Turns `collectors` on. `null` keeps it off. See [Metrics endpoint](#metrics-endpoint). |
 | `Access` | `null\|Access` | `null` (= loopback, no token) | Who may scrape `metrics`: the socket peers (`allow`) and an optional Bearer token. Given without `metrics`, throws `InvalidArgumentException`. |
+| `Listeners` | `list<Listener>` | `[]` | Additional HTTP listeners (`Bootgly\WPI\Nodes\HTTP_Server_CLI\Configs\Listener`) served under the same master and worker pool. Duplicate or wildcard-overlapping `(host, port)` pairs and multiple distinct `AutoTLS` instances throw `InvalidArgumentException`. |
+
+### `HTTP_Server_CLI\Configs\Listener`
+
+```php
+new Bootgly\WPI\Nodes\HTTP_Server_CLI\Configs\Listener (
+   Argument $Named = Argument::Undefined, // guard slot — never pass it
+   null|string $host = null,
+   null|int $port = null,
+   null|array $secure = null,
+   null|AutoTLS $AutoTLS = null,
+   Protocols $protocols = Protocols::Auto
+)
+```
+
+One additional HTTP endpoint passed in `HTTP_Server_CLI\Configs(Listeners: [...])`. Named arguments only (`port` is required, `0`–`65535`). Throws `InvalidArgumentException` when `port` is out of range, `host` is blank, both `secure` and `AutoTLS` are given, or `protocols: Protocols::HTTP2` is paired with a non-`'h2'` `alpn_protocols`.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `host` | `null\|string` | `null` (= primary `host`) | Bind address for this listener; `null` inherits `Configs::$host`. |
+| `port` | `int` | — (required) | Listen port (`0`–`65535`; `0` requests an ephemeral port). |
+| `secure` | `null\|array` | `null` | Manual SSL/TLS stream context options (its `passphrase` is redacted in dumps and stack traces). Mutually exclusive with `AutoTLS`. |
+| `AutoTLS` | `null\|AutoTLS` | `null` | Managed ACME certificate lifecycle for this listener (at most one distinct `AutoTLS` instance per server, shareable across listeners). Mutually exclusive with `secure`. |
+| `protocols` | `Protocols` | `Protocols::Auto` | Served HTTP protocol mode for connections accepted on this listener (`Auto`, `HTTP1`, or `HTTP2`). |
 
 ### `Request\Configs`
 

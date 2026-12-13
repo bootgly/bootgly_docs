@@ -147,6 +147,7 @@ The transport lives in `TCP_Server_CLI\Configs`:
 | `jitter` | `float` | `0.1` | Spread of each worker's own limit around `maxRequests`, a fraction from `0` to `1` (`0.1` = ±10%). |
 | `maxMemory` | `int\|string` | `0` (= off) | Real memory (`memory_get_usage(true)`) past which a worker is recycled: bytes, or a size string such as `'512M'` (read by `Bytes::parse()`). It must stay below `memory_limit` — `start()` refuses one no worker can honor (see [Worker recycling](#worker-recycling)). |
 | `collectors` | `bool` | `false` | Register each worker's transport and event-loop lag metrics on `Observability::$Instance`. See [Metrics](#metrics). |
+| `Listeners` | `list<Listener>` | `[]` | Additional TCP listeners (`Bootgly\WPI\Interfaces\TCP_Server_CLI\Configs\Listener`) served under the same master and worker pool. |
 
 ```php
 use Bootgly\WPI\Interfaces\TCP_Server_CLI\Configs;
@@ -174,6 +175,45 @@ $Server->configure(
 
 Handing two instances of the same Configs class to one `configure()` call throws an `InvalidArgumentException`, and a
 `configure()` that never carried `host`, `port` and `workers` throws an `ArgumentCountError`.
+
+### Multiple listeners
+
+Pass extra endpoints in `Listeners:` using `TCP_Server_CLI\Configs\Listener` to serve plain TCP and TLS (or multiple ports/interfaces) from a single master and worker pool:
+
+```php
+use Bootgly\WPI\Interfaces\TCP_Server_CLI\Configs;
+use Bootgly\WPI\Interfaces\TCP_Server_CLI\Configs\Listener;
+
+$Server->configure(
+	new Configs(
+		host: '0.0.0.0',
+		port: 8080,
+		workers: 4,
+		Listeners: [
+			new Listener(
+				port: 8443,
+				secure: [
+					'local_cert' => BOOTGLY_ROOT_DIR . '@/certificates/localhost.cert.pem',
+					'local_pk'   => BOOTGLY_ROOT_DIR . '@/certificates/localhost.key.pem',
+				]
+			)
+		]
+	)
+);
+```
+
+Omitting `host:` on a `Listener` inherits the primary `Configs::$host`. Duplicate or wildcard-overlapping `(host, port)` combinations throw `InvalidArgumentException` at construction (`port: 0` may be repeated for ephemeral ports). Each accepted `Connection` exposes its zero-based `$Connection->listener` index (`0` = primary), runs TLS only when its accepting listener carries `secure`, and every listener survives graceful reload (`SIGUSR2`, chunked in `SCM_RIGHTS` batches when total descriptors exceed 200), worker recycling, pause/resume and worker recovery.
+
+```php
+new Bootgly\WPI\Interfaces\TCP_Server_CLI\Configs\Listener (
+	Argument $Named = Argument::Undefined, // guard slot — never pass it
+	null|string $host = null,
+	null|int $port = null,
+	null|array $secure = null
+)
+```
+
+Named arguments only (`port` is required, `0`–`65535`). Any `passphrase` inside `secure` is redacted from debug dumps and exception traces.
 
 ### SSL/TLS
 

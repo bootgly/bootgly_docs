@@ -185,7 +185,8 @@ $Server->configure(
       maxMemory: 0,                    // 0 (default, off) — real memory (bytes, or a size like '512M') past which a worker is recycled
       collectors: false,               // false (default) — transport and loop-lag metrics in each worker
       metrics: null,                   // null — the built-in metrics endpoint is opt-in
-      Access: null                     // null — with metrics on: this host's loopback addresses, no token
+      Access: null,                    // null — with metrics on: this host's loopback addresses, no token
+      Listeners: []                    // [] — listeners adicionais servidos pelo mesmo master e pool de workers
    ),
    new RequestConfigs(
       maxFileSize: 500 * 1024 * 1024,         // 500 MB (default) — max size per uploaded file part
@@ -203,6 +204,39 @@ $Server->configure(
    )
 );
 ```
+
+### Múltiplos listeners
+
+Uma única instância de `HTTP_Server_CLI` pode escutar em várias portas simultaneamente — HTTP plano, HTTPS (apenas HTTP/1.1 ou ALPN HTTP/2 + HTTP/1.1) e HTTP/2 em texto claro (`h2c`) — sob **um único processo master e um único pool compartilhado de workers**. Mantenha a porta primária em `Configs` e declare endpoints extras em `Listeners:` com `HTTP_Server_CLI\Configs\Listener`:
+
+```php
+use Bootgly\WPI\Modules\HTTP\Protocols;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Configs as ServerConfigs;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Configs\Listener;
+
+$TLS = [
+   'local_cert' => '/certs/server.crt',
+   'local_pk' => '/certs/server.key',
+];
+
+$Server->configure(
+   new ServerConfigs(
+      host: '0.0.0.0',
+      port: 8080,
+      workers: 4,
+      Listeners: [
+         new Listener(port: 8081, secure: $TLS + ['alpn_protocols' => 'http/1.1'], protocols: Protocols::HTTP1),
+         new Listener(port: 8443, secure: $TLS, protocols: Protocols::Auto),
+         new Listener(port: 8082, protocols: Protocols::HTTP2),
+      ]
+   )
+);
+```
+
+- **`host` opcional:** omitir `host:` em um `Listener` herda o `Configs::$host` primário. Pares `(host, port)` duplicados ou sobrepostos por wildcard são recusados em `new ServerConfigs(...)`; múltiplos listeners efêmeros com `port: 0` são permitidos.
+- **TLS, ALPN e modo de protocolo por listener:** cada conexão aceita herda a criptografia, a tabela ALPN e o modo `Protocols` (`Auto`, `HTTP1`, `HTTP2`) do listener que a aceitou. Os defaults seguros de servidor (`verify_peer => false`, `verify_peer_name => false`) valem para todo listener TLS. Nos handlers, `$Request->scheme` (`'http'` / `'https'`) e `$Request->secure` refletem a conexão aceita, e tanto a cache L1 do parser HTTP/1.1 quanto o cache de rotas particionam entradas por esquema para que tráfego plano e TLS nunca colidam.
+- **`AutoTLS` entre listeners:** `AutoTLS` pode ficar no listener primário ou em qualquer `Listener` extra, e a mesma instância de `AutoTLS` pode ser compartilhada entre vários listeners TLS (no máximo uma instância distinta por servidor). A porta HTTP-01 de validação não pode coincidir com nenhuma porta configurada; trocas quentes de certificado atualizam apenas os listeners gerenciados pelo `AutoTLS` com o ALPN de cada um, e redirecionamentos HTTP-01 apontam para a porta do listener `AutoTLS`.
+- **Inicialização fail-closed e ciclo de vida completo:** se qualquer listener falhar ao fazer bind ou ao entrar no event loop, todos os sockets já abertos são fechados antes de `start()` abortar. Reload gracioso (`SIGUSR2`, fatiado em lotes `SCM_RIGHTS` quando o total de descritores excede 200), reciclagem de workers (`maxRequests` / `maxMemory`), pause/resume e recuperação de crash preservam todos os listeners configurados.
 
 ### Limites de conexão
 
@@ -1459,6 +1493,30 @@ O servidor em si. Somente argumentos nomeados — o primeiro slot do construtor 
 | `collectors` | `bool` | `false` | Registra as métricas de transporte e de atraso do event loop de cada worker em `Observability::$Instance`. Veja o guia de [Observabilidade](/guide/observability). Implícito em `metrics`. |
 | `metrics` | `null\|string` | `null` | Caminho do endpoint de métricas embutido (ex.: `'/metrics'`): as métricas de todos os workers, mescladas, em texto Prometheus — ou JSON com `Accept: application/json` — respondidas antes do pipeline de middlewares aos scrapers que `Access` permite. Um único caminho absoluto exato sem query, fragmento, espaço, segmento vazio ou barra final, diferente de `health`; qualquer outra coisa lança `InvalidArgumentException`. Liga `collectors`. `null` o mantém desligado. Veja [Endpoint de métricas](#endpoint-de-métricas). |
 | `Access` | `null\|Access` | `null` (= loopback, sem token) | Quem pode fazer scrape de `metrics`: os peers de socket (`allow`) e um token Bearer opcional. Passado sem `metrics`, lança `InvalidArgumentException`. |
+| `Listeners` | `list<Listener>` | `[]` | Listeners HTTP adicionais (`Bootgly\WPI\Nodes\HTTP_Server_CLI\Configs\Listener`) servidos sob o mesmo master e pool de workers. Pares `(host, port)` duplicados ou sobrepostos por wildcard e duas instâncias distintas de `AutoTLS` lançam `InvalidArgumentException`. |
+
+### `HTTP_Server_CLI\Configs\Listener`
+
+```php
+new Bootgly\WPI\Nodes\HTTP_Server_CLI\Configs\Listener (
+   Argument $Named = Argument::Undefined, // guard slot — nunca passe
+   null|string $host = null,
+   null|int $port = null,
+   null|array $secure = null,
+   null|AutoTLS $AutoTLS = null,
+   Protocols $protocols = Protocols::Auto
+)
+```
+
+Um endpoint HTTP adicional passado em `HTTP_Server_CLI\Configs(Listeners: [...])`. Somente argumentos nomeados (`port` é obrigatório, `0`–`65535`). Lança `InvalidArgumentException` quando `port` está fora da faixa, `host` é vazio, `secure` e `AutoTLS` são passados juntos, ou `protocols: Protocols::HTTP2` recebe um `alpn_protocols` diferente de `'h2'`.
+
+| Parâmetro | Tipo | Padrão | Descrição |
+|---|---|---|---|
+| `host` | `null\|string` | `null` (= `host` primário) | Endereço de bind deste listener; `null` herda `Configs::$host`. |
+| `port` | `int` | — (obrigatório) | Porta de escuta (`0`–`65535`; `0` solicita uma porta efêmera). |
+| `secure` | `null\|array` | `null` | Opções manuais de stream context SSL/TLS (o campo `passphrase` é redigido em dumps e stack traces). Mutuamente exclusivo com `AutoTLS`. |
+| `AutoTLS` | `null\|AutoTLS` | `null` | Ciclo de vida gerenciado ACME para este listener (no máximo uma instância distinta de `AutoTLS` por servidor, compartilhável entre listeners). Mutuamente exclusivo com `secure`. |
+| `protocols` | `Protocols` | `Protocols::Auto` | Modo de protocolo HTTP servido nas conexões aceitas por este listener (`Auto`, `HTTP1` ou `HTTP2`). |
 
 ### `Request\Configs`
 

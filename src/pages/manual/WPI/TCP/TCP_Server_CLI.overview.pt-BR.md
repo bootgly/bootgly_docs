@@ -147,6 +147,7 @@ O transporte vive em `TCP_Server_CLI\Configs`:
 | `jitter` | `float` | `0.1` | Dispersão do limite próprio de cada worker em torno de `maxRequests`, uma fração de `0` a `1` (`0.1` = ±10%). |
 | `maxMemory` | `int\|string` | `0` (= desligado) | Memória real (`memory_get_usage(true)`) acima da qual um worker é reciclado: bytes, ou um tamanho em texto como `'512M'` (lido por `Bytes::parse()`). Precisa ficar abaixo do `memory_limit` — o `start()` recusa um que nenhum worker consegue respeitar (veja [Reciclagem de workers](#reciclagem-de-workers)). |
 | `collectors` | `bool` | `false` | Registra as métricas de transporte e de atraso do loop de eventos de cada worker em `Observability::$Instance`. Veja [Métricas](#metricas). |
+| `Listeners` | `list<Listener>` | `[]` | Listeners TCP adicionais (`Bootgly\WPI\Interfaces\TCP_Server_CLI\Configs\Listener`) servidos sob o mesmo master e pool de workers. |
 
 ```php
 use Bootgly\WPI\Interfaces\TCP_Server_CLI\Configs;
@@ -174,6 +175,45 @@ $Server->configure(
 
 Passar duas instâncias da mesma classe de Configs em uma mesma chamada de `configure()` lança `InvalidArgumentException`, e um
 `configure()` que nunca carregou `host`, `port` e `workers` lança `ArgumentCountError`.
+
+### Múltiplos listeners
+
+Passe endpoints extras em `Listeners:` usando `TCP_Server_CLI\Configs\Listener` para servir TCP plano e TLS (ou múltiplas portas/interfaces) a partir de um único master e um único pool de workers:
+
+```php
+use Bootgly\WPI\Interfaces\TCP_Server_CLI\Configs;
+use Bootgly\WPI\Interfaces\TCP_Server_CLI\Configs\Listener;
+
+$Server->configure(
+	new Configs(
+		host: '0.0.0.0',
+		port: 8080,
+		workers: 4,
+		Listeners: [
+			new Listener(
+				port: 8443,
+				secure: [
+					'local_cert' => BOOTGLY_ROOT_DIR . '@/certificates/localhost.cert.pem',
+					'local_pk'   => BOOTGLY_ROOT_DIR . '@/certificates/localhost.key.pem',
+				]
+			)
+		]
+	)
+);
+```
+
+Omitir `host:` em um `Listener` herda o `Configs::$host` primário. Combinações `(host, port)` duplicadas ou sobrepostas por wildcard lançam `InvalidArgumentException` na construção (`port: 0` pode ser repetido para portas efêmeras). Cada `Connection` aceita expõe o índice zero-based `$Connection->listener` (`0` = primário), executa TLS apenas quando o listener que a aceitou define `secure`, e todos os listeners sobrevivem a reload gracioso (`SIGUSR2`, fatiado em lotes `SCM_RIGHTS` quando o total de descritores excede 200), reciclagem de workers, pause/resume e recuperação de workers.
+
+```php
+new Bootgly\WPI\Interfaces\TCP_Server_CLI\Configs\Listener (
+	Argument $Named = Argument::Undefined, // guard slot — nunca passe
+	null|string $host = null,
+	null|int $port = null,
+	null|array $secure = null
+)
+```
+
+Somente argumentos nomeados (`port` é obrigatório, `0`–`65535`). Qualquer `passphrase` dentro de `secure` é redigido em dumps de debug e stack traces.
 
 ### SSL/TLS
 
