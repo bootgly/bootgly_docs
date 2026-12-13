@@ -154,13 +154,13 @@ Execute todas as suítes em paralelo com PCOV, ou divida entre runners de CI usa
 ```bash :toolbar="true";
 # Runner único, 4 workers em paralelo (funde os snapshots automaticamente)
 php bootgly test --parallel=4 --coverage --coverage-driver=pcov \
-   --coverage-path=Bootgly/ --coverage-floor=65 --coverage-report=clover:/tmp/coverage.xml
+   --coverage-path=Bootgly/ --coverage-floor=65 --coverage-report=clover:build/coverage.xml
 
 # Shards em múltiplos runners: exporta snapshots brutos por shard e aplica relatório/gate uma vez
 php bootgly test --parallel=4 --shard=1/2 --coverage-driver=pcov --coverage-export=shards/cov-1.json
 php bootgly test --parallel=4 --shard=2/2 --coverage-driver=pcov --coverage-export=shards/cov-2.json
 php bootgly test --coverage-merge='shards/cov-*.json' \
-   --coverage-path=Bootgly/ --coverage-floor=65 --coverage-report=clover:/tmp/coverage.xml
+   --coverage-path=Bootgly/ --coverage-floor=65 --coverage-report=clover:build/coverage.xml
 ```
 
 Os snapshots guardam o mapa bruto de hits canônico antes dos filtros de relatório, então a fusão por união entre workers ou shards preserva hits cruzados entre suítes, `--coverage-path`, `--coverage-diff` e as métricas do gate de forma idêntica à execução serial. Misturar snapshots do driver `Native` com `PCOV`/`XDebug` é recusado porque os denominadores diferem.

@@ -154,13 +154,13 @@ Run every suite in parallel under PCOV, or shard across CI runners with `--cover
 ```bash :toolbar="true";
 # Single runner, 4 parallel workers (merges snapshots automatically)
 php bootgly test --parallel=4 --coverage --coverage-driver=pcov \
-   --coverage-path=Bootgly/ --coverage-floor=65 --coverage-report=clover:/tmp/coverage.xml
+   --coverage-path=Bootgly/ --coverage-floor=65 --coverage-report=clover:build/coverage.xml
 
 # Multi-runner CI shards: export raw snapshots per shard, then merge and gate once
 php bootgly test --parallel=4 --shard=1/2 --coverage-driver=pcov --coverage-export=shards/cov-1.json
 php bootgly test --parallel=4 --shard=2/2 --coverage-driver=pcov --coverage-export=shards/cov-2.json
 php bootgly test --coverage-merge='shards/cov-*.json' \
-   --coverage-path=Bootgly/ --coverage-floor=65 --coverage-report=clover:/tmp/coverage.xml
+   --coverage-path=Bootgly/ --coverage-floor=65 --coverage-report=clover:build/coverage.xml
 ```
 
 Snapshots store raw canonical hit maps before report filtering, so union-merging snapshots across workers or shards preserves cross-suite hits, `--coverage-path`, `--coverage-diff`, and gate metrics identically to a serial run. Mixing `Native` snapshots with `PCOV`/`XDebug` snapshots is refused because their denominators differ.
