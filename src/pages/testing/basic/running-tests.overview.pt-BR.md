@@ -96,12 +96,44 @@ php bootgly test --view=heatmap
 
 | Modo | Comportamento |
 | ---- | ------------- |
-| `list` | Imprime cada caso conforme executa. Padrão para runs focados (`php bootgly test <suite>` / `<suite> <case>`) e para **qualquer** run cujo `stdout` não seja um terminal — um run redirecionado ou em pipe é um log, então a CI recebe a saída completa por caso em vez de um dashboard. A view é **apenas renderização**: seja qual for o modo, o run continua executando tudo o que lhe foi pedido (veja [Fail-fast](#fail-fast)). |
+| `list` | Imprime cada caso conforme executa — com a profundidade definida por [`--output`](#saída). Padrão para runs focados (`php bootgly test <suite>` / `<suite> <case>`) e para **qualquer** run cujo `stdout` não seja um terminal — um run redirecionado ou em pipe é um log, então a CI recebe uma lista em vez de um dashboard (uma linha por suíte por padrão, veja [Saída](#saída)). A view é **apenas renderização**: seja qual for o modo, o run continua executando tudo o que lhe foi pedido (veja [Fail-fast](#fail-fast)). |
 | `heatmap` | Renderiza um card de dashboard por suíte — moldura arredondada, um medidor de progresso e um quadrado colorido por assertion (verde passed, vermelho suave failed, bege skipped). O medidor enche de forma determinística por **test cases** (a contagem deles é conhecida antes de rodar), enquanto os quadrados são as **assertions** individuais descobertas conforme cada caso roda — então uma suíte de 63 cases pode mostrar 254 assertions. Em terminais interativos o card pinta ao vivo conforme os casos executam. Todas as suítes executam até o fim, as falhas são listadas sob cada card — junto com qualquer saída de debug (`dump()`) capturada pelo caso falho — e o código de saída é diferente de zero quando algum caso falhou. Padrão para full runs (`php bootgly test`) em um terminal interativo. Passe `--view=heatmap` explicitamente para renderizar os cards também em um pipe ou arquivo. O dashboard precisa do run inteiro, então um `--view=heatmap` explícito não pode ser combinado com `--fail-fast` — o runner recusa o par com um alerta. |
 
 O card é composto pelo runner com três componentes: um [Fieldset](/manual/CLI/UI/Base/Fieldset) encaixota um [Meter de Charts](/manual/CLI/UI/Components/Charts) (o progresso por cases) e um [Heatmap](/manual/CLI/UI/Components/Heatmap) (a grade de assertions). Agentes de IA (`AI_AGENT=1`) sempre recebem o documento JSON de resultados, independentemente da view. Quando um run não produz documento, o `stdout` fica vazio — o motivo e a saída do processo filho vão para o `stderr`.
 
 Um run de agente executa tudo o que lhe foi pedido, como qualquer outro, e o documento lista todas as falhas em `failures`. Só o `--fail-fast` o faz parar no primeiro caso que falha — e o documento diz isso em vez de esconder: `suites.total` é o que o registro resolvido **registrou**, e toda suíte que o run não alcançou entra em `suites.skipped`. Então um run com `--fail-fast` que parou na primeira de 105 suítes reporta `total: 105, failed: 1, skipped: 104, passed: 0`, nunca um total encolhido com `skipped: 0`. Dentro de uma suíte que carregou, o mesmo vale para os casos: um caso registrado que o run nunca alcançou — uma parada por `--fail-fast`, um Throwable que escapou da suíte, um servidor de teste que parou de aceitar requisições — entra em `cases.skipped` com a mensagem `not reached`. Só os casos de uma suíte que nunca carregou são desconhecidos.
+
+## Saída
+
+Escolha até que profundidade a view `list` vai com `--output=`:
+
+```bash :toolbar="true";
+php bootgly test > tests.log                 # formato da CI: uma linha por suíte
+php bootgly test --output=case > tests.log   # uma linha por caso
+php bootgly test 23                          # um run focado: todas as assertions
+```
+
+Um full run em pipe ou arquivo (CI) imprime uma linha por suíte:
+
+```
+✓ (1) Bootgly/ABI/Code/__Array/tests          5 passed +0.003356s
+✓ (13) Bootgly/ADI/Database/tests             7 skipped, 141 passed +15.165513s
+========== (24) Command class test ==========
+ 006  FAIL  TestCommand-verdict-01:  +1.397942s
+╟ ✘ A redirected full run defaults to the list view
+ ↪️…
+✘ (24) Bootgly/CLI/Commands/tests             1 failed, 15 passed +13.364913s
+```
+
+| Nível | Imprime |
+| ----- | ------- |
+| `suite` | Uma linha por suíte quando ela termina — status (`✓` passed, `✘` failed, `─` tudo skipped), índice, caminho, contagem de casos (com os `not reached` anotados) e duração. Uma suíte com falha também imprime seu cabeçalho e cada caso falho. Padrão para um **full run cujo `stdout` não é um terminal**. |
+| `case` | O cabeçalho da suíte, uma linha por caso (`PASS` / `FAIL` / `SKIP`) e o resumo da suíte — as assertions de um caso que passou ficam de fora. |
+| `assertion` | Tudo: o cabeçalho da suíte, cada caso com cada uma de suas assertions, e o resumo da suíte. Padrão para runs focados e para um run `list` em terminal. |
+
+Um caso falho imprime por completo — sua linha, suas assertions, sua mensagem e qualquer saída de debug (`dump()`) que ele capturou — seja qual for o nível, e o `--fail-fast` continua parando nele (uma suíte cujo `autoBoot` silencia o display, como os harnesses E2E com servidor ao vivo, exibe uma linha `FAIL` e qualquer saída de debug capturada por caso falho após a suíte e para ao final dessa suíte sob `--fail-fast`, veja [Fail-fast](#fail-fast)). Como o `--view`, o `--output` é **apenas renderização**: nunca muda o que o run executa. Um `--output` explícito em terminal renderiza a lista em vez do heatmap implícito; combinado com um `--view=heatmap` explícito, o runner recusa o par com um alerta, assim como recusa um nível desconhecido ou um `--output` sem valor. Agentes (`AI_AGENT=1`) o ignoram e recebem o documento JSON.
+
+No nível `suite` uma suíte longa não imprime nada até terminar: defina `BOOTGLY_TEST_TRACE=1` para ter uma linha no STDERR quando cada suíte começa, e assim localizar um travamento.
 
 ## O documento de resultados do agente
 
@@ -209,10 +241,21 @@ vendor/bin/phpstan analyse -c @/phpstan.neon
 
 - Reexecute um teste que falhou isoladamente com `php bootgly test <suite> <case>` antes de fazer push.
 - Caçando uma falha numa suíte? `php bootgly test <suite> --fail-fast` para no primeiro caso vermelho; sem ele a suíte sempre roda até o fim.
+- Quer os nomes dos casos num log de CI? `php bootgly test --output=case`.
 - Aplique o gate nas mudanças da sua branch: `php bootgly test --coverage --coverage-path=Bootgly/ --coverage-diff=origin/main...HEAD --coverage-floor=90` (veja [Code Coverage](/testing/deep/coverage/overview/)).
 - Em CI, prefira a forma global `bootgly test` — subprocessos abertos via `proc_open` herdam variáveis de ambiente da CI (ex.: `GITHUB_ACTIONS`), o que pode alterar o registro das suítes se seus testes dependem de `Environment::CI_CD`.
 
 ## Referência
+
+### Níveis de saída
+
+`Bootgly\ACI\Tests\Suite\Outputs` — a profundidade da saída humana em lista, um enum com valores string que são os níveis do `--output`: `Outputs::Suite` (`'suite'`), `Outputs::Case` (`'case'`) e `Outputs::Assertion` (`'assertion'`).
+
+```php
+public static Outputs $output = Outputs::Assertion;
+```
+
+`Suite::$output` — o nível em que toda Suite e todo Tester do processo renderizam. O `TestCommand` o define a partir do `--output` (ou do seu padrão); qualquer coisa que dirija Suites fora do runner mantém `Outputs::Assertion`. Em `Outputs::Suite` uma Suite imprime apenas seus casos falhos, emoldurados pelo cabeçalho, e o runner imprime a linha de cada suíte. Ele nunca silencia o documento JSON nem altera `Suite::$quiet` (a chave do heatmap), então o `--fail-fast` continua parando no caso que falhou.
 
 ### Results
 

@@ -96,12 +96,44 @@ php bootgly test --view=heatmap
 
 | Mode | Behavior |
 | ---- | -------- |
-| `list` | Prints each case as it runs. Default for targeted runs (`php bootgly test <suite>` / `<suite> <case>`), and for **any** run whose `stdout` is not a terminal — a redirected or piped run is a log, so CI gets the full per-case output instead of a dashboard. The view is **rendering only**: whichever mode renders, the run still executes everything it was asked to run (see [Fail-fast](#fail-fast)). |
+| `list` | Prints each case as it runs — how deep is up to [`--output`](#output). Default for targeted runs (`php bootgly test <suite>` / `<suite> <case>`), and for **any** run whose `stdout` is not a terminal — a redirected or piped run is a log, so CI gets a list instead of a dashboard (one line per suite by default, see [Output](#output)). The view is **rendering only**: whichever mode renders, the run still executes everything it was asked to run (see [Fail-fast](#fail-fast)). |
 | `heatmap` | Renders one dashboard card per suite — rounded frame, a progress gauge and one colored square per assertion (green passed, soft-red failed, beige skipped). The gauge fills deterministically by **test cases** (their count is known upfront), while the squares are the individual **assertions** discovered as each case runs — so a suite of 63 cases can show 254 assertions. On interactive terminals the card paints live as cases run. All suites run to the end, failures are listed under each card — along with any debug output (`dump()`) the failing case captured — and the exit code is non-zero when any case failed. Default for full runs (`php bootgly test`) on an interactive terminal. Pass `--view=heatmap` explicitly to render the cards into a pipe or a file as well. The dashboard needs the whole run, so an explicit `--view=heatmap` cannot be combined with `--fail-fast` — the runner refuses the pair with an alert. |
 
 The card is composed by the runner from three components: a [Fieldset](/manual/CLI/UI/Base/Fieldset) boxes a [Charts Meter](/manual/CLI/UI/Components/Charts) (the cases progress) and a [Heatmap](/manual/CLI/UI/Components/Heatmap) (the assertions grid). AI agents (`AI_AGENT=1`) always receive the JSON results document, regardless of the view. When a run produces no document, `stdout` stays empty — the reason and the child's output go to `stderr`.
 
 An agent run executes everything it was asked to run, like any other, and the document lists every failure under `failures`. Only `--fail-fast` stops it at the first failing case — and the document says so instead of hiding it: `suites.total` is what the resolved registry **registered**, and every suite the run did not reach is counted in `suites.skipped`. So a `--fail-fast` run that stopped at the first of 105 suites reports `total: 105, failed: 1, skipped: 104, passed: 0`, never a shrunken total with `skipped: 0`. Inside a suite that loaded, the same holds for cases: a registered case the run never reached — a `--fail-fast` stop, a Throwable that escaped the suite, a live test server that stopped taking requests — is counted in `cases.skipped` with the message `not reached`. Only the cases of a suite that never loaded are unknowable.
+
+## Output
+
+Choose how deep the `list` view goes with `--output=`:
+
+```bash :toolbar="true";
+php bootgly test > tests.log                 # CI shape: one line per suite
+php bootgly test --output=case > tests.log   # one line per case
+php bootgly test 23                          # a targeted run: every assertion
+```
+
+A full run into a pipe or a file (CI) prints one line per suite:
+
+```
+✓ (1) Bootgly/ABI/Code/__Array/tests          5 passed +0.003356s
+✓ (13) Bootgly/ADI/Database/tests             7 skipped, 141 passed +15.165513s
+========== (24) Command class test ==========
+ 006  FAIL  TestCommand-verdict-01:  +1.397942s
+╟ ✘ A redirected full run defaults to the list view
+ ↪️…
+✘ (24) Bootgly/CLI/Commands/tests             1 failed, 15 passed +13.364913s
+```
+
+| Level | Prints |
+| ----- | ------ |
+| `suite` | One line per suite once it ends — status (`✓` passed, `✘` failed, `─` all skipped), index, path, case counts (`not reached` cases noted) and duration. A suite with a failure also prints its header and each failed case. Default for a **full run whose `stdout` is not a terminal**. |
+| `case` | The suite header, one line per case (`PASS` / `FAIL` / `SKIP`) and the suite summary — the assertions of a passing case are left out. |
+| `assertion` | Everything: the suite header, each case with each of its assertions, and the suite summary. Default for targeted runs and for a list run on a terminal. |
+
+A failed case prints in full — its line, its assertions, its message and any debug output (`dump()`) it captured — whatever the level, and `--fail-fast` still stops at it (a suite whose `autoBoot` mutes the display, such as a live-server E2E harness, surfaces one `FAIL` line and any captured debug output per failed case after the suite and stops at the end of that suite under `--fail-fast`, see [Fail-fast](#fail-fast)). Like `--view`, `--output` is **rendering only**: it never changes what the run executes. An explicit `--output` on a terminal renders the list instead of the implicit heatmap; combined with an explicit `--view=heatmap` the runner refuses the pair with an alert, as it does for an unknown level or a bare `--output`. Agents (`AI_AGENT=1`) ignore it and receive the JSON document.
+
+At `suite` a long suite prints nothing until it ends: set `BOOTGLY_TEST_TRACE=1` to get one STDERR line as each suite starts, so a stall is located.
 
 ## The agent results document
 
@@ -209,10 +241,21 @@ vendor/bin/phpstan analyse -c @/phpstan.neon
 
 - Re-run a failing test in isolation with `php bootgly test <suite> <case>` before pushing.
 - Hunting one failure in a suite? `php bootgly test <suite> --fail-fast` stops at the first red case; without it the suite always runs to its end.
+- Want the case names in a CI log? `php bootgly test --output=case`.
 - Gate a branch on its own changes: `php bootgly test --coverage --coverage-path=Bootgly/ --coverage-diff=origin/main...HEAD --coverage-floor=90` (see [Code Coverage](/testing/deep/coverage/overview/)).
 - For CI, prefer the global form `bootgly test` — `proc_open` subprocesses inherit CI environment variables (e.g. `GITHUB_ACTIONS`), which can change suite registration if your tests rely on `Environment::CI_CD`.
 
 ## Reference
+
+### Output levels
+
+`Bootgly\ACI\Tests\Suite\Outputs` — the depth of the human list output, a string-backed enum whose values are the `--output` levels: `Outputs::Suite` (`'suite'`), `Outputs::Case` (`'case'`) and `Outputs::Assertion` (`'assertion'`).
+
+```php
+public static Outputs $output = Outputs::Assertion;
+```
+
+`Suite::$output` — the level every Suite and Tester of the process renders at. `TestCommand` sets it from `--output` (or its default); anything that drives Suites outside the runner keeps `Outputs::Assertion`. At `Outputs::Suite` a Suite prints only its failed cases, framed by its header, and the runner prints each suite's line. It never mutes the JSON document nor changes `Suite::$quiet` (the heatmap's switch), so `--fail-fast` keeps stopping at the failing case.
 
 ### Results
 
