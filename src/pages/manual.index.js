@@ -1146,9 +1146,6 @@ export default {
           'pt-BR': 'Trate sinais POSIX no event loop do worker: handlers rodam entre callbacks, um por sinal, restaurados ao liberar, com falhas reportadas em vez de parar o loop.'
         }
       },
-      menu: {
-        subheader: '.WPI.Events'
-      },
       subpages: {
         showcase: false
       }
