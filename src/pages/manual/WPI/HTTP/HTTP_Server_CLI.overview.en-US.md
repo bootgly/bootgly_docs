@@ -252,10 +252,11 @@ balancer — every request then arrives from the proxy's IP, and a per-IP cap wo
 legitimate traffic. Enable it (a value comfortably above your real per-client concurrency) only
 when clients connect to the server directly.
 
-`headroom` (default `32`) keeps part of each worker's selector free for the worker's own
+`headroom` (default `32`) keeps part of each worker's event-loop capacity free for the worker's own
 dependency I/O — deferred responses awaiting their database or KV pools, the embedded HTTP
-client — by shedding clients earlier. The selector admits `1000` entries per table and client
-sockets share them, so a worker stops admitting clients at `1000 − headroom` (968 by default);
+client — by shedding clients earlier. Each worker stops admitting clients at
+`$Event->capacity − headroom` (`1000 − headroom` = `968` by default on PHP 8.4–8.5 `Select`, or
+the process's `RLIMIT_NOFILE` budget minus `headroom` on PHP 8.6+ [Poll](/manual/WPI/Events/Poll/overview/));
 the effective per-worker ceiling is the smaller of that and `maxConnections`. Without the
 reserve, a flood of idle connections leaves every dependency wait refused. The worker's own
 listener takes one of the reserved entries, so the default leaves 31 for dependency waits: size
@@ -894,14 +895,14 @@ Master Process
 
 ## Event Loop
 
-Each worker runs a `stream_select()`-based event loop that handles:
+Each worker automatically selects [Poll](/manual/WPI/Events/Poll/overview/) (`Io\Poll`: `epoll`/`kqueue`/`poll`) on PHP 8.6+ and falls back to [Select](/manual/WPI/Events/Select/overview/) (`stream_select()`) on PHP 8.4–8.5 to handle:
 
 - **Incoming connections**: Accepted and registered for read monitoring.
 - **Request reading**: Raw TCP data is decoded into HTTP requests.
 - **Response writing**: Encoded HTTP responses are written to client sockets.
 - **PHP Fibers**: The event loop integrates with PHP Fibers to support deferred (asynchronous) responses. See `$Response->defer()` for details.
 
-The event loop admits up to 1000 descriptors per selector table **per worker** (bounded by `stream_select()`), shared by client sockets and the worker's own dependency waits, so total capacity grows with the worker count. Clients stop at `1000 − headroom` — about 968 by default — which keeps the rest free for the worker's listener (one entry) and for deferred database, KV and HTTP-client I/O. `maxConnections`, `maxConnectionsPerIP` and `headroom` ([Connection limits](#connection-limits)) cap admission per worker. When Fibers are active, the loop operates in non-blocking mode (polling); otherwise, it blocks until I/O is available, ensuring zero idle CPU usage.
+On PHP 8.4–8.5 (`Select`), each worker admits up to 1000 descriptors per table (bounded by `stream_select()`, stopping clients at `1000 − headroom` = 968 by default). On PHP 8.6+ (`Poll`), `FD_SETSIZE` no longer caps the worker: `$Event->capacity` follows the process's soft `RLIMIT_NOFILE` minus open descriptors and reserve, so a worker can scale up to `maxConnections` (or unlimited when `maxConnections: 0`) within the OS file-descriptor limit while still reserving `headroom` entries for the listener and deferred database, KV and HTTP-client I/O. `maxConnections`, `maxConnectionsPerIP` and `headroom` ([Connection limits](#connection-limits)) cap admission per worker. When Fibers are active, the loop operates in non-blocking mode (polling); otherwise, it blocks until I/O is available, ensuring zero idle CPU usage.
 
 ## Process Model
 
@@ -1454,7 +1455,7 @@ The server itself. Named arguments only — the constructor's first slot is the 
 | `health` | `null\|string` | `null` | Built-in health-check endpoint path (e.g. `'/health'`). GET/HEAD requests to that exact path are answered before the middleware pipeline, so no user middleware can break a probe. `null` keeps it off. |
 | `maxConnections` | `null\|int` | `null` (= `10000`) | Maximum simultaneously-established connections **per worker**. Connections accepted past this ceiling are immediately shed (accepted, then closed) to bound file-descriptor and memory use under a connection-flood DoS. `0` disables the limit. Evaluated once per accept — never on the per-request hot path. |
 | `maxConnectionsPerIP` | `null\|int` | `null` (= `0`) | Maximum simultaneously-established connections **from a single peer IP**. Opt-in: `0` means unlimited, because a reverse proxy collapses every client onto one source IP — enable it only when the peer IP is the real client. |
-| `headroom` | `null\|int` | `null` (= `32`) | Selector entries each worker keeps free for its own dependency I/O (deferred DB/KV waits, the embedded HTTP client) by shedding clients earlier: once a worker holds `1000 − headroom` connections, the next one is accepted and immediately closed, so the effective ceiling is the smaller of that and `maxConnections`. The listener takes one of these entries, so size it to at least the sum of the `pool.max` of the worker's resources plus one. `0` disables it; it is clamped so a worker always admits clients. Sets `TCP_Server_CLI::$headroom`. |
+| `headroom` | `null\|int` | `null` (= `32`) | Event-loop entries each worker keeps free for its own dependency I/O (deferred DB/KV waits, the embedded HTTP client) by shedding clients earlier: once a worker holds `$Event->capacity − headroom` connections (`1000 − headroom` on PHP 8.4–8.5 `Select`, or `RLIMIT_NOFILE` budget minus `headroom` on PHP 8.6+ `Poll`), the next one is accepted and immediately closed, so the effective ceiling is the smaller of that and `maxConnections`. The listener takes one of these entries, so size it to at least the sum of the `pool.max` of the worker's resources plus one. `0` disables it; it is clamped so a worker always admits clients. Sets `TCP_Server_CLI::$headroom`. |
 | `connectionIdleTimeout` | `null\|int` | `null` (= `15`) | Seconds an established connection may stay silent — no completed write since the previous supervisor tick and no pending work retained on it — before the worker closes it. A parked deferred response counts as pending work, so it is never reaped as idle. `0` disables the reaper. Whole seconds: the supervisor runs once a second on the worker's event loop, so a reap lands between `N` and `N+1` seconds after the last activity tick. |
 | `maxWorkerPendingBytes` | `null\|int` | `null` (= `64 MiB`) | Worker memory budget: the bytes one worker may hold between events — unfinished request bodies (at most half), route cache entries (at most a quarter) and pending output — charged at their allocator footprint. Lowered to half of `memory_limit` at start, with a warning, when larger. Sets `TCP_Server_CLI::$maxWorkerPendingBytes`. See [Memory budget](#memory-budget). |
 | `maxRequests` | `int` | `0` (= off) | Requests after which a worker is recycled — replaced at once, while it drains like a reload. Each request a keep-alive connection carries counts once, and each HTTP/2 stream. A worker whose slot's previous worker still drains holds its recycle until that one is gone. Negative throws `InvalidArgumentException`. Sets `TCP_Server_CLI::$maxRequests`. See [Worker recycling](#worker-recycling). |

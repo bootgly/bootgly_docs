@@ -1,7 +1,9 @@
 # Select
 
-`Select` is the event loop every server worker runs: it waits on the worker's sockets, resumes
-its Fibers and runs its timers. Since v1.3.0 it also owns the worker's **signals**: a handler you
+`Select` is the `stream_select()`-based event loop server workers run on PHP 8.4 and 8.5 (on
+PHP 8.6+, TCP, HTTP and WebSocket workers select [Poll](/manual/WPI/Events/Poll/overview/)
+automatically while keeping the same contracts): it waits on the worker's sockets, resumes its
+Fibers and runs its timers. Since v1.3.0 it also owns the worker's **signals**: a handler you
 register on the loop runs on the loop, between two callbacks, when the process receives the
 signal.
 

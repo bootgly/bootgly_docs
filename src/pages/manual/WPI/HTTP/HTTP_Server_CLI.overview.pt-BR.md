@@ -254,16 +254,16 @@ balanceador de carga — toda requisição chega do IP do proxy, e um limite por
 todo o tráfego legítimo. Habilite-o (com um valor confortavelmente acima da concorrência real
 por cliente) apenas quando os clientes se conectam diretamente ao servidor.
 
-`headroom` (padrão `32`) mantém parte do selector de cada worker livre para o I/O de
+`headroom` (padrão `32`) mantém parte da capacidade do event loop de cada worker livre para o I/O de
 dependências do próprio worker — respostas deferred aguardando seus pools de banco ou KV, o
-cliente HTTP embarcado — descartando clientes mais cedo. O selector admite `1000` entradas por
-tabela e os sockets de clientes as compartilham, então um worker para de admitir clientes em
-`1000 − headroom` (968 por padrão); o teto efetivo por worker é o menor entre esse valor e
-`maxConnections`. Sem essa reserva, uma inundação de conexões ociosas deixa toda espera de
-dependência recusada. O próprio socket de escuta do worker ocupa uma das entradas reservadas,
-então o padrão deixa 31 para as esperas de dependências: dimensione-o para pelo menos a soma dos
-`pool.max` dos resources do worker mais uma para o socket de escuta; `0` o desativa, e ele é
-limitado para que um worker sempre admita clientes.
+cliente HTTP embarcado — descartando clientes mais cedo. Cada worker para de admitir clientes em
+`$Event->capacity − headroom` (`1000 − headroom` = `968` por padrão no `Select` do PHP 8.4–8.5, ou
+o orçamento de `RLIMIT_NOFILE` menos `headroom` no [Poll](/manual/WPI/Events/Poll/overview/) do PHP 8.6+);
+o teto efetivo por worker é o menor entre esse valor e `maxConnections`. Sem essa reserva, uma
+inundação de conexões ociosas deixa toda espera de dependência recusada. O próprio socket de escuta
+do worker ocupa uma das entradas reservadas, então o padrão deixa 31 para as esperas de
+dependências: dimensione-o para pelo menos a soma dos `pool.max` dos resources do worker mais uma
+para o socket de escuta; `0` o desativa, e ele é limitado para que um worker sempre admita clientes.
 
 ```php
 // Direct-to-internet worker: cap total and per-client concurrency.
@@ -913,14 +913,14 @@ Master Process
 
 ## Event Loop
 
-Cada worker executa um event loop baseado em `stream_select()` que lida com:
+Cada worker seleciona automaticamente [Poll](/manual/WPI/Events/Poll/overview/) (`Io\Poll`: `epoll`/`kqueue`/`poll`) no PHP 8.6+ e recua para [Select](/manual/WPI/Events/Select/overview/) (`stream_select()`) no PHP 8.4–8.5 para lidar com:
 
 - **Conexões de entrada**: Aceitas e registradas para monitoramento de leitura.
 - **Leitura de requisições**: Dados TCP brutos são decodificados em requisições HTTP.
 - **Escrita de respostas**: Respostas HTTP codificadas são escritas nos sockets dos clientes.
 - **PHP Fibers**: O event loop se integra com PHP Fibers para suportar respostas deferred (assíncronas). Veja `$Response->defer()` para detalhes.
 
-O event loop admite até 1000 descriptors por tabela do selector **por worker** (limitado pelo `stream_select()`), compartilhados entre os sockets de clientes e as esperas de dependências do próprio worker, então a capacidade total cresce com a quantidade de workers. Os clientes param em `1000 − headroom` — cerca de 968 por padrão — o que mantém o restante livre para o socket de escuta do worker (uma entrada) e para o I/O deferred de banco, KV e cliente HTTP. `maxConnections`, `maxConnectionsPerIP` e `headroom` ([Limites de conexão](#limites-de-conexão)) limitam a admissão por worker. Quando Fibers estão ativas, o loop opera em modo non-blocking (polling); caso contrário, ele bloqueia até que I/O esteja disponível, garantindo zero uso de CPU em idle.
+No PHP 8.4–8.5 (`Select`), cada worker admite até 1000 descritores por tabela (limitado por `stream_select()`, parando clientes em `1000 − headroom` = 968 por padrão). No PHP 8.6+ (`Poll`), `FD_SETSIZE` não limita mais o worker: `$Event->capacity` acompanha o `RLIMIT_NOFILE` soft do processo menos descritores abertos e reserva, permitindo escalar até `maxConnections` (ou ilimitado com `maxConnections: 0`) dentro do limite de descritores do SO mantendo `headroom` livre para o listener e para o I/O deferred de banco, KV e cliente HTTP. `maxConnections`, `maxConnectionsPerIP` e `headroom` ([Limites de conexão](#limites-de-conexão)) limitam a admissão por worker. Quando Fibers estão ativas, o loop opera em modo non-blocking (polling); caso contrário, ele bloqueia até que I/O esteja disponível, garantindo zero uso de CPU em idle.
 
 ## Modelo de Processos
 
@@ -1484,7 +1484,7 @@ O servidor em si. Somente argumentos nomeados — o primeiro slot do construtor 
 | `health` | `null\|string` | `null` | Caminho do endpoint de health-check embutido (ex.: `'/health'`). Requisições GET/HEAD nesse caminho exato são respondidas antes do pipeline de middlewares, então nenhum middleware do usuário quebra um probe. `null` o mantém desligado. |
 | `maxConnections` | `null\|int` | `null` (= `10000`) | Número máximo de conexões estabelecidas simultaneamente **por worker**. Conexões aceitas além desse teto são imediatamente descartadas (aceitas e então fechadas) para limitar o uso de file descriptors e memória sob um DoS de inundação de conexões. `0` desativa o limite. Avaliado uma vez por accept — nunca no hot path por requisição. |
 | `maxConnectionsPerIP` | `null\|int` | `null` (= `0`) | Número máximo de conexões estabelecidas simultaneamente **de um único IP de origem**. Opcional: `0` significa ilimitado, porque um proxy reverso concentra todos os clientes em um único IP de origem — habilite apenas quando o IP do par é o cliente real. |
-| `headroom` | `null\|int` | `null` (= `32`) | Entradas do selector que cada worker mantém livres para o próprio I/O de dependências (esperas deferred de DB/KV, o cliente HTTP embarcado), descartando clientes mais cedo: quando um worker já segura `1000 − headroom` conexões, a próxima é aceita e imediatamente fechada, então o teto efetivo é o menor entre esse valor e `maxConnections`. O socket de escuta ocupa uma dessas entradas, então dimensione-o para pelo menos a soma dos `pool.max` dos resources do worker mais uma. `0` o desativa; ele é limitado para que um worker sempre admita clientes. Define `TCP_Server_CLI::$headroom`. |
+| `headroom` | `null\|int` | `null` (= `32`) | Entradas do event loop que cada worker mantém livres para o próprio I/O de dependências (esperas deferred de DB/KV, o cliente HTTP embarcado), descartando clientes mais cedo: quando um worker já segura `$Event->capacity − headroom` conexões (`1000 − headroom` no `Select` do PHP 8.4–8.5, ou orçamento de `RLIMIT_NOFILE` menos `headroom` no `Poll` do PHP 8.6+), a próxima é aceita e imediatamente fechada, então o teto efetivo é o menor entre esse valor e `maxConnections`. O socket de escuta ocupa uma dessas entradas, então dimensione-o para pelo menos a soma dos `pool.max` dos resources do worker mais uma. `0` o desativa; ele é limitado para que um worker sempre admita clientes. Define `TCP_Server_CLI::$headroom`. |
 | `connectionIdleTimeout` | `null\|int` | `null` (= `15`) | Segundos que uma conexão estabelecida pode ficar em silêncio — sem escrita concluída desde o tick anterior do supervisor e sem trabalho pendente retido nela — antes de o worker fechá-la. Uma resposta deferred estacionada conta como trabalho pendente, então nunca é ceifada como ociosa. `0` desativa o reaper. Segundos inteiros: o supervisor roda uma vez por segundo na event loop do worker, então o corte cai entre `N` e `N+1` segundos após o último tick com atividade. |
 | `maxWorkerPendingBytes` | `null\|int` | `null` (= `64 MiB`) | Orçamento de memória do worker: os bytes que um worker pode segurar entre eventos — corpos de requisição inacabados (no máximo metade), entradas do cache de rotas (no máximo um quarto) e saída pendente —, cobrados pelo footprint no alocador. Reduzido para metade do `memory_limit` na partida, com um aviso, quando maior. Define `TCP_Server_CLI::$maxWorkerPendingBytes`. Veja [Orçamento de memória](#orçamento-de-memória). |
 | `maxRequests` | `int` | `0` (= desligado) | Requisições após as quais um worker é reciclado — substituído na hora, enquanto drena como num reload. Cada requisição que uma conexão keep-alive carrega conta uma vez, e cada stream HTTP/2. Um substituto cujo antecessor no slot ainda drena segura a sua reciclagem até ele sair. Negativo lança `InvalidArgumentException`. Define `TCP_Server_CLI::$maxRequests`. Veja [Reciclagem de workers](#reciclagem-de-workers). |

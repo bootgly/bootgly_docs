@@ -286,6 +286,31 @@ interrompe a espera faz ela continuar sem estender o timeout. Um timeout não en
 ele entrega `null` e espera de novo —, então quem consome sai com `break` quando já esperou o
 bastante.
 
+## Sondagens pontuais além de `FD_SETSIZE` (`Selector::poll()`)
+
+Desde a v1.5.0, `Selector::poll()` oferece uma verificação pontual sem estado compatível com
+`stream_select()`, que mantém as chaves dos arrays e cruza `FD_SETSIZE` (`1 024`) de forma
+transparente no PHP 8.6+ via `Io\Poll`:
+
+```php
+use Bootgly\ABI\Events\Selector;
+
+$reads = ['upstream' => $socket];
+$writes = [];
+$interrupted = false;
+
+$ready = Selector::poll($reads, $writes, seconds: 1, microseconds: 0, interrupted: $interrupted);
+
+if ($ready === false && $interrupted) {
+   // interrompido por sinal — tente novamente
+}
+```
+
+Conjuntos abaixo de `FD_SETSIZE` (e todas as chamadas no PHP 8.4–8.5) executam `stream_select()`
+diretamente; conjuntos com `1 024` ou mais entradas ou qualquer descritor em/acima de `FD_SETSIZE`
+alternam automaticamente para um `Io\Poll\Context` transitório preservando chaves, surfacing de
+`SSL_pending()` em TLS, reporte de `EINTR` e exceções de handlers de sinal assíncronos.
+
 ## Referência
 
 ```php
@@ -320,6 +345,17 @@ Espera até um stream observado ficar pronto, `$deadline` passar ou um sinal che
 é um instante monotônico em nanossegundos (`$Selector->Clock->tick`): null espera
 indefinidamente, um instante que não está no futuro só consulta. Lança `Refusal` com
 `Reasons::Closed`, `Reasons::Empty` ou `Reasons::Failure`.
+
+```php
+public static function poll (array &$reads, array &$writes = [], null|int $seconds = 0, int $microseconds = 0, bool &$interrupted = false): int|false
+```
+
+Sondagem pontual de prontidão em `$reads` e `$writes`, preservando as chaves dos arrays do
+chamador (incluindo chaves duplicadas) e reescrevendo ambos com os subconjuntos prontos. Retorna o
+número de slots `(stream, interesse)` prontos (`0` no timeout ou quando ambos os conjuntos estão
+vazios), ou `false` em falha ou interrupção por sinal (definindo `$interrupted = true` em `EINTR`).
+Usa `stream_select()` abaixo de `FD_SETSIZE` e alterna transparentemente para `Io\Poll` no PHP
+8.6+ a partir de `1 024` descritores ou quando `stream_select()` excede `FD_SETSIZE`.
 
 ```php
 public private(set) Clock $Clock

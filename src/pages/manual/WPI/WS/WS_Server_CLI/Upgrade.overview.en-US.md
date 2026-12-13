@@ -252,11 +252,13 @@ replaces it.
 
 ### Capacity
 
-Each worker admits at most `Select::CAPACITY` minus `headroom` connections — `1000 - 32` = **968** at
-the defaults — and its HTTP connections and WebSocket sessions share them. The worker's listener and
-its cross-worker mailbox take their selector entries from that headroom, and each worker also keeps
-one socket per peer worker for the bus. For more sessions, add workers: `N` workers hold up to
-`N × 968`.
+Each worker admits at most `$Event->capacity` minus `headroom` connections — `1000 - 32` = **968**
+at the defaults on PHP 8.4–8.5 (`Select`), or the process's `RLIMIT_NOFILE` budget minus `headroom`
+(capped by `maxConnections`) on PHP 8.6+ ([Poll](/manual/WPI/Events/Poll/overview/)) — and its HTTP
+connections and WebSocket sessions share them. The worker's listener and
+its cross-worker mailbox take their event-loop entries from that headroom, and each worker also keeps
+one socket per peer worker for the bus. For more sessions, add workers (or raise `RLIMIT_NOFILE` and
+`maxConnections` on PHP 8.6+).
 
 ```php
 use Bootgly\WPI\Nodes\HTTP_Server_CLI;

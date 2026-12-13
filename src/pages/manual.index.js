@@ -1111,11 +1111,35 @@ export default {
       }
     }
   },
+  '/WPI/Events/Poll': {
+    config: {
+      icon: 'sensors',
+      status: 'done',
+      version: 'v1.5.0',
+      meta: {
+        description: {
+          'en-US': 'Native PHP 8.6+ Io\\Poll event loop (epoll/kqueue/poll): automatically selected by TCP, HTTP and WebSocket workers without an FD_SETSIZE descriptor cap.',
+          'pt-BR': 'Event loop nativo Io\\Poll no PHP 8.6+ (epoll/kqueue/poll): selecionado automaticamente por workers TCP, HTTP e WebSocket sem teto FD_SETSIZE de descritores.'
+        }
+      },
+      menu: {
+        subheader: '.WPI.Events'
+      },
+      subpages: {
+        showcase: false
+      }
+    },
+    data: {
+      '*': {
+        title: 'Poll'
+      }
+    }
+  },
   '/WPI/Events/Select': {
     config: {
       icon: 'sensors',
       status: 'done',
-      updated: ['v1.3.0'],
+      updated: ['v1.3.0', 'v1.5.0'],
       meta: {
         description: {
           'en-US': 'Handle POSIX signals on the worker event loop: handlers run between callbacks, one per signal, restored on release, with failures reported instead of stopping the loop.',
@@ -3783,6 +3807,7 @@ export default {
       icon: 'sensors',
       status: 'done',
       version: 'v1.3.0',
+      updated: ['v1.5.0'],
       meta: {
         description: {
           'en-US': 'Wait until a stream can be read or written, with an absolute monotonic deadline, signal interruption reported and named refusals instead of hangs.',

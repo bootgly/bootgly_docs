@@ -254,11 +254,13 @@ heartbeat da sessão toma o lugar dele.
 
 ### Capacidade
 
-Cada worker admite no máximo `Select::CAPACITY` menos `headroom` conexões — `1000 - 32` = **968** nos
-padrões — e as conexões HTTP e as sessões WebSocket dele dividem esse total. O listener do worker e a
-caixa de entrada do barramento entre workers tiram as suas entradas do seletor desse headroom, e cada
-worker também mantém um socket por worker vizinho para o barramento. Para mais sessões, adicione
-workers: `N` workers comportam até `N × 968`.
+Cada worker admite no máximo `$Event->capacity` menos `headroom` conexões — `1000 - 32` = **968** nos
+padrões no PHP 8.4–8.5 (`Select`), ou o orçamento de `RLIMIT_NOFILE` menos `headroom` (limitado por
+`maxConnections`) no PHP 8.6+ ([Poll](/manual/WPI/Events/Poll/overview/)) — e as conexões HTTP e as
+sessões WebSocket dele dividem esse total. O listener do worker e a
+caixa de entrada do barramento entre workers tiram as suas entradas do event loop desse headroom, e
+cada worker também mantém um socket por worker vizinho para o barramento. Para mais sessões, adicione
+workers (ou eleve `RLIMIT_NOFILE` e `maxConnections` no PHP 8.6+).
 
 ```php
 use Bootgly\WPI\Nodes\HTTP_Server_CLI;

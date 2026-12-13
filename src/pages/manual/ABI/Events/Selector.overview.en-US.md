@@ -281,6 +281,31 @@ pending signals are dispatched between waits, and a signal that interrupts a wai
 without extending the timeout. A timeout does not end the loop — it yields `null` and waits
 again — so the consumer leaves it with `break` when it has waited enough.
 
+## One-shot probes past `FD_SETSIZE` (`Selector::poll()`)
+
+Since v1.5.0, `Selector::poll()` provides a stateless, `stream_select()`-compatible one-shot
+readiness check that keeps array keys and crosses `FD_SETSIZE` (`1 024`) transparently on PHP 8.6+
+via `Io\Poll`:
+
+```php
+use Bootgly\ABI\Events\Selector;
+
+$reads = ['upstream' => $socket];
+$writes = [];
+$interrupted = false;
+
+$ready = Selector::poll($reads, $writes, seconds: 1, microseconds: 0, interrupted: $interrupted);
+
+if ($ready === false && $interrupted) {
+   // cut short by a signal — retry
+}
+```
+
+Sets below `FD_SETSIZE` (and all calls on PHP 8.4–8.5) run `stream_select()` directly; sets with
+`1 024` or more entries or any descriptor at/above `FD_SETSIZE` switch automatically to a
+transient `Io\Poll\Context` while preserving keys, TLS `SSL_pending()` surfacing, `EINTR`
+reporting and asynchronous signal exceptions.
+
 ## Reference
 
 ```php
@@ -315,6 +340,17 @@ Waits until a watched stream is ready, `$deadline` passes or a signal arrives; f
 monotonic instant in nanoseconds (`$Selector->Clock->tick`): null waits indefinitely, an instant
 that is not in the future polls. Throws `Refusal` with `Reasons::Closed`, `Reasons::Empty` or
 `Reasons::Failure`.
+
+```php
+public static function poll (array &$reads, array &$writes = [], null|int $seconds = 0, int $microseconds = 0, bool &$interrupted = false): int|false
+```
+
+One-shot readiness probe across `$reads` and `$writes`, preserving caller array keys (including
+duplicate keys) and rewriting both arrays with their ready subsets. Returns the number of ready
+`(stream, interest)` slots (`0` on timeout or when both sets are empty), or `false` on failure or
+signal interruption (setting `$interrupted = true` on `EINTR`). Uses `stream_select()` below
+`FD_SETSIZE` and switches transparently to `Io\Poll` on PHP 8.6+ at `1 024+` descriptors or when
+`stream_select()` overflows `FD_SETSIZE`.
 
 ```php
 public private(set) Clock $Clock
