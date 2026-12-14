@@ -80,10 +80,11 @@ export default {
     config: {
       icon: 'play_arrow',
       status: 'done',
+      updated: ['v1.5.0'],
       meta: {
         description: {
-          'en-US': 'Run Bootgly suites and individual tests via the bootgly CLI, with coverage and static analysis.',
-          'pt-BR': 'Execute suítes Bootgly e testes individuais pela CLI bootgly, com cobertura e análise estática.'
+          'en-US': 'Run Bootgly suites and individual tests via the bootgly CLI, with parallel workers, LPT sharding, durations, coverage and static analysis.',
+          'pt-BR': 'Execute suítes Bootgly e testes individuais pela CLI bootgly, com workers paralelos, sharding LPT, durações, cobertura e análise estática.'
         }
       },
       menu: {},
@@ -401,10 +402,11 @@ export default {
     config: {
       icon: 'analytics',
       status: 'done',
+      updated: ['v1.5.0'],
       meta: {
         description: {
-          'en-US': 'Measure test coverage with Bootgly coverage drivers and text, HTML or Clover reports, and gate a run on a statements floor.',
-          'pt-BR': 'Meça cobertura de testes com os drivers de cobertura do Bootgly e relatórios em texto, HTML ou Clover, e barre um run abaixo de um limite mínimo de statements.'
+          'en-US': 'Measure test coverage with Bootgly coverage drivers, parallel snapshot export/merge, text, HTML or Clover reports, and statements floor gates.',
+          'pt-BR': 'Meça cobertura de testes com os drivers do Bootgly, exportação/merge paralelo de snapshots, relatórios em texto, HTML ou Clover, e gates de cobertura.'
         }
       },
       menu: {},
