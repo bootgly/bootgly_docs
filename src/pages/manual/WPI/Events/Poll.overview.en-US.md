@@ -140,7 +140,8 @@ renewal or `destroy()`.
 public int $parked { get; }
 ```
 
-Peak number of scheduled waiters (tick queue plus awaited descriptors) observed on this reactor.
+Peak number of scheduled waiters (tick queue, awaited descriptors and `Delay` sleepers) observed on
+this reactor.
 
 ```php
 public private(set) int $wakeNS
@@ -185,6 +186,9 @@ public function schedule (Fiber $Fiber, mixed $value = null, int $flag = self::S
 Schedules a suspended Fiber for tick or I/O readiness resumption (`resource` or `Readiness`).
 Regular files, `php://temp` and `/dev/null` resume on the next tick; unpollable streams
 (`php://memory`, directories, closed streams) are rejected into the Fiber with `RuntimeException`.
+A `Bootgly\ACI\Events\Delay` parks the Fiber on one monotonic one-shot timer and resumes it when
+the delay elapses (what `Response::sleep()` suspends with); `interrupt()`, a cancelled generation
+and `destroy()` withdraw the seat and its timer together.
 
 ```php
 public function bind (Fiber $Fiber, Closure $Enter, Closure $Leave): void

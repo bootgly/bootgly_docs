@@ -534,7 +534,7 @@ export default {
     config: {
       icon: 'first_page',
       status: 'done',
-      updated: ['v1.4.9'],
+      updated: ['v1.4.9', 'v1.5.0'],
       meta: {
         description: {
           'en-US': 'Compose HTTP responses with headers, body formats, files and protocol-aware delivery.',

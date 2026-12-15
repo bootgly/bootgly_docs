@@ -315,6 +315,8 @@ Dentro de `$work()`, chame `$Response->wait()` para ceder o controle ao event lo
 - **Wait com `null`** → a Fiber retoma no próximo tick do event loop (agendamento por tick).
 - **Wait com um `resource`** → a Fiber retoma quando `stream_select()` detecta I/O pronto naquele recurso (agendamento por I/O).
 
+Para pausar por um tempo, chame `$Response->sleep($seconds)`: a Fiber retoma depois que esse tempo passa, e o worker atende todas as outras conexões enquanto isso (agendamento por timer).
+
 A resposta é enviada automaticamente quando `$work()` retorna. Se o trabalho lançar, os middlewares da rota que implementam `Recovering` são chamados para responder — do mais interno para o mais externo, depois o pipeline global (veja *Fronteiras de Erro e Trabalho Deferred* na página [Middlewares](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares)); quando nenhum responde, um `500 Internal Server Error` é retornado (`503 Service Unavailable` para um `Response\Timeout` ou um `Decoders\Bodies\Refusal`). As fronteiras são a cadeia da rota com que este request foi despachado; um deferral iniciado depois de o pipeline retornar (um listener `Request\Events::Handled`, um middleware global depois do seu `$next()`) só alcança o pipeline global, e trabalho que já fez handoff (um stream SSE aberto, um `defer()` aninhado) não alcança fronteira nenhuma.
 
 **O que o work enxerga.** `defer()` chama a sua closure como `function (Response $Response, Request $Request)`: o `Response` é um clone privado deste deferral e o `Request` é um *snapshot* do request tirado no momento da chamada — o mesmo objeto que `$Response->Request`, que é como você o alcança de qualquer ponto que só tem o `Response` (um `defer()` aninhado, um resource). O snapshot só é entregue a um segundo parâmetro que aceite um `Request` (tipado `Request`, ou sem tipo e obrigatório); uma closure que declara um segundo parâmetro opcional de outro tipo mantém o default desse parâmetro. Método, URI, fields, arquivos enviados, autenticação, identity, claims, attributes e a Session sobrevivem a todo `wait()`. Parâmetros de rota vivem na Route, não no request: `defer()` religa a Route casada a cada segmento do trabalho, então `WPI->Router->Route->Params` continua respondendo por este request. Leia o request só pelos parâmetros da closure — nunca por uma cópia do `$Response` da rota guardada num `use ()` ou em `$this`: esse objeto é a resposta compartilhada do worker e, assim que o seu trabalho estaciona, o `$Request` dele é o request que o worker estiver servindo agora, cookies e Session inclusos. O `$Request` que a sua rota recebeu é o objeto vivo da conexão: o servidor esvazia o corpo, os fields, os headers, os cookies, a URI, a query e as credenciais decodificadas dele assim que o ciclo síncrono termina e o reutiliza no próximo request daquela conexão depois que o seu deferral responder, então um `use ($Request)` dentro do trabalho deferred lê valores vazios depois do primeiro `wait()`, e a Session dele não é esvaziada. Headers que um middleware define depois de `$next()` não se aplicam a uma resposta deferred — nesse ponto o pipeline já retornou; defina-os dentro do trabalho.
@@ -367,6 +369,31 @@ yield $Router->route('/defer/io', function ($Request, Response $Response) {
 }, GET);
 ```
 
+### Exemplo com timer
+
+Útil para uma espera que não pode prender o worker — um back-off de retry, um upstream com rate limit, uma latência artificial:
+
+```php
+yield $Router->route('/delay/:ms<int>', function ($Request, Response $Response) {
+   $ms = (int) $this->Params->ms;
+   // Uma duração vinda do request é limitada: um request estacionado mantém a conexão
+   if ($ms > 10_000) {
+      return $Response(code: 400, body: 'Bad Request');
+   }
+
+   return $Response->defer(function (Response $Response) use ($ms): void {
+      // Estaciona só este request: o worker atende as outras conexões enquanto isso
+      $Response->sleep($ms / 1000);
+
+      $Response->send("slept {$ms} ms");
+   });
+}, GET);
+```
+
+Mil clientes dormindo ao mesmo tempo custam um timer cada, não um worker bloqueado cada. O orçamento do deferral (`$timeout`) continua correndo enquanto o trabalho dorme: quando ele vence antes, `sleep()` lança o `Response\Timeout` naquela linha. Um cliente que sai enquanto o trabalho dorme encerra o trabalho ali, rodando só os blocos `finally` dele.
+
+Limite toda duração que vem do request: um deferral estacionado fica isento do idle timeout da conexão e da recuperação de capacidade, então um `ms` sem limite deixa um cliente prender a conexão pelo tempo que quiser. Um trabalho que também espera algo sem fim definido recebe um `timeout:` além disso.
+
 ### wait()
 
 ```php
@@ -379,11 +406,29 @@ Cede o controle ao event loop de dentro de uma closure `defer()`. O comportament
 - **`$Response->wait($stream)`** — I/O-bound: a Fiber retoma quando `stream_select()` detecta prontidão no stream resource passado.
 - **`$Response->wait($Readiness)`** — agendamento I/O-bound explícito por um objeto de readiness do DBAL ou do event loop.
 
-Se chamado fora de um contexto deferred (`$this->deferred === false`), o método retorna imediatamente sem efeito.
+Se chamado fora de um contexto deferred (`$this->deferred === false`), o método retorna imediatamente sem efeito. Qualquer outro valor lança uma `InvalidArgumentException` — uma pausa por tempo é `sleep()`.
 
 **Parâmetros:**
 
 - `$value` (Readiness|resource|null, padrão `null`): Uma solicitação de readiness, stream resource PHP, ou `null` para agendamento tick-based.
+
+### sleep()
+
+```php
+public function sleep (int|float $seconds): Response;
+```
+
+Pausa o trabalho de uma closure `defer()` por `$seconds` sem bloquear o worker: a Fiber estaciona em um timer monotônico de disparo único do event loop (um `Bootgly\ACI\Events\Delay`) e a chamada retorna quando ele dispara. Em HTTP/2 cada stream dorme por conta própria. Enquanto dorme:
+
+- o orçamento do deferral continua correndo — quando `$timeout` (ou `deferredTimeout`) vence antes, o `Response\Timeout` é lançado desta chamada;
+- um cliente que vai embora cancela o trabalho nesta chamada, e só os blocos `finally` dele rodam;
+- a conexão dele fica isenta do idle timeout e da recuperação de capacidade — limite qualquer duração vinda do request.
+
+Retorna na hora para `0` e fora de um trabalho iniciado por `defer()`.
+
+**Parâmetros:**
+
+- `$seconds` (int|float): Segundos de pausa — finito, zero ou mais. Um valor negativo, `NAN` ou infinito lança uma `InvalidArgumentException`.
 
 ## Upgrade para WebSocket
 

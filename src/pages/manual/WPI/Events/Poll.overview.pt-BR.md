@@ -144,7 +144,8 @@ em cache até renovação pós-fork ou `destroy()`.
 public int $parked { get; }
 ```
 
-Pico de esperas agendadas (fila de tick mais descritores aguardados) observado neste reactor.
+Pico de esperas agendadas (fila de tick, descritores aguardados e Fibers dormindo num `Delay`)
+observado neste reactor.
 
 ```php
 public private(set) int $wakeNS
@@ -189,6 +190,9 @@ public function schedule (Fiber $Fiber, mixed $value = null, int $flag = self::S
 Agenda uma Fiber suspensa para retomada por tick ou prontidão de I/O (`resource` ou `Readiness`).
 Arquivos comuns, `php://temp` e `/dev/null` retomam no próximo tick; streams não observáveis
 (`php://memory`, diretórios, streams fechados) são rejeitados na Fiber com `RuntimeException`.
+Um `Bootgly\ACI\Events\Delay` estaciona a Fiber em um timer monotônico de disparo único e a retoma
+quando o tempo passa (é com ele que `Response::sleep()` suspende); `interrupt()`, uma geração
+cancelada e `destroy()` retiram o assento e o timer juntos.
 
 ```php
 public function bind (Fiber $Fiber, Closure $Enter, Closure $Leave): void

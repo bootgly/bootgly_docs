@@ -52,6 +52,28 @@ $Watcher->loop();
   callbacks so due deadlines fire immediately without real waiting (`Selector::wait()` sleeps in
   real time for any future deadline).
 
+### Sleep a Fiber without blocking the loop
+
+A Fiber the loop schedules can pause by suspending with a `Bootgly\ACI\Events\Delay`: it parks on
+one monotonic one-shot timer, counted on the `Watcher`'s own clock, and resumes when that timer
+fires — every other timer, stream and Fiber keeps running meanwhile:
+
+```php
+use Bootgly\ACI\Events\Delay;
+
+$Poller = new Fiber(static function (): void {
+   for ($attempt = 1; $attempt <= 3; $attempt++) {
+      // ... try something, then back off without blocking the loop
+      Fiber::suspend(new Delay(0.5 * $attempt));
+   }
+});
+$Watcher->schedule($Poller, $Poller->start());
+```
+
+`interrupt()` reaches a sleeping Fiber at once (its timer is cancelled with it), and `destroy()`
+releases a sleeper through its `finally` blocks only. A `Delay` refuses a negative, `NAN` or
+infinite number of seconds with an `InvalidArgumentException`.
+
 ## Supervise a worker pool (`Supervisor`)
 
 `Supervisor` forks a fixed pool of worker slots and runs its own `Watcher` loop to reap
@@ -224,7 +246,7 @@ Release a trapped signal and restore its prior disposition.
 public function schedule (Fiber $Fiber, mixed $value = null, int $flag = self::SCHEDULE_READ): bool
 ```
 
-Schedule a suspended `Fiber` for tick-based or stream/`Readiness` I/O resumption.
+Schedule a suspended `Fiber` for tick-based, stream/`Readiness` I/O or `Delay` timer resumption.
 
 ```php
 public function interrupt (Fiber $Fiber, Throwable $Throwable): bool

@@ -52,6 +52,29 @@ $Watcher->loop();
   dentro dos callbacks para que deadlines vencidos disparem imediatamente sem espera real
   (`Selector::wait()` dorme em tempo real para qualquer deadline futuro).
 
+### Fazer uma Fiber dormir sem bloquear o loop
+
+Uma Fiber agendada pelo loop pode pausar suspendendo com um `Bootgly\ACI\Events\Delay`: ela
+estaciona em um timer monotônico de disparo único, contado no relógio do próprio `Watcher`, e
+retoma quando esse timer dispara — todos os outros timers, streams e Fibers seguem rodando
+enquanto isso:
+
+```php
+use Bootgly\ACI\Events\Delay;
+
+$Poller = new Fiber(static function (): void {
+   for ($attempt = 1; $attempt <= 3; $attempt++) {
+      // ... tenta algo e então recua sem bloquear o loop
+      Fiber::suspend(new Delay(0.5 * $attempt));
+   }
+});
+$Watcher->schedule($Poller, $Poller->start());
+```
+
+`interrupt()` alcança na hora uma Fiber que dorme (o timer dela é cancelado junto), e `destroy()`
+libera quem dorme só pelos blocos `finally`. Um `Delay` recusa um número de segundos negativo,
+`NAN` ou infinito com uma `InvalidArgumentException`.
+
 ## Supervisione um pool de workers (`Supervisor`)
 
 `Supervisor` faz fork de um pool fixo de slots e roda seu próprio loop `Watcher` para fazer
@@ -224,7 +247,8 @@ Libera um sinal capturado e restaura sua disposição anterior.
 public function schedule (Fiber $Fiber, mixed $value = null, int $flag = self::SCHEDULE_READ): bool
 ```
 
-Agenda uma `Fiber` suspensa para retomada por tick ou por prontidão de stream/`Readiness`.
+Agenda uma `Fiber` suspensa para retomada por tick, por prontidão de stream/`Readiness` ou por
+timer de um `Delay`.
 
 ```php
 public function interrupt (Fiber $Fiber, Throwable $Throwable): bool
