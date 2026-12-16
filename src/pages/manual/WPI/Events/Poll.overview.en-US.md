@@ -9,6 +9,9 @@ It keeps the same contracts as `Select` — reactor, Fiber scheduler, one-shot a
 POSIX signals and admission capacity — while storing interest sets in the kernel instead of
 rebuilding `fd_set` bitmaps on every pass. Each wait scales with the **ready** descriptors rather
 than the total registered, and no `FD_SETSIZE` (`1 024`) ceiling limits per-worker connections.
+On `epoll`, read interests are edge-triggered, so a worker holding thousands of idle connections
+pays nothing for them on each wait (see
+[Edge-triggered readiness on epoll](#edge-triggered-readiness-on-epoll)).
 
 ## Automatic selection and inspecting the active loop
 
@@ -62,8 +65,8 @@ $Server->configure(
 
 Each worker's accept gate still caps clients at `min(maxConnections, $Event->capacity - headroom)`
 (with `maxConnections: 0` removing the global cap). Even with `headroom: 0`, `Poll` keeps its
-accept-and-shed descriptor reserve so a finite `RLIMIT_NOFILE` cannot trap the level-triggered
-listener in an `EMFILE` accept spin.
+accept-and-shed descriptor reserve so a finite `RLIMIT_NOFILE` cannot trap the listener in an
+`EMFILE` accept spin.
 
 ## Embedded dependency clients past 1 024 descriptors
 
@@ -77,14 +80,82 @@ Inside a high-FD `Poll` worker, prefer adopted clients (`$Response->Resources->*
 `$Client->react($Loop)`) over constructing a standalone un-adopted `TCP_Client_CLI` /
 `HTTP_Client_CLI` instance (standalone clients still instantiate a private `Select` loop).
 
+## Edge-triggered readiness on epoll
+
+On the `Epoll` backend, every watcher that reads (`EVENT_CONNECT`, `EVENT_READ`) is registered
+edge-triggered with read hang-up (`Event::EdgeTriggered` + `Event::ReadHangUp`); write-only
+watchers stay level-triggered. `Kqueue` and `Poll` backends keep level-triggered lists. A
+level-triggered read watcher makes PHP 8.6's `Io\Poll\Context::wait()` walk every registered
+watcher on every wait, which at tens of thousands of idle connections keeps a worker busy without
+serving anything; edge-triggered reads keep that scan off.
+
+The loop keeps level-triggered behavior for every owner: after each wakeup it re-arms each
+harvested watcher (`EPOLL_CTL_MOD`) before the next wait, so bytes still queued in the kernel are
+reported again. Bytes the kernel cannot see are delivered too:
+
+- **Fibers.** A read wait (`schedule()` / `Readiness::read()`) on a stream that already holds
+  unread bytes — in PHP's read buffer or decrypted inside OpenSSL — resumes on the next tick
+  instead of waiting for an edge.
+- **Custom `add()` owners.** After each `reading()` dispatch, and when `add()` seats an owner on
+  a stream that already buffers bytes, the loop checks the stream and dispatches it again on the
+  next pass while bytes remain.
+- **Accepts.** A listener accepts its whole backlog per readiness.
+
+An owner that proves it drained the socket can skip the re-arm by implementing
+`Bootgly\WPI\Connections\Drain`. The built-in TCP server and client transports and the
+WebSocket relay do. A custom owner may report `$drained = true` only when its last read emptied
+the kernel queue on a plain (non-TLS) socket with a stream read buffer of `0`; implementing
+`Drain` also opts it out of the buffered-bytes check, so `reading()` must leave nothing in PHP's
+buffer or in OpenSSL. Leaving `$drained` `false` is always safe:
+
+```php
+use Bootgly\WPI\Connections\Drain;
+use Bootgly\WPI\Events\Poll;
+
+final class Reader implements Drain
+{
+   public private(set) bool $drained = false;
+
+   public function reading (mixed $Socket): void
+   {
+      $chunk = fread($Socket, 65_536);
+      // ... handle $chunk ...
+
+      // ? A short read on a plain, unbuffered socket emptied the kernel queue
+      $this->drained = is_string($chunk) && strlen($chunk) < 65_536;
+   }
+}
+
+stream_set_read_buffer($Socket, 0);
+$Loop->add($Socket, Poll::EVENT_READ, new Reader);
+```
+
+Read waits must consume what they wait for: a Fiber that wakes, reads nothing and waits again
+more than `16` times in a row on a stream holding buffered bytes is parked on I/O readiness (the
+worker logs once). On `epoll` it then wakes only on new peer bytes or its deadline, while the
+level-triggered backends keep reporting the buffered bytes.
+
+If anything registers a level-triggered read watcher on an edge-triggered context, the scan turns
+back on: `$Loop->scanning` becomes `true` and the worker logs one warning. With
+`collectors: true`, servers register the loop's counters as metrics (see
+[Collect transport and loop-lag metrics](/guide/observability/overview/#collect-transport-and-loop-lag-metrics)):
+
+| Metric | Type | Meaning |
+|---|---|---|
+| `event_loop_poll_scanning` | gauge | `1` while the per-wait scan is on, `0` when edge-clean |
+| `event_loop_poll_forced_rearms_total` | counter | Re-arms (`EPOLL_CTL_MOD`) after a wakeup |
+| `event_loop_poll_exemptions_total` | counter | Reads that skipped the re-arm through `Drain` |
+| `event_loop_poll_revisits_total` | counter | Custom-owner dispatches repeated for buffered bytes |
+
 ## TLS, forks and closed descriptors
 
 - **TLS.** OpenSSL decrypts an entire TLS record at once; a read smaller than one record leaves
   decrypted bytes inside OpenSSL with the kernel socket drained, invisible to `Io\Poll`. Server
   connections read `Packages::READ` (64 KiB) per wakeup — covering a full 16 KiB TLS record — and
   every Fiber read wait (`schedule()` / `Readiness::read()`) surfaces `SSL_pending()` automatically
-  before waiting. Custom persistent `add()` owners on TLS streams must likewise read at least
-  16 KiB per wakeup.
+  before waiting. Custom persistent `add()` owners on TLS streams that do not implement `Drain` are
+  dispatched again while OpenSSL still holds decrypted bytes; owners that implement it must read
+  whole TLS records (at least 16 KiB per wakeup) and never report a TLS read as drained.
 - **Forks.** An `Io\Poll\Context` belongs to the process that created it. A forked child abandons
   the inherited kernel context without touching the parent's watches and creates its own on
   `loop()`, `add()`, `del()`, `schedule()`, `interrupt()`, `destroy()`, or at shutdown. Never call
@@ -142,6 +213,38 @@ public int $parked { get; }
 
 Peak number of scheduled waiters (tick queue, awaited descriptors and `Delay` sleepers) observed on
 this reactor.
+
+```php
+public bool $edge { get; }
+```
+
+Whether the open kernel context uses edge-triggered read interests (`Backend::Epoll`).
+
+```php
+public bool $scanning { get; }
+```
+
+Whether PHP 8.6's per-wait scan of every watcher is active on the open context: `false` on an
+edge-clean `epoll` context, `true` once a level-triggered read watcher joined it (and on level
+backends with read watchers).
+
+```php
+public int $rearms { get; }
+```
+
+Total forced re-arms (`EPOLL_CTL_MOD` with an unchanged mask) the loop issued after wakeups.
+
+```php
+public private(set) int $exemptions
+```
+
+Read dispatches whose owner proved it drained through `Drain` and skipped the re-arm.
+
+```php
+public private(set) int $revisits
+```
+
+Custom-owner read dispatches queued again because bytes were still buffered.
 
 ```php
 public private(set) int $wakeNS

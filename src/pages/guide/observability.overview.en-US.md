@@ -287,8 +287,14 @@ none is set):
 | `server_received_bytes_total` / `server_sent_bytes_total` | counter | Bytes received / sent |
 | `server_received_datagrams_total` / `server_sent_datagrams_total` | counter | Datagrams received / sent (UDP only) |
 | `event_loop_lag_seconds` | histogram | How late the worker's event loop runs a timer due every 0.1 s |
+| `event_loop_poll_scanning` | gauge | `1` while PHP 8.6's per-wait scan of every watcher is on (`Poll` loop only) |
+| `event_loop_poll_forced_rearms_total` | counter | Re-arms (`EPOLL_CTL_MOD`) the `Poll` loop issued after wakeups |
+| `event_loop_poll_exemptions_total` | counter | `Poll` reads that skipped the re-arm through `Drain` |
+| `event_loop_poll_revisits_total` | counter | `Poll` custom-owner dispatches repeated for buffered bytes |
 
-Every series carries `transport="tcp"` or `transport="udp"` (the lag histogram has no label) and no
+The `event_loop_poll_*` series exist only on TCP workers running the
+[Poll](/manual/WPI/Events/Poll/overview/#edge-triggered-readiness-on-epoll) loop (PHP 8.6+).
+Every series carries `transport="tcp"` or `transport="udp"` (the `event_loop_*` series have no label) and no
 `pid`: each one is a per-worker total that sums into the fleet's when worker snapshots are merged.
 Refusal reasons exist at zero from the first scrape:
 

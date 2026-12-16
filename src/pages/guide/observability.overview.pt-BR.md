@@ -291,8 +291,14 @@ nenhum foi definido):
 | `server_received_bytes_total` / `server_sent_bytes_total` | counter | Bytes recebidos / enviados |
 | `server_received_datagrams_total` / `server_sent_datagrams_total` | counter | Datagramas recebidos / enviados (só UDP) |
 | `event_loop_lag_seconds` | histogram | Quanto atrasado o loop de eventos do worker roda um timer devido a cada 0,1 s |
+| `event_loop_poll_scanning` | gauge | `1` enquanto a varredura de todos os watchers a cada espera do PHP 8.6 está ligada (só no loop `Poll`) |
+| `event_loop_poll_forced_rearms_total` | counter | Rearmes (`EPOLL_CTL_MOD`) que o loop `Poll` fez após despertares |
+| `event_loop_poll_exemptions_total` | counter | Leituras do `Poll` que dispensaram o rearme via `Drain` |
+| `event_loop_poll_revisits_total` | counter | Despachos de donos customizados do `Poll` repetidos por bytes em buffer |
 
-Toda série leva `transport="tcp"` ou `transport="udp"` (o histograma de atraso não tem rótulo) e
+As séries `event_loop_poll_*` só existem em workers TCP rodando o loop
+[Poll](/manual/WPI/Events/Poll/overview/#prontidao-edge-triggered-no-epoll) (PHP 8.6+).
+Toda série leva `transport="tcp"` ou `transport="udp"` (as séries `event_loop_*` não têm rótulo) e
 nenhum `pid`: cada uma é um total por worker que se soma no total da frota quando os snapshots dos
 workers são mesclados. Os motivos de recusa existem zerados desde o primeiro scrape:
 
