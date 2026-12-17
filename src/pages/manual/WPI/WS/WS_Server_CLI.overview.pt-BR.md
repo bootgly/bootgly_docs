@@ -35,7 +35,7 @@ O Bootgly serve WebSocket de duas formas, sobre o mesmo motor (framing, compress
 | --- | --- | --- |
 | Porta | A própria | A do servidor HTTP, compartilhada com as rotas |
 | Autenticação do handshake | `Guards` e `Events::HandshakeRequested` (veja **Authentication**) | Os middlewares da rota |
-| Checagem de `Origin` | Fica por sua conta, no `HandshakeRequested` | Same-origin por padrão; `origins:` libera outras páginas |
+| Checagem de `Origin` | Allowlist opcional via `Configs(origins: [...])` (desde a v1.5.0), checada antes dos guards; vazia aceita qualquer origem | Same-origin por padrão; `origins:` libera outras páginas |
 | Handshake não autenticado | Aceito, a menos que todos os guards neguem | Recusado com `403`, a menos que o endpoint seja criado com `anonymous: true` |
 | Limites e handlers | Um conjunto por servidor (`Configs`, `on()`) | Um conjunto por endpoint (`new Upgrade(...)`, `->on()`) |
 
@@ -152,6 +152,30 @@ $WS->configure(
 );
 ```
 
+## Origens permitidas (proteção contra CSWSH)
+
+Desde a v1.5.0, passe `origins:` para `WS_Server_CLI\Configs` para restringir quais páginas de navegador podem abrir um handshake WebSocket. Navegadores enviam credenciais ambientais (cookies) em handshakes WebSocket entre origens; sem uma allowlist, qualquer página visitada por um usuário autenticado pode abrir um socket autenticado (**Cross-Site WebSocket Hijacking**, CSWSH).
+
+```php
+$WS->configure(
+   new WS_Server_CLI\Configs(
+      host: '0.0.0.0',
+      port: 8083,
+      workers: 1,
+      Guards: [$CookieGuard],
+      origins: ['https://app.example.com', 'https://admin.example.com:8443']
+   )
+);
+```
+
+- **Checada antes dos guards.** Quando `origins` não está vazia, qualquer upgrade de navegador cujo header `Origin` não esteja listado é recusado na hora com `HTTP/1.1 403 Forbidden` (`Connection: close`) — antes de qualquer guard de autenticação ou `Events::HandshakeRequested` rodar.
+- **Clientes que não são navegadores continuam passando.** Uma requisição de upgrade **sem** header `Origin` (ferramentas CLI, serviços backend) é admitida pela allowlist e segue para os seus guards. Quando `origins` não está vazia, um `Origin:` vazio, a origem opaca `null`, um valor malformado ou headers `Origin` repetidos são sempre recusados com `403`.
+- **Apenas origens serializadas exatas.** Cada entrada deve ser `scheme://host[:port]` com host em ASCII (punycode `xn--…` para IDNs) e sem curinga (`*`), `null`, path, query, fragment, barra final ou userinfo. As entradas são convertidas para minúsculas, deduplicadas e guardadas com as portas padrão de `http`/`https` explícitas (`https://app.example.com:443`). Qualquer entrada inválida lança `InvalidArgumentException` na construção.
+- **Aviso na inicialização.** Quando `Guards` está configurado com `origins` vazia, o servidor registra um aviso uma vez no boot lembrando você de listar as origens das suas páginas.
+
+> [!IMPORTANT]
+> **Atualizando para a v1.5.0:** `origins` permanece `[]` por padrão para manter compatibilidade com servidores dedicados cross-origin existentes. Todo endpoint dedicado `WS_Server_CLI` **autenticado por cookie** ou **confiado por posição de rede** (como `localhost` ou intranet) deve listar as origens das suas páginas em `origins:`.
+
 ## Seguro (wss://)
 
 Passe um array de contexto de stream TLS em `secure` para servir `wss://`. O TLS é terminado pelo
@@ -248,6 +272,7 @@ new WS_Server_CLI\Configs (
    array $subprotocols = [],
    bool $compression = true,
    array $Guards = [],
+   array $origins = [],
    null|int $maxConnections = null,
    null|int $maxConnectionsPerIP = null,
    null|int $headroom = null,
@@ -256,6 +281,7 @@ new WS_Server_CLI\Configs (
    int $maxRequests = 0,
    float $jitter = 0.1,
    int|string $maxMemory = 0,
+   bool $collectors = false,
    array $Listeners = []
 )
 ```
@@ -268,7 +294,12 @@ frame e uma mensagem remontada — exceder qualquer um fecha com `1009`. `maxMes
 limita quanto tempo uma mensagem inacabada pode ficar retida — passado esse prazo, a sessão fecha com
 `1008` (veja *Heartbeat ping / pong*). `subprotocols` é a lista
 ordenada de preferência do servidor. `compression` liga/desliga o `permessage-deflate`. `Guards` é uma
-lista de guards de autenticação do handshake. `maxConnections` / `maxConnectionsPerIP` limitam as
+lista de guards de autenticação do handshake. `origins` (desde a v1.5.0, exposta somente leitura como
+`Configs::$origins`) é uma allowlist de origens serializadas de navegador (`scheme://host[:port]`, em
+minúsculas com as portas padrão de `http`/`https` explícitas, sem curingas nem `null`). Vazia (`[]`)
+mantém a checagem desligada (emitindo um aviso na inicialização quando `Guards` não está vazia); não
+vazia recusa com `403` headers `Origin` não listados, vazios, `null`, malformados ou repetidos antes de
+os guards rodarem, mantendo admitidos clientes que não enviam `Origin`. `maxConnections` / `maxConnectionsPerIP` limitam as
 conexões estabelecidas por worker e por IP de cliente. `headroom` (padrão `32`) é o número de entradas do event loop que cada worker mantém livres para o
 próprio I/O de dependências, descartando clientes mais cedo: os clientes param em
 `$Event->capacity − headroom` (`1000 − headroom` = `968` por padrão no `Select` do PHP 8.5, ou

@@ -42,6 +42,10 @@ Read the release notes on the [GitHub release](https://github.com/bootgly/bootgl
 they are the changelog — and act on any deprecation notice they carry. A kit-based platform
 upgrades its pinned framework with `bootgly kit upgrade`.
 
+### Upgrading to v1.5.0
+
+- **Dedicated WebSocket servers (`WS_Server_CLI`)**: `WS_Server_CLI\Configs` now accepts an `origins:` allowlist checked with `403` before authentication guards (clients sending no `Origin` are still admitted). It defaults to `[]` so cross-origin deployments keep working, and logs a startup warning when `Guards` is configured with `origins` empty. **Every cookie-authenticated or network-trusted dedicated WebSocket endpoint should list its page origins in `origins:`** — see [WS Server CLI — Allowed origins](/manual/WPI/WS/WS_Server_CLI/overview/#allowed-origins-cswsh-protection).
+
 ## What is public API
 
 The public API is **what the documentation describes**: the guides and the manual on this site,

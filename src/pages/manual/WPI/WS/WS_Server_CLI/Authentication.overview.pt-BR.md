@@ -90,21 +90,48 @@ primeiro guard cujo `challenge()` anuncia um (esquemas Bearer/JWT/customizado vi
 `format()`). Isso permite ao cliente descobrir o esquema/realm esperado. O `Basic` não tem um
 caminho de retry legível pela aplicação no WebSocket, então recai para um `401` simples.
 
-## Portão de upgrade customizado (checagem de Origin)
+## Origens permitidas (allowlist de Origin)
 
-Além dos guards, `Events::HandshakeRequested` roda um predicado arbitrário sobre a requisição de
-upgrade e **rejeita com `403` quando retorna false** — o lugar canônico para impor uma allowlist de
-`Origin` (a defesa WebSocket contra cross-site hijacking, CSWSH):
+Desde a v1.5.0, passe `origins:` para `WS_Server_CLI\Configs` para impor uma allowlist de `Origin` diretamente no servidor dedicado — a defesa embutida contra Cross-Site WebSocket Hijacking (CSWSH):
+
+```php
+$WS->configure(
+   new WS_Server_CLI\Configs(
+      host: '0.0.0.0',
+      port: 8083,
+      workers: 1,
+      Guards: [$CookieGuard],
+      origins: ['https://app.example.com', 'https://admin.example.com:8443']
+   )
+);
+```
+
+As verificações do handshake rodam em ordem estrita: **validação do protocolo (`400`/`426`) → allowlist `origins` (`403`) → `Guards` (`401`) → `Events::HandshakeRequested` (`403`)**:
+
+- Quando `origins` não está vazia, um upgrade de navegador cujo `Origin` não esteja listado (ou esteja vazio, seja `null`, malformado ou repetido em múltiplos headers `Origin`) é recusado de imediato com `HTTP/1.1 403 Forbidden` (`Connection: close`) **antes de qualquer guard rodar**.
+- Um cliente que **não** envia header `Origin` (cliente CLI ou serviço que não é navegador) é admitido pela allowlist e segue para os seus guards.
+- Cada entrada deve ser uma origem serializada exata (`scheme://host[:port]`, host em ASCII, sem curingas `*`, sem `null`, sem path/query/fragment/barra final/userinfo); as entradas são convertidas para minúsculas e as portas padrão de `http`/`https` ficam explícitas (`:80`, `:443`). Entradas inválidas lançam `InvalidArgumentException` na construção.
+- Quando `Guards` não está vazia e `origins` está vazia (`[]`), o servidor registra um aviso uma vez na inicialização.
+
+> [!IMPORTANT]
+> **Atualizando para a v1.5.0:** `origins` tem padrão `[]` porque um `WS_Server_CLI` dedicado escuta em porta própria e é cross-origin por construção. Todo endpoint **autenticado por cookie** ou **confiado por posição de rede** deve listar as origens das suas páginas em `origins:`.
+
+## Portão de upgrade customizado (`HandshakeRequested`)
+
+Além de `origins` e dos guards, `Events::HandshakeRequested` roda um predicado arbitrário sobre a requisição de upgrade e **rejeita com `403` quando retorna false**:
 
 ```php
 $WS->on(Events::HandshakeRequested, function ($Request) {
-   return $Request->Header->get('Origin') === 'https://app.example';
+   // Exige que clientes de navegador enviem Origin (a allowlist já rodou antes dos guards)
+   return $Request->Header->get('Origin') !== null;
 });
 ```
 
 O predicado recebe o mesmo adaptador `Handshake\Request` dos guards (headers, token, parser Basic),
-roda após os guards, e um retorno `false` encerra o upgrade com `HTTP/1.1 403 Forbidden`. Use para
-allowlists de Origin, rate limit por IP, ou qualquer regra de admissão custom.
+roda após `origins` e os guards, e um retorno `false` encerra o upgrade com `HTTP/1.1 403 Forbidden`.
+Prefira `WS_Server_CLI\Configs(origins: [...])` para allowlists padrão de `Origin` de navegador (roda
+antes dos guards e normaliza portas padrão e caixa); use `HandshakeRequested` para regras customizadas
+pós-autenticação, rate limit por IP ou para recusar clientes sem header `Origin`.
 
 ## Em uma rota HTTP
 
@@ -149,7 +176,7 @@ O que muda em relação ao servidor dedicado:
 
 - Um endpoint criado sem `anonymous: true` recusa com `403` um handshake que chega até ele com
   `$Request->identity` ainda `null` — uma rota deixada sem middlewares falha fechada.
-- O endpoint checa o `Origin` sozinho: same-origin por padrão, mais as páginas listadas em `origins:`.
+- O endpoint checa o `Origin` sozinho: same-origin por padrão, mais as páginas listadas em `origins:` (o servidor dedicado mantém `origins:` vazia por padrão por escutar em porta própria).
   Não há `HandshakeRequested` para escrever.
 - O `Upgrade::on()` aceita apenas `Connected`, `MessageReceived` e `Disconnected`: registrar
   `Events::HandshakeRequested` em um endpoint lança `InvalidArgumentException`.

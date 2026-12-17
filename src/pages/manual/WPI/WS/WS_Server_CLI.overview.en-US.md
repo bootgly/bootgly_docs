@@ -34,7 +34,7 @@ Bootgly serves WebSocket in two ways, on the same engine (framing, compression, 
 | --- | --- | --- |
 | Port | Its own | The HTTP server's, shared with the routes |
 | Handshake authentication | `Guards` and `Events::HandshakeRequested` (see **Authentication**) | The route's middlewares |
-| `Origin` check | Yours to add, in `HandshakeRequested` | Same-origin by default; `origins:` allows more pages |
+| `Origin` check | Opt-in allowlist via `Configs(origins: [...])` (since v1.5.0), checked before guards; empty allows any origin | Same-origin by default; `origins:` allows more pages |
 | Unauthenticated handshake | Accepted unless every guard denies | Refused with `403` unless the endpoint is built with `anonymous: true` |
 | Limits and handlers | One set per server (`Configs`, `on()`) | One set per endpoint (`new Upgrade(...)`, `->on()`) |
 
@@ -152,6 +152,30 @@ $WS->configure(
 );
 ```
 
+## Allowed origins (CSWSH protection)
+
+Since v1.5.0, pass `origins:` to `WS_Server_CLI\Configs` to restrict which browser pages may open a WebSocket handshake. Browsers send ambient credentials (cookies) on cross-site WebSocket handshakes; without an allowlist, any page a signed-in user visits can open an authenticated socket (**Cross-Site WebSocket Hijacking**, CSWSH).
+
+```php
+$WS->configure(
+   new WS_Server_CLI\Configs(
+      host: '0.0.0.0',
+      port: 8083,
+      workers: 1,
+      Guards: [$CookieGuard],
+      origins: ['https://app.example.com', 'https://admin.example.com:8443']
+   )
+);
+```
+
+- **Checked before guards.** When `origins` is non-empty, any browser upgrade whose `Origin` header is not listed is refused at once with `HTTP/1.1 403 Forbidden` (`Connection: close`) — before any authentication guard or `Events::HandshakeRequested` runs.
+- **Non-browser clients still pass.** An upgrade request with **no** `Origin` header (CLI tools, backend services) is admitted by the allowlist and proceeds to your guards. When `origins` is non-empty, an empty `Origin:`, the opaque origin `null`, a malformed value, or repeated `Origin` headers are always refused with `403`.
+- **Exact serialized origins only.** Each entry must be `scheme://host[:port]` with an ASCII host (punycode `xn--…` for IDNs) and no wildcard (`*`), `null`, path, query, fragment, trailing slash, or userinfo. Entries are lowercased, deduplicated, and stored with default `http`/`https` ports made explicit (`https://app.example.com:443`). Any invalid entry throws an `InvalidArgumentException` at construction.
+- **Startup warning.** When `Guards` is configured with an empty `origins` list, the server logs a warning once at boot reminding you to list your page origins.
+
+> [!IMPORTANT]
+> **Upgrading to v1.5.0:** `origins` defaults to `[]` so existing cross-origin dedicated servers keep working without breaking. Every **cookie-authenticated** or **network-trusted** (e.g. `localhost` or intranet) dedicated `WS_Server_CLI` endpoint should list its page origins in `origins:`.
+
 ## Secure (wss://)
 
 Pass a TLS stream-context array as `secure` to serve `wss://`. TLS is terminated by the transport
@@ -248,6 +272,7 @@ new WS_Server_CLI\Configs (
    array $subprotocols = [],
    bool $compression = true,
    array $Guards = [],
+   array $origins = [],
    null|int $maxConnections = null,
    null|int $maxConnectionsPerIP = null,
    null|int $headroom = null,
@@ -256,6 +281,7 @@ new WS_Server_CLI\Configs (
    int $maxRequests = 0,
    float $jitter = 0.1,
    int|string $maxMemory = 0,
+   bool $collectors = false,
    array $Listeners = []
 )
 ```
@@ -268,6 +294,7 @@ exceeding either closes with `1009`. `maxMessageWallTime` (60 s) bounds how long
 message may stay held — past it the session closes with `1008` (see *Ping / pong heartbeat*).
 `subprotocols` is the server's ordered preference list.
 `compression` toggles `permessage-deflate`. `Guards` is a list of handshake auth guards.
+`origins` (since v1.5.0, exposed read-only as `Configs::$origins`) is an allowlist of serialized browser origins (`scheme://host[:port]`, lowercased with default `http`/`https` ports made explicit, no wildcards or `null`). Empty (`[]`) keeps origin checking off (emitting a startup warning when `Guards` is non-empty); non-empty refuses unlisted, empty, `null`, malformed or repeated `Origin` headers with `403` before guards run while still admitting clients that send no `Origin`.
 `maxConnections` / `maxConnectionsPerIP` cap established connections per worker and per client IP.
 `headroom` (default `32`) is the number of event-loop entries each worker keeps free for its own
 dependency I/O by shedding clients earlier: clients stop at `$Event->capacity − headroom`

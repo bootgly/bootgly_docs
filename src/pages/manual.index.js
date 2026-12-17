@@ -815,7 +815,7 @@ export default {
       icon: 'sync_alt',
       status: 'done',
       version: 'v0.19.0',
-      updated: ['v1.0.0', 'v1.0.5', 'v1.0.8', 'v1.1.0', 'v1.3.0', 'v1.4.9'],
+      updated: ['v1.0.0', 'v1.0.5', 'v1.0.8', 'v1.1.0', 'v1.3.0', 'v1.4.9', 'v1.5.0'],
       meta: {
         description: {
           'en-US': 'Run an event-driven WebSocket server in pure PHP — RFC 6455 framing, rooms, ping/pong heartbeat, compression and handshake auth.',
@@ -889,7 +889,7 @@ export default {
       icon: 'shield',
       status: 'done',
       version: 'v0.19.0',
-      updated: ['v1.0.0', 'v1.4.9'],
+      updated: ['v1.0.0', 'v1.4.9', 'v1.5.0'],
       meta: {
         description: {
           'en-US': 'Authenticate the WebSocket handshake by reusing the HTTP Server CLI auth guards.',

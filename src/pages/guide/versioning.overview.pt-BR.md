@@ -43,6 +43,10 @@ Leia as notas na [release do GitHub](https://github.com/bootgly/bootgly/releases
 changelog — e aja sobre qualquer aviso de descontinuação que elas tragam. Uma plataforma baseada
 no kit atualiza o framework pinado com `bootgly kit upgrade`.
 
+### Atualizando para a v1.5.0
+
+- **Servidores WebSocket dedicados (`WS_Server_CLI`)**: `WS_Server_CLI\Configs` agora aceita uma allowlist `origins:` verificada com `403` antes dos guards de autenticação (clientes que não enviam `Origin` continuam admitidos). O padrão permanece `[]` para manter implantações cross-origin funcionando, e um aviso na inicialização sinaliza `Guards` configurado com `origins` vazia. **Todo endpoint WebSocket dedicado autenticado por cookie ou confiado por posição de rede deve listar as origens das suas páginas em `origins:`** — veja [WS Server CLI — Origens permitidas](/manual/WPI/WS/WS_Server_CLI/overview/#origens-permitidas-proteção-contra-cswsh).
+
 ## O que é API pública
 
 A API pública é **o que a documentação descreve**: os guias e o manual deste site, o PHPDoc dos

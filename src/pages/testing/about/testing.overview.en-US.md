@@ -107,7 +107,7 @@ A suite whose `autoBoot` drives its cases itself (`$Suite->autoboot(__DIR__)`, `
 
 ### A suite the JIT crashes
 
-`JIT: false` runs one suite's cases with the JIT off (`opcache.jit=0`) and puts the previous value back after it — even when the suite throws — so the other suites of the run keep it. It reaches the code first compiled while the suite runs (its cases and what they load): code the process compiled before (classes an earlier suite loaded, the suite's own `autoboot.php`) keeps its JIT code, so a crash inside such code needs the suite run in a process of its own started with `-d opcache.jit=0`. It is a workaround for an engine defect that crashes that suite under the JIT, not a setting to reach for. A JIT that cannot change at runtime (disabled at startup, no JIT buffer) is left as it is: the suite then runs as the whole process does, without an error.
+`JIT: false` isolates one suite in a fresh child PHP process started with `-d opcache.jit=0` whenever the runner's JIT is active — so neither the suite's own `autoboot.php` nor framework classes compiled by earlier suites execute JIT code — and folds its cases, assertions, output, heatmap records, and coverage snapshot back into the run while the rest of the run keeps its JIT. The child counts toward `BOOTGLY_TEST_DEPTH`. It is a workaround for an engine defect that crashes that suite under the JIT, not a setting to reach for. When the JIT is already off or disabled at startup (no OPcache, `opcache.enable_cli=0`, `opcache.jit=0` or `disable`), the suite runs in-process as usual without an error.
 
 ```php
 return new Suite(

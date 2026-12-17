@@ -89,21 +89,48 @@ whose `challenge()` announces one (Bearer/JWT/custom schemes via `announce()` + 
 lets a client learn the expected scheme/realm. `Basic` has no application-readable WebSocket retry
 path, so it falls back to a plain `401`.
 
-## Custom upgrade gate (Origin check)
+## Allowed origins (Origin allowlist)
 
-Beyond guards, `Events::HandshakeRequested` runs an arbitrary predicate on the upgrade request and
-**rejects with `403` when it returns false** — the canonical place to enforce an `Origin` allowlist
-(the WebSocket defense against cross-site hijacking, CSWSH):
+Since v1.5.0, pass `origins:` to `WS_Server_CLI\Configs` to enforce an `Origin` allowlist directly on the dedicated server — the built-in defense against Cross-Site WebSocket Hijacking (CSWSH):
+
+```php
+$WS->configure(
+   new WS_Server_CLI\Configs(
+      host: '0.0.0.0',
+      port: 8083,
+      workers: 1,
+      Guards: [$CookieGuard],
+      origins: ['https://app.example.com', 'https://admin.example.com:8443']
+   )
+);
+```
+
+Handshake checks run in strict order: **protocol validation (`400`/`426`) → `origins` allowlist (`403`) → `Guards` (`401`) → `Events::HandshakeRequested` (`403`)**:
+
+- When `origins` is non-empty, a browser upgrade whose `Origin` is not listed (or is empty, `null`, malformed, or repeated across multiple `Origin` headers) is refused immediately with `HTTP/1.1 403 Forbidden` (`Connection: close`) **before any guard runs**.
+- A client that sends **no** `Origin` header (non-browser CLI or service client) is admitted by the allowlist and proceeds to your guards.
+- Each entry must be an exact serialized origin (`scheme://host[:port]`, ASCII host, no wildcards `*`, no `null`, no path/query/fragment/trailing slash/userinfo); entries are lowercased and default `http`/`https` ports are made explicit (`:80`, `:443`). Invalid entries throw `InvalidArgumentException` at construction.
+- When `Guards` is non-empty and `origins` is empty (`[]`), the server logs a warning once at startup.
+
+> [!IMPORTANT]
+> **Upgrading to v1.5.0:** `origins` defaults to `[]` because a dedicated `WS_Server_CLI` listens on its own port and is cross-origin by construction. Every **cookie-authenticated** or **network-trusted** endpoint should list its page origins in `origins:`.
+
+## Custom upgrade gate (`HandshakeRequested`)
+
+Beyond `origins` and guards, `Events::HandshakeRequested` runs an arbitrary predicate on the upgrade request and **rejects with `403` when it returns false**:
 
 ```php
 $WS->on(Events::HandshakeRequested, function ($Request) {
-   return $Request->Header->get('Origin') === 'https://app.example';
+   // Require browser clients to send an Origin (allowlist already ran before guards)
+   return $Request->Header->get('Origin') !== null;
 });
 ```
 
 The predicate receives the same `Handshake\Request` adapter as guards (headers, token, Basic parser),
-runs after any guards, and a `false` return ends the upgrade with `HTTP/1.1 403 Forbidden`. Use it
-for Origin allowlists, per-IP rate limits, or any custom admission rule.
+runs after `origins` and guards, and a `false` return ends the upgrade with `HTTP/1.1 403 Forbidden`.
+Prefer `WS_Server_CLI\Configs(origins: [...])` for standard browser `Origin` allowlists (it runs
+before guards and normalizes default ports/case); use `HandshakeRequested` for custom post-auth
+admission rules, per-IP rate limits, or rejecting non-browser clients that omit `Origin`.
 
 ## On an HTTP route
 
@@ -147,7 +174,7 @@ What differs from the dedicated server:
 
 - An endpoint built without `anonymous: true` refuses with `403` a handshake that reaches it with
   `$Request->identity` still `null` — a route left without middlewares fails closed.
-- The endpoint checks the `Origin` itself: same-origin by default, plus the pages listed in `origins:`.
+- The endpoint checks the `Origin` itself: same-origin by default, plus the pages listed in `origins:` (the dedicated server keeps `origins:` empty by default because it listens on its own port).
   There is no `HandshakeRequested` to write.
 - `Upgrade::on()` accepts `Connected`, `MessageReceived` and `Disconnected` only: registering
   `Events::HandshakeRequested` on an endpoint throws an `InvalidArgumentException`.
