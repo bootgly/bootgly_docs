@@ -60,7 +60,7 @@ reaproveite-a.
 ## Chaves de config
 
 O `SQL` lê todas as chaves de **[Configuração do banco](/manual/ADI/Database/Config/overview/#chaves-e-padrões)**
-mais as cinco abaixo: `statements`, `routing.sticky`, `migrations` e `parameters`, que
+mais as seis abaixo: `statements`, `routing.sticky`, `migrations`, `datetime` e `parameters`, que
 `Bootgly\ADI\Databases\SQL\Config` adiciona, e `replicas`, que o `Config` base lê, mas só o `SQL`
 abre — o `SQL\Config` dá a cada réplica o `statements` e os `parameters` dela.
 
@@ -69,6 +69,7 @@ abre — o `SQL\Config` dá a cada réplica o `statements` e os `parameters` del
 | `statements` | `256` | Quantos prepared statements cada conexão guarda em cache |
 | `routing.sticky` | `5.0` | Por quantos segundos as leituras de um escopo ficam no primário depois que ele escreve |
 | `migrations` | `'_bootgly_migrations'` | A tabela onde o runner de migrations registra as migrations aplicadas |
+| `datetime` | `false` | Só MySQL: compila colunas portáteis `Types::Timestamp` como `DATETIME` em vez de `TIMESTAMP` (`Types::Timestamptz` mantém `TIMESTAMP`; o padrão muda para `true` na v2.0.0) |
 | `parameters` | `[]` | Os parâmetros de sessão enviados na abertura da conexão — só PostgreSQL ([Parâmetros de sessão](#parâmetros-de-sessão)) |
 | `replicas` | `[]` | As réplicas de leitura, cada uma aberta como um pool próprio |
 
@@ -109,6 +110,15 @@ e abre um pool por réplica, em `$Database->ReplicaPools`.
   **[Como o escopo vira uma conexão](/guide/database-dbal/overview/#como-o-escopo-vira-uma-conexão)**):
   defina-a numa config em array, ou passe um nome de tabela ao `Runner` de migrations (veja
   **[Migrations](/manual/ADI/Databases/SQL/Schema/Migrations/overview/)**).
+- `datetime` só é lida pelo dialeto de schema do MySQL (`structure()` e migrations): quando `true`,
+  colunas portáteis `Types::Timestamp` compilam para `DATETIME` (`1000`–`9999`, sem fuso como o
+  `TIMESTAMP` do PostgreSQL) em vez de `TIMESTAMP` (`1970`–`2038`), enquanto `Types::Timestamptz`
+  mantém `TIMESTAMP` (veja
+  **[Timestamps além de 2038 no MySQL](/manual/ADI/Databases/SQL/Schema/Dialects/overview/#timestamps-além-de-2038-no-mysql)**).
+  Aceita um booleano ou um escalar booleano (`1`/`0`, `'true'`/`'false'`, `'yes'`/`'no'`,
+  `'on'`/`'off'`, `Casters::Boolean` estrito); `null` assume o padrão (`false` na 1.x, mudando para
+  `true` na v2.0.0), e qualquer outro valor lança `InvalidArgumentException` com
+  ``Database `datetime` must be a boolean.`` Só no primário — réplicas nunca compilam DDL.
 - `replicas` é uma lista de endpoints, e uma entrada sem um `host` não vazio é descartada. Uma
   chave que a entrada omite vem do primário — `statements` também, a menos que a entrada defina o
   próprio —, e as flags de TLS dela seguem as regras de
@@ -117,7 +127,8 @@ e abre um pool por réplica, em `$Database->ReplicaPools`.
   como declará-las numa config de projeto.
 
 Como nas chaves de conexão, uma string não numérica conta como `0` — o que desliga `statements` e
-`routing.sticky` — e um valor que não é escalar, ou um `routing` que não é array, assume o padrão.
+`routing.sticky` — e um valor que não é escalar (exceto `datetime` e `parameters`, que lançam
+exceção em tipos inválidos), ou um `routing` que não é array, assume o padrão.
 Na fachada, `$Database->SQLConfig` é este `SQL\Config`, e `$Database->Config` é o mesmo objeto,
 tipado como o `Config` base.
 
@@ -776,10 +787,11 @@ ela herda está na Referência de
 __construct (array $config = [])
 ```
 
-Monta a config de conexão, depois lê `migrations`, `statements`, `routing` e `parameters`, dá a cada
-réplica o `statements` e os `parameters` dela, e reduz a uma conexão o pool de um banco SQLite
-`:memory:` ou de nome vazio — primário ou réplica. Lança `InvalidArgumentException` para um mapa
-`parameters`, do primário ou de uma réplica, que falha nas verificações de
+Monta a config de conexão, depois lê `migrations`, `statements`, `routing`, `datetime` e
+`parameters`, dá a cada réplica o `statements` e os `parameters` dela, e reduz a uma conexão o pool
+de um banco SQLite `:memory:` ou de nome vazio — primário ou réplica. Lança
+`InvalidArgumentException` para um `datetime` que não é booleano, para um mapa `parameters`, do
+primário ou de uma réplica, que falha nas verificações de
 [Parâmetros de sessão](#parâmetros-de-sessão), inclusive um mapa num driver que não é `pgsql` e
 uma mensagem de startup acima de `STARTUP_LIMIT`, e para um byte NUL em `username` ou `database`,
 que todo driver SQL enquadra como string terminada em NUL.
@@ -801,6 +813,13 @@ public const float DEFAULT_ROUTING_STICKY = 5.0;
 ```
 
 O padrão de `routing.sticky`, em segundos.
+
+```php
+public const bool DEFAULT_DATETIME = false;
+```
+
+O padrão de `datetime`: `false` (`TIMESTAMP`) durante a 1.x, mudando para `true` (`DATETIME`) na
+v2.0.0.
 
 ```php
 public const array RESERVED_PARAMETERS = [
@@ -863,6 +882,14 @@ public array $routing
 ```
 
 `array{sticky: float}`: a janela de read-after-write, em segundos; `0.0` a desliga.
+
+```php
+public private(set) bool $datetime
+```
+
+Se o dialeto de schema do MySQL compila `Types::Timestamp` como `DATETIME` (`true`) em vez de
+`TIMESTAMP` (`false`); `Types::Timestamptz` continua `TIMESTAMP`. Somente leitura depois da
+construção.
 
 ```php
 public private(set) array $parameters

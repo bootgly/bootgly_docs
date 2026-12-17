@@ -102,7 +102,7 @@ foreign keys with the table.
 | `String` | `VARCHAR(n)` | `VARCHAR(n)` | `TEXT` |
 | `Text` | `TEXT` | `LONGTEXT` | `TEXT` |
 | `Time` | `TIME` | `TIME` | `TEXT` |
-| `Timestamp` | `TIMESTAMP` | `TIMESTAMP` | `TEXT` |
+| `Timestamp` | `TIMESTAMP` | `TIMESTAMP` (or `DATETIME` with `datetime: true`) | `TEXT` |
 | `Timestamptz` | `TIMESTAMPTZ` | `TIMESTAMP` | `TEXT` |
 | `Uuid` | `UUID` | `CHAR(36)` | `TEXT` |
 
@@ -112,11 +112,81 @@ foreign keys with the table.
   number, but MySQL's `DECIMAL` is `DECIMAL(10,0)` — 12.75 is stored as 13. SQLite ignores the size
   and stores a value with a fraction as a floating-point `REAL` (`0.1 + 0.2` reads back as
   `0.30000000000000004`): keep money in integer cents there.
-- **`Timestamp` and `Timestamptz`** differ on PostgreSQL only. MySQL's `TIMESTAMP` converts a value
-  from the session time zone to UTC and back, and holds `1970-01-01 00:00:01` to
-  `2038-01-19 03:14:07` UTC — a value outside fails with `1292: Incorrect datetime value`.
+- **`Timestamp` and `Timestamptz`** differ on PostgreSQL by default, and on MySQL when you opt into
+  `datetime` (see [Timestamps beyond 2038 on MySQL](#timestamps-beyond-2038-on-mysql)). MySQL's
+  `TIMESTAMP` converts a value from the session time zone to UTC and back, and holds
+  `1970-01-01 00:00:01` to `2038-01-19 03:14:07` UTC — a value outside fails with
+  `1292: Incorrect datetime value`. With `'datetime' => true`, MySQL compiles `Types::Timestamp` to
+  `DATETIME` (`1000-01-01 00:00:00` to `9999-12-31 23:59:59`, zoneless like PostgreSQL's
+  `TIMESTAMP`), while `Types::Timestamptz` stays `TIMESTAMP`. The default stays `TIMESTAMP`
+  (`false`) until v2.0.0, when it flips to `DATETIME` (`true`).
 - **`Json` and `JsonB`** stay distinct on PostgreSQL; the other engines map both to their JSON type.
 - A column added without a type is `Types::Text`.
+
+## Timestamps beyond 2038 on MySQL
+
+Turn on `datetime` on the MySQL connection when your `Types::Timestamp` columns store dates before
+1970 or after `2038-01-19 03:14:07` — birth dates, schedules, expirations, long-lived contracts:
+
+```php
+use Bootgly\ADI\Databases\SQL;
+use Bootgly\ADI\Databases\SQL\Schema\Auxiliaries\Types;
+use Bootgly\ADI\Databases\SQL\Schema\Blueprint;
+
+$Database = new SQL([
+   'driver' => 'mysql',
+   'host' => '127.0.0.1',
+   'port' => 3306,
+   'database' => 'app',
+   'username' => 'app',
+   'password' => 'secret',
+   'datetime' => true,
+]);
+
+$Query = $Database->structure()->create('schedules', function (Blueprint $Table): void {
+   $Table->add('starts_at', Types::Timestamp);   // DATETIME NOT NULL
+   $Table->add('seen_at', Types::Timestamptz);   // TIMESTAMP NOT NULL
+});
+```
+
+```sql
+CREATE TABLE `schedules` (`starts_at` DATETIME NOT NULL, `seen_at` TIMESTAMP NOT NULL)
+```
+
+In a project's `configs/database/database.Config.php`, bind `DateTime` inside `Connections->MySQL`
+(and set `DB_DATETIME=true` in `.env` or the process environment, or change `default` to `true` to
+enable it directly in code):
+
+```php
+use Bootgly\ADI\Databases\SQL\Config as ADIConfig;
+use Bootgly\API\Environment\Configs\Config;
+use Bootgly\API\Environment\Configs\Config\Types;
+
+return new Config(scope: 'database')
+   ->Enabled->bind(key: 'DB_ENABLED', default: true, cast: Types::Boolean)
+   ->Default->bind(key: 'DB_CONNECTION', default: 'mysql')
+   ->Connections
+      ->MySQL
+         ->Driver->bind(key: '', default: 'mysql')
+         ->Host->bind(key: 'DB_HOST', default: ADIConfig::DEFAULT_HOST)
+         ->Port->bind(key: 'DB_PORT', default: 3306, cast: Types::Integer)
+         ->Database->bind(key: 'DB_NAME', default: ADIConfig::DEFAULT_DATABASE)
+         ->Username->bind(key: 'DB_USER', default: 'root')
+         ->Password->bind(key: 'DB_PASS', default: ADIConfig::DEFAULT_PASSWORD)
+         ->DateTime->bind(key: 'DB_DATETIME', default: ADIConfig::DEFAULT_DATETIME, cast: Types::Boolean);
+```
+
+- `Types::Timestamp` compiles to `DATETIME` everywhere — `create()`, `alter()` (`add()` and
+  `change()`), and the migration history table (`_bootgly_migrations.created_at`) on fresh
+  databases — while `Types::Timestamptz` keeps `TIMESTAMP`.
+- The default stays `false` (`TIMESTAMP`) through 1.x so existing projects keep compiling identical
+  migrations and `change()` calls; in v2.0.0 the default flips to `true` (`DATETIME`).
+- Turning `datetime` on does not alter columns that already exist on the server: migrate existing
+  `TIMESTAMP` columns explicitly with `alter()` (using `$Table->change('col', Types::Timestamp)`
+  with `nullable`, any `default` / `generate()`, and a shaper call — see
+  **[On MySQL, a type change carries the whole column](/manual/ADI/Databases/SQL/Schema/Blueprint/overview/#on-mysql-a-type-change-carries-the-whole-column)** —
+  or a raw `ALTER TABLE … MODIFY COLUMN … DATETIME …` statement) if you want them converted to
+  `DATETIME`.
 
 ## Foreign keys per engine
 
@@ -335,13 +405,35 @@ calls it after every `Builder` INSERT a seeder returns. PostgreSQL returns a for
 the keys when the statement runs is left untouched. MySQL and SQLite return `null`, since their
 auto-increment counters already move past explicit values.
 
+### MySQL
+
+`Bootgly\ADI\Databases\SQL\Schema\Dialects\MySQL` extends `Dialect` with the opt-in `datetime` flag
+for portable `Types::Timestamp` columns.
+
+```php
+__construct (QueryDialect $Dialect, bool $datetime = Config::DEFAULT_DATETIME)
+```
+
+Creates the MySQL schema dialect around `$Dialect`. When `$datetime` is `true`, `Types::Timestamp`
+compiles to `DATETIME` instead of `TIMESTAMP`, while `Types::Timestamptz` keeps `TIMESTAMP`.
+Defaults to `Bootgly\ADI\Databases\SQL\Config::DEFAULT_DATETIME` (`false` in 1.x; flips to `true`
+in v2.0.0).
+
+```php
+public private(set) bool $datetime
+```
+
+Whether `Types::Timestamp` compiles to `DATETIME` (`true`) or `TIMESTAMP` (`false`). Read-only
+after construction.
+
 ### Dialects
 
 ```php
-fetch (QueryDialect $Dialect): Dialect
+fetch (QueryDialect $Dialect, null|Config $Config = null): Dialect
 ```
 
 `Bootgly\ADI\Databases\SQL\Schema\Dialects` returns a new schema dialect for a built-in Query
 Builder dialect — PostgreSQL, MySQL or SQLite — and throws
-`InvalidArgumentException: Schema Builder dialect is not registered.` for any other. `new Schema()`
-uses it.
+`InvalidArgumentException: Schema Builder dialect is not registered.` for any other. When `$Config`
+(`Bootgly\ADI\Databases\SQL\Config`) is passed, dialect options such as MySQL's `$Config->datetime`
+are forwarded to the created schema dialect. `new Schema()` uses it.

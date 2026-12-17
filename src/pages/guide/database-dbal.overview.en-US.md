@@ -81,6 +81,7 @@ return new Config(scope: 'database')
 | `Password` | `DB_PASS` | `password` | empty |
 | `Timeout` | `DB_TIMEOUT` | `timeout` | `30.0` |
 | `Statements` | `DB_STATEMENTS` | `statements` | `256` |
+| `DateTime` | `DB_DATETIME` | `datetime` (MySQL schema dialect only) | `false` (`TIMESTAMP`; flips to `true` in v2.0.0) |
 | `Secure->Mode` | `DB_SSLMODE` | `secure.mode` | `prefer` |
 | `Secure->Verify` | `DB_SSLVERIFY` | `secure.verify` | follows the mode |
 | `Secure->Peer` | `DB_SSLPEER` | `secure.peer` | the `host` |
@@ -97,11 +98,14 @@ Every node below `Default` belongs to the selected block (`Connections->PostgreS
 shows the keys the demo project binds. A node that resolves to `null` is left out, and the
 built-in default takes its place. Those defaults are PostgreSQL's whatever the driver: a
 `MySQL` block without `Port` and `Username` dials port `5432` as `postgres`, so bind both, as
-the demo does (`3306`, `root`). The demo binds `Secure->Key` in its `MySQL` block only: it is
-the pinned server key of the **[MySQL driver](/manual/ADI/Databases/SQL/Drivers/MySQL/overview/)**.
+the demo does (`3306`, `root`). The demo binds `Secure->Key` and `DateTime` in its `MySQL` block
+only: `Secure->Key` is the pinned server key of the
+**[MySQL driver](/manual/ADI/Databases/SQL/Drivers/MySQL/overview/)**, and `DateTime` compiles
+portable `Types::Timestamp` columns as `DATETIME` instead of `TIMESTAMP` (see
+**[Timestamps beyond 2038 on MySQL](/manual/ADI/Databases/SQL/Schema/Dialects/overview/#timestamps-beyond-2038-on-mysql)**).
 
 Each child of `Replicas` with a non-empty `Host` becomes one replica and reads the same nodes,
-from `Driver` to `Pool->Max` (not `Routing`); a child without a `Host` is skipped. A replica's
+from `Driver` to `Pool->Max` (not `Routing` or `DateTime`); a child without a `Host` is skipped. A replica's
 `Driver` is passed on as written, without the alias mapping of
 **[Choose a driver](#choose-a-driver)**: when you set one, use the canonical `pgsql`, `mysql` or
 `sqlite`, since an alias such as `postgres` is no built-in driver name: when the primary sets
@@ -369,7 +373,7 @@ control over construction? Pass your own `Closure(object): DatabaseResource` ins
 
 | Group | Keys |
 | --- | --- |
-| Connection | `DB_CONNECTION`, `DB_ENABLED`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS`, `DB_TIMEOUT`, `DB_STATEMENTS`, `DB_SSLMODE`, `DB_SSLVERIFY`, `DB_SSLPEER`, `DB_SSLCAFILE`, `DB_POOL_MIN`, `DB_POOL_MAX` |
+| Connection | `DB_CONNECTION`, `DB_DATETIME`, `DB_ENABLED`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS`, `DB_TIMEOUT`, `DB_STATEMENTS`, `DB_SSLMODE`, `DB_SSLVERIFY`, `DB_SSLPEER`, `DB_SSLCAFILE`, `DB_POOL_MIN`, `DB_POOL_MAX` |
 | Routing | `DB_ROUTING_STICKY` |
 | Replicas 1 and 2 | `DB_REPLICA_1_` and `DB_REPLICA_2_`, each followed by `HOST`, `PORT`, `NAME`, `USER`, `PASS`, `TIMEOUT`, `STATEMENTS`, `SSLMODE`, `SSLVERIFY`, `SSLPEER`, `SSLCAFILE`, `POOL_MIN` or `POOL_MAX` |
 

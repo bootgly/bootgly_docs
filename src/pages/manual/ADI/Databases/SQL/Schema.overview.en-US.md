@@ -280,13 +280,14 @@ dialect. Migration closures receive it typed as `Migrating`.
 `Bootgly\ADI\Databases\SQL\Schema\Dialect`.
 
 ```php
-__construct (null|QueryDialect|SchemaDialect $Dialect = null)
+__construct (null|QueryDialect|SchemaDialect $Dialect = null, null|Config $Config = null)
 ```
 
 Creates a Schema Builder. A schema dialect is used as given — the way to plug in a dialect of your
-own (see **[Writing a dialect](/manual/ADI/Databases/SQL/Schema/Dialects/overview/#writing-a-dialect)**).
-A Query Builder dialect is mapped to the schema dialect of the same engine, and `null` means
-PostgreSQL. A Query Builder dialect with no schema counterpart throws
+own (see **[Writing a dialect](/manual/ADI/Databases/SQL/Schema/Dialects/overview/#writing-a-dialect)**);
+`$Config` is ignored in that case. A Query Builder dialect is mapped to the schema dialect of the
+same engine, forwarding `$Config` (`Bootgly\ADI\Databases\SQL\Config`, for options such as MySQL's
+`datetime`), and `null` means PostgreSQL. A Query Builder dialect with no schema counterpart throws
 `InvalidArgumentException: Schema Builder dialect is not registered.`
 
 ```php

@@ -137,7 +137,7 @@ nunca nomeou. `username` e `database` continuam graváveis, então o encoder do 
 de novo e recusa um NUL escrito depois da construção com
 `PostgreSQL startup username and database must not contain a NUL byte.` Uma config KV mantém o byte, já que o Redis envia strings prefixadas pelo tamanho.
 
-`new SQL()` também aceita as chaves abaixo: `statements`, `migrations`, `routing.sticky` e `parameters`, que
+`new SQL()` também aceita as chaves abaixo: `statements`, `migrations`, `routing.sticky`, `datetime` e `parameters`, que
 `Bootgly\ADI\Databases\SQL\Config` adiciona, e `replicas`, que esta classe lê, mas só o `SQL` abre.
 Como cada uma é lida, e o que uma réplica herda, está em
 **[Chaves de config do SQL](/manual/ADI/Databases/SQL/overview/#chaves-de-config)**:
@@ -147,6 +147,7 @@ Como cada uma é lida, e o que uma réplica herda, está em
 | `statements` | `256` | Todo driver SQL: quantos prepared statements cada conexão guarda em cache; `0` desliga o cache |
 | `migrations` | `'_bootgly_migrations'` | O runner de migrations: a tabela que registra as migrations aplicadas |
 | `routing.sticky` | `5.0` | O roteamento de leituras: por quantos segundos as leituras de um escopo ficam no primário depois que ele escreve |
+| `datetime` | `false` | Só o dialeto de schema do MySQL: compila colunas portáteis `Types::Timestamp` como `DATETIME` em vez de `TIMESTAMP` (`Types::Timestamptz` mantém `TIMESTAMP`; o padrão muda para `true` na v2.0.0) |
 | `parameters` | `[]` | PostgreSQL: os parâmetros de sessão enviados na abertura da conexão (`search_path`, `statement_timeout`, ...); um mapa não vazio em outro driver lança na construção, e um pooler de conexões pode recusar um nome que não rastreia ([Parâmetros de sessão](/manual/ADI/Databases/SQL/overview/#parâmetros-de-sessão)) |
 | `replicas` | `[]` | O roteamento de leituras: as réplicas de leitura, cada uma aberta como um pool próprio |
 
@@ -375,6 +376,7 @@ erro no bloco de uma réplica a nomeia, como em
 | `Unsupported database TLS mode: verify_full.` | Construção; `DatabaseConfig::configure()` | `secure.mode` não é um dos cinco modos |
 | ``Database TLS `verify` must be a boolean.`` | Construção | `secure.verify` não tem cara de booleano |
 | ``Database TLS `name` must be a boolean.`` | Construção | `secure.name` não tem cara de booleano |
+| ``Database `datetime` must be a boolean.`` | `new SQL()`, `new SQL\Config()` | `datetime` não tem cara de booleano |
 | ``Database `username` must not contain a NUL byte.`` | `new SQL()`, `new SQL\Config()` | `username` contém um byte NUL |
 | ``Database `database` must not contain a NUL byte.`` | `new SQL()`, `new SQL\Config()` | `database` contém um byte NUL |
 | ``Database TLS cafile requires certificate verification: use mode `verify-ca` or `verify-full`, or set `verify` to true.`` | Construção | Um `cafile` sob `prefer` ou `require` sem `verify` |
@@ -405,7 +407,7 @@ O `DatabaseConfig` acrescenta as próprias `InvalidArgumentException`s, listadas
 ## Referência
 
 `Bootgly\ADI\Databases\SQL\Config` estende esta classe com as chaves SQL; o construtor dela, as
-constantes `DEFAULT_STATEMENTS`, `DEFAULT_MIGRATIONS`, `DEFAULT_ROUTING_STICKY`, `RESERVED_PARAMETERS`, `PINNED_PARAMETERS`, `FIXED_PARAMETERS` e `STARTUP_LIMIT` e as propriedades
+constantes `DEFAULT_STATEMENTS`, `DEFAULT_MIGRATIONS`, `DEFAULT_ROUTING_STICKY`, `DEFAULT_DATETIME`, `RESERVED_PARAMETERS`, `PINNED_PARAMETERS`, `FIXED_PARAMETERS` e `STARTUP_LIMIT` e as propriedades
 dela estão na Referência de **[Banco SQL](/manual/ADI/Databases/SQL/overview/#configuração-sql)**.
 
 ### Construtor

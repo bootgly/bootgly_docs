@@ -225,10 +225,13 @@ Two of them behave differently from one engine to the next:
 - **Always give a `Decimal` its `size()`.** Without it, MySQL's `DECIMAL` keeps no digits after the
   point — 12.75 is stored as 13. SQLite ignores the size and stores a fraction as a float, so keep
   money in integer cents there.
-- **Only PostgreSQL tells `Timestamp` from `Timestamptz`**: `TIMESTAMP` is a date and time with no
-  zone, `TIMESTAMPTZ` an instant. MySQL compiles both to `TIMESTAMP`, which it converts from the
-  session time zone to UTC and back, and which holds 1970 to 2038 only. SQLite stores both as
-  `TEXT`.
+- **`Timestamp` and `Timestamptz`**: on PostgreSQL, `TIMESTAMP` is a date and time with no zone and
+  `TIMESTAMPTZ` is an instant. By default MySQL compiles both to `TIMESTAMP`, which it converts from
+  the session time zone to UTC and back and which holds 1970 to 2038 only; set `'datetime' => true`
+  on the MySQL connection (or `DateTime` / `DB_DATETIME=true` in the project config) to compile
+  `Timestamp` to `DATETIME` (`1000`–`9999`, zoneless) while `Timestamptz` stays `TIMESTAMP` — see
+  **[Timestamps beyond 2038 on MySQL](/manual/ADI/Databases/SQL/Schema/Dialects/overview/#timestamps-beyond-2038-on-mysql)**
+  (the default flips to `DATETIME` in v2.0.0). SQLite stores both as `TEXT`.
 
 ## Changing a table later
 

@@ -281,13 +281,14 @@ closures de migration o recebem tipado como `Migrating`.
 `Bootgly\ADI\Databases\SQL\Schema\Dialect`.
 
 ```php
-__construct (null|QueryDialect|SchemaDialect $Dialect = null)
+__construct (null|QueryDialect|SchemaDialect $Dialect = null, null|Config $Config = null)
 ```
 
 Cria um Schema Builder. Um dialeto de schema é usado como veio — o jeito de plugar um dialeto seu
-(veja **[Escrevendo um dialeto](/manual/ADI/Databases/SQL/Schema/Dialects/overview/#escrevendo-um-dialeto)**).
-Um dialeto do Query Builder é mapeado para o dialeto de schema da mesma engine, e `null` significa
-PostgreSQL. Um dialeto do Query Builder sem par de schema lança
+(veja **[Escrevendo um dialeto](/manual/ADI/Databases/SQL/Schema/Dialects/overview/#escrevendo-um-dialeto)**);
+`$Config` é ignorado nesse caso. Um dialeto do Query Builder é mapeado para o dialeto de schema da
+mesma engine, repassando `$Config` (`Bootgly\ADI\Databases\SQL\Config`, para opções como `datetime`
+no MySQL), e `null` significa PostgreSQL. Um dialeto do Query Builder sem par de schema lança
 `InvalidArgumentException: Schema Builder dialect is not registered.`
 
 ```php

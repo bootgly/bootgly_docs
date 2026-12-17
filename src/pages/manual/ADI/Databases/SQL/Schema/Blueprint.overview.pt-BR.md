@@ -229,10 +229,13 @@ Dois deles se comportam diferente de uma engine para outra:
 - **Sempre dê um `size()` ao `Decimal`.** Sem ele, o `DECIMAL` do MySQL não guarda casas depois da
   vírgula — 12.75 é gravado como 13. O SQLite ignora o tamanho e guarda uma fração como float, então
   lá guarde dinheiro em centavos inteiros.
-- **Só o PostgreSQL distingue `Timestamp` de `Timestamptz`**: `TIMESTAMP` é uma data e hora sem
-  fuso, `TIMESTAMPTZ` um instante. O MySQL compila os dois como `TIMESTAMP`, que ele converte do
-  fuso da sessão para UTC e de volta, e que só vai de 1970 a 2038. O SQLite guarda os dois como
-  `TEXT`.
+- **`Timestamp` e `Timestamptz`**: no PostgreSQL, `TIMESTAMP` é uma data e hora sem fuso e
+  `TIMESTAMPTZ` é um instante. Por padrão o MySQL compila os dois como `TIMESTAMP`, que ele converte
+  do fuso da sessão para UTC e de volta e que só vai de 1970 a 2038; ligue `'datetime' => true` na
+  conexão MySQL (ou `DateTime` / `DB_DATETIME=true` na config do projeto) para compilar `Timestamp`
+  como `DATETIME` (`1000`–`9999`, sem fuso) enquanto `Timestamptz` continua `TIMESTAMP` — veja
+  **[Timestamps além de 2038 no MySQL](/manual/ADI/Databases/SQL/Schema/Dialects/overview/#timestamps-além-de-2038-no-mysql)**
+  (o padrão passa para `DATETIME` na v2.0.0). O SQLite guarda os dois como `TEXT`.
 
 ## Alterando uma tabela depois
 

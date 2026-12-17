@@ -226,7 +226,7 @@ the history:
 |---|---|---|---|---|
 | `migration` | `VARCHAR(191)` | `VARCHAR(191)` | `TEXT` | the migration's name — the primary key |
 | `batch` | `INTEGER` | `INT` | `INTEGER` | the batch that applied it |
-| `created_at` | `TIMESTAMP` | `TIMESTAMP` | `TEXT` | when, from `DEFAULT CURRENT_TIMESTAMP` |
+| `created_at` | `TIMESTAMP` | `TIMESTAMP` (or `DATETIME` with `datetime: true`) | `TEXT` | when, from `DEFAULT CURRENT_TIMESTAMP` |
 
 Every column is `NOT NULL`. To use another table, set the SQL config key `migrations` (see
 **[Config keys](/manual/ADI/Databases/SQL/overview/#config-keys)**), or pass the runner's `table:`

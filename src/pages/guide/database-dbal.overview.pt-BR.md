@@ -81,6 +81,7 @@ O `DatabaseConfig` lê nós, não chaves de ambiente. `Default` seleciona um blo
 | `Password` | `DB_PASS` | `password` | vazio |
 | `Timeout` | `DB_TIMEOUT` | `timeout` | `30.0` |
 | `Statements` | `DB_STATEMENTS` | `statements` | `256` |
+| `DateTime` | `DB_DATETIME` | `datetime` (só dialeto de schema do MySQL) | `false` (`TIMESTAMP`; muda para `true` na v2.0.0) |
 | `Secure->Mode` | `DB_SSLMODE` | `secure.mode` | `prefer` |
 | `Secure->Verify` | `DB_SSLVERIFY` | `secure.verify` | segue o modo |
 | `Secure->Peer` | `DB_SSLPEER` | `secure.peer` | o `host` |
@@ -97,12 +98,14 @@ Todo nó abaixo de `Default` pertence ao bloco selecionado (`Connections->Postgr
 mostra as chaves que o projeto demo vincula. Um nó que resolve para `null` fica de fora, e o
 default embutido ocupa o lugar dele. Esses defaults são os do PostgreSQL, seja qual for o driver:
 um bloco `MySQL` sem `Port` e `Username` conecta na porta `5432` como `postgres`, então vincule
-os dois, como o demo faz (`3306`, `root`). O demo vincula `Secure->Key` só no bloco `MySQL`: é a
-chave pública pinada do servidor do
-**[driver MySQL](/manual/ADI/Databases/SQL/Drivers/MySQL/overview/)**.
+os dois, como o demo faz (`3306`, `root`). O demo vincula `Secure->Key` e `DateTime` só no bloco
+`MySQL`: `Secure->Key` é a chave pública pinada do servidor do
+**[driver MySQL](/manual/ADI/Databases/SQL/Drivers/MySQL/overview/)**, e `DateTime` compila
+colunas portáteis `Types::Timestamp` como `DATETIME` em vez de `TIMESTAMP` (veja
+**[Timestamps além de 2038 no MySQL](/manual/ADI/Databases/SQL/Schema/Dialects/overview/#timestamps-além-de-2038-no-mysql)**).
 
 Cada filho de `Replicas` com um `Host` não vazio vira uma réplica e lê os mesmos nós, de
-`Driver` a `Pool->Max` (sem `Routing`); um filho sem `Host` é ignorado. O `Driver` de uma
+`Driver` a `Pool->Max` (sem `Routing` nem `DateTime`); um filho sem `Host` é ignorado. O `Driver` de uma
 réplica é repassado como está escrito, sem o mapeamento de aliases de
 **[Escolher um driver](#escolher-um-driver)**: quando definir um, use o nome canônico `pgsql`,
 `mysql` ou `sqlite`, já que um alias como `postgres` não é um nome de driver embutido: quando o
@@ -374,7 +377,7 @@ construção? Passe seu próprio `Closure(object): DatabaseResource` em vez de c
 
 | Grupo | Chaves |
 | --- | --- |
-| Conexão | `DB_CONNECTION`, `DB_ENABLED`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS`, `DB_TIMEOUT`, `DB_STATEMENTS`, `DB_SSLMODE`, `DB_SSLVERIFY`, `DB_SSLPEER`, `DB_SSLCAFILE`, `DB_POOL_MIN`, `DB_POOL_MAX` |
+| Conexão | `DB_CONNECTION`, `DB_DATETIME`, `DB_ENABLED`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS`, `DB_TIMEOUT`, `DB_STATEMENTS`, `DB_SSLMODE`, `DB_SSLVERIFY`, `DB_SSLPEER`, `DB_SSLCAFILE`, `DB_POOL_MIN`, `DB_POOL_MAX` |
 | Roteamento | `DB_ROUTING_STICKY` |
 | Réplicas 1 e 2 | `DB_REPLICA_1_` e `DB_REPLICA_2_`, cada um seguido de `HOST`, `PORT`, `NAME`, `USER`, `PASS`, `TIMEOUT`, `STATEMENTS`, `SSLMODE`, `SSLVERIFY`, `SSLPEER`, `SSLCAFILE`, `POOL_MIN` ou `POOL_MAX` |
 

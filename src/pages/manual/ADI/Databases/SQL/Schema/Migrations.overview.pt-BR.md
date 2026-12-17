@@ -229,7 +229,7 @@ runner lê o histórico:
 |---|---|---|---|---|
 | `migration` | `VARCHAR(191)` | `VARCHAR(191)` | `TEXT` | o nome da migration — a chave primária |
 | `batch` | `INTEGER` | `INT` | `INTEGER` | o batch que a aplicou |
-| `created_at` | `TIMESTAMP` | `TIMESTAMP` | `TEXT` | quando, pelo `DEFAULT CURRENT_TIMESTAMP` |
+| `created_at` | `TIMESTAMP` | `TIMESTAMP` (ou `DATETIME` com `datetime: true`) | `TEXT` | quando, pelo `DEFAULT CURRENT_TIMESTAMP` |
 
 Toda coluna é `NOT NULL`. Para usar outra tabela, defina a chave `migrations` da config SQL (veja
 **[Chaves de config](/manual/ADI/Databases/SQL/overview/#chaves-de-config)**), ou passe o

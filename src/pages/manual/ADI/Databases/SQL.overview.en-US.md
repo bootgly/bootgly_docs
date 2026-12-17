@@ -58,7 +58,7 @@ pools — one for the primary, one per read replica — so build one per process
 ## Config keys
 
 `SQL` reads every key of **[Database configuration](/manual/ADI/Database/Config/overview/#keys-and-defaults)**
-plus the five below: `statements`, `routing.sticky`, `migrations` and `parameters`, which
+plus the six below: `statements`, `routing.sticky`, `migrations`, `datetime` and `parameters`, which
 `Bootgly\ADI\Databases\SQL\Config` adds, and `replicas`, which the base `Config` parses but only
 `SQL` opens — `SQL\Config` gives each replica its `statements` and `parameters`.
 
@@ -67,6 +67,7 @@ plus the five below: `statements`, `routing.sticky`, `migrations` and `parameter
 | `statements` | `256` | How many prepared statements each connection caches |
 | `routing.sticky` | `5.0` | How many seconds the reads of a scope stay on the primary after it writes |
 | `migrations` | `'_bootgly_migrations'` | The table where the migration runner records applied migrations |
+| `datetime` | `false` | MySQL only: compile portable `Types::Timestamp` columns as `DATETIME` instead of `TIMESTAMP` (`Types::Timestamptz` keeps `TIMESTAMP`; default flips to `true` in v2.0.0) |
 | `parameters` | `[]` | The session parameters sent at connection start — PostgreSQL only ([Session parameters](#session-parameters)) |
 | `replicas` | `[]` | The read replicas, each opened as a pool of its own |
 
@@ -106,6 +107,15 @@ opens one pool per replica, in `$Database->ReplicaPools`.
   **[How the scope becomes a connection](/guide/database-dbal/overview/#how-the-scope-becomes-a-connection)**):
   set it in an array config, or give the migration `Runner` a table name (see
   **[Migrations](/manual/ADI/Databases/SQL/Schema/Migrations/overview/)**).
+- `datetime` is read by the MySQL schema dialect only (`structure()` and migrations): when `true`,
+  portable `Types::Timestamp` columns compile to `DATETIME` (`1000`–`9999`, zoneless like
+  PostgreSQL's `TIMESTAMP`) instead of `TIMESTAMP` (`1970`–`2038`), while `Types::Timestamptz` stays
+  `TIMESTAMP` (see
+  **[Timestamps beyond 2038 on MySQL](/manual/ADI/Databases/SQL/Schema/Dialects/overview/#timestamps-beyond-2038-on-mysql)**).
+  It takes a boolean or boolean-like scalar (`1`/`0`, `'true'`/`'false'`, `'yes'`/`'no'`,
+  `'on'`/`'off'`, `Casters::Boolean` strict); `null` takes the default (`false` in 1.x, flipping to
+  `true` in v2.0.0), and any other value throws `InvalidArgumentException` with
+  ``Database `datetime` must be a boolean.`` Primary only — replicas never compile DDL.
 - `replicas` is a list of endpoints, and an entry without a non-empty `host` is dropped. A key an
   entry leaves out comes from the primary — `statements` too, unless the entry sets its own — and
   its TLS flags follow the **[TLS](/manual/ADI/Database/Config/overview/#tls)** rules.
@@ -113,7 +123,8 @@ opens one pool per replica, in `$Database->ReplicaPools`.
   a project config.
 
 As with the connection keys, a non-numeric string counts as `0` — which turns `statements` and
-`routing.sticky` off — and a value that is not a scalar, or a `routing` that is not an array, takes
+`routing.sticky` off — and a value that is not a scalar (except `datetime` and `parameters`, which
+throw on invalid types), or a `routing` that is not an array, takes
 the default. On the facade, `$Database->SQLConfig` is this `SQL\Config`, and `$Database->Config` is
 the same object, typed as the base `Config`.
 
@@ -759,13 +770,13 @@ Reference.
 __construct (array $config = [])
 ```
 
-Builds the connection config, then reads `migrations`, `statements`, `routing` and `parameters`,
-gives each replica its `statements` and `parameters`, and narrows the pool of a SQLite `:memory:` or
-empty-name database — primary or replica — to one connection. Throws `InvalidArgumentException` for
-a `parameters` map, on the primary or on a replica, that fails the
-[Session parameters](#session-parameters) checks, including a map on a driver other than `pgsql`
-and a startup message over `STARTUP_LIMIT`, and for a NUL byte in `username` or `database`, which
-every SQL driver frames as a NUL-terminated string.
+Builds the connection config, then reads `migrations`, `statements`, `routing`, `datetime` and
+`parameters`, gives each replica its `statements` and `parameters`, and narrows the pool of a SQLite
+`:memory:` or empty-name database — primary or replica — to one connection. Throws
+`InvalidArgumentException` for a non-boolean `datetime`, for a `parameters` map, on the primary or
+on a replica, that fails the [Session parameters](#session-parameters) checks, including a map on a
+driver other than `pgsql` and a startup message over `STARTUP_LIMIT`, and for a NUL byte in
+`username` or `database`, which every SQL driver frames as a NUL-terminated string.
 
 ```php
 public const string DEFAULT_MIGRATIONS = '_bootgly_migrations';
@@ -784,6 +795,13 @@ public const float DEFAULT_ROUTING_STICKY = 5.0;
 ```
 
 The default `routing.sticky`, in seconds.
+
+```php
+public const bool DEFAULT_DATETIME = false;
+```
+
+The default `datetime`: `false` (`TIMESTAMP`) through 1.x, flipping to `true` (`DATETIME`) in
+v2.0.0.
 
 ```php
 public const array RESERVED_PARAMETERS = [
@@ -845,6 +863,13 @@ public array $routing
 ```
 
 `array{sticky: float}`: the read-after-write window, in seconds; `0.0` turns it off.
+
+```php
+public private(set) bool $datetime
+```
+
+Whether the MySQL schema dialect compiles `Types::Timestamp` as `DATETIME` (`true`) instead of
+`TIMESTAMP` (`false`); `Types::Timestamptz` stays `TIMESTAMP`. Read-only after construction.
 
 ```php
 public private(set) array $parameters

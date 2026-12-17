@@ -137,7 +137,7 @@ never named. `username` and `database` stay writable, so the PostgreSQL encoder 
 and refuses a NUL written after construction with
 `PostgreSQL startup username and database must not contain a NUL byte.` A KV config keeps the byte, since Redis sends length-prefixed strings.
 
-`new SQL()` also takes the keys below: `statements`, `migrations`, `routing.sticky` and `parameters`, which
+`new SQL()` also takes the keys below: `statements`, `migrations`, `routing.sticky`, `datetime` and `parameters`, which
 `Bootgly\ADI\Databases\SQL\Config` adds, and `replicas`, which this class parses but only `SQL`
 opens. How each one is read, and what a replica inherits, is in
 **[SQL config keys](/manual/ADI/Databases/SQL/overview/#config-keys)**:
@@ -147,6 +147,7 @@ opens. How each one is read, and what a replica inherits, is in
 | `statements` | `256` | Every SQL driver: how many prepared statements each connection caches; `0` turns the cache off |
 | `migrations` | `'_bootgly_migrations'` | The migration runner: the table that records applied migrations |
 | `routing.sticky` | `5.0` | Read routing: how many seconds the reads of a scope stay on the primary after it writes |
+| `datetime` | `false` | MySQL schema dialect only: compile portable `Types::Timestamp` columns as `DATETIME` instead of `TIMESTAMP` (`Types::Timestamptz` keeps `TIMESTAMP`; default flips to `true` in v2.0.0) |
 | `parameters` | `[]` | PostgreSQL: the session parameters sent at connection start (`search_path`, `statement_timeout`, ...); a non-empty map on another driver throws at construction, and a connection pooler may refuse a name it does not track ([Session parameters](/manual/ADI/Databases/SQL/overview/#session-parameters)) |
 | `replicas` | `[]` | Read routing: the read replicas, each opened as a pool of its own |
 
@@ -372,6 +373,7 @@ replica's block names it, as in
 | `Unsupported database TLS mode: verify_full.` | Construction; `DatabaseConfig::configure()` | `secure.mode` is not one of the five modes |
 | ``Database TLS `verify` must be a boolean.`` | Construction | `secure.verify` is not boolean-like |
 | ``Database TLS `name` must be a boolean.`` | Construction | `secure.name` is not boolean-like |
+| ``Database `datetime` must be a boolean.`` | `new SQL()`, `new SQL\Config()` | `datetime` is not boolean-like |
 | ``Database `username` must not contain a NUL byte.`` | `new SQL()`, `new SQL\Config()` | `username` contains a NUL byte |
 | ``Database `database` must not contain a NUL byte.`` | `new SQL()`, `new SQL\Config()` | `database` contains a NUL byte |
 | ``Database TLS cafile requires certificate verification: use mode `verify-ca` or `verify-full`, or set `verify` to true.`` | Construction | A `cafile` under `prefer` or `require` without `verify` |
@@ -402,7 +404,7 @@ they are listed in **[Session parameters](/manual/ADI/Databases/SQL/overview/#se
 ## Reference
 
 `Bootgly\ADI\Databases\SQL\Config` extends this class with the SQL keys; its constructor, its
-constants `DEFAULT_STATEMENTS`, `DEFAULT_MIGRATIONS`, `DEFAULT_ROUTING_STICKY`, `RESERVED_PARAMETERS`, `PINNED_PARAMETERS`, `FIXED_PARAMETERS` and `STARTUP_LIMIT`, and its
+constants `DEFAULT_STATEMENTS`, `DEFAULT_MIGRATIONS`, `DEFAULT_ROUTING_STICKY`, `DEFAULT_DATETIME`, `RESERVED_PARAMETERS`, `PINNED_PARAMETERS`, `FIXED_PARAMETERS` and `STARTUP_LIMIT`, and its
 properties are in the **[SQL database](/manual/ADI/Databases/SQL/overview/#sql-configuration)**
 Reference.
 
