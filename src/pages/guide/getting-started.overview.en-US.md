@@ -8,7 +8,7 @@ curl -fsSL https://bootgly.com/install | bash
 
 The installer:
 
-1. Checks your environment (`git` + PHP **8.4+**);
+1. Checks your environment (`git` + PHP **8.5+**);
 2. Clones the [bootgly.kit](https://github.com/bootgly/bootgly.kit) starter template into `./bootgly.kit` (pass another name with `curl -fsSL https://bootgly.com/install | bash -s -- mydir`);
 3. Initializes the **Bootgly platform** (git submodule);
 4. Boot initial [resource dirs](https://docs.bootgly.com/manual/Bootgly/basic/directory_structure/overview/#resource-dirs) (`bootgly kit boot`);

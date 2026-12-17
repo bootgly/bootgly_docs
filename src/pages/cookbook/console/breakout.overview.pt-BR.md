@@ -25,7 +25,7 @@ Você vai escrever 3 arquivos curtos mais um teste (uns 25 minutos) e aprender c
 <d-block-stepper>
   <d-block-step title="Instale o Bootgly">
 
-Um comando instala tudo no Linux (ou WSL2): ele verifica **git** e **PHP 8.4+**, oferece instalar o que faltar pelo seu gerenciador de pacotes e clona o Bootgly Kit em `./bootgly.kit`. `--no-wizard` pula o wizard interativo de projetos — o próximo passo cria o projeto com um comando explícito.
+Um comando instala tudo no Linux (ou WSL2): ele verifica **git** e **PHP 8.5+**, oferece instalar o que faltar pelo seu gerenciador de pacotes e clona o Bootgly Kit em `./bootgly.kit`. `--no-wizard` pula o wizard interativo de projetos — o próximo passo cria o projeto com um comando explícito.
 
 ```bash :toolbar="true";
 curl -fsSL https://bootgly.com/install | bash -s -- --no-wizard

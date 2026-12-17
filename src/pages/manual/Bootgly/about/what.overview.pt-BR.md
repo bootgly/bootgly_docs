@@ -23,7 +23,7 @@ Cada item abaixo é código próprio — o núcleo tem **zero dependências de t
 
 ## Requisitos e status
 
-- **PHP ≥ 8.4** — Opcache + JIT recomendados (até +50% de performance);
+- **PHP ≥ 8.5** — Opcache + JIT recomendados (até +50% de performance);
 - **Licença** — MIT;
 - **Sistema operacional** — Linux nativo; macOS para desenvolvimento, num volume case-sensitive (suporte aos servidores em andamento); Windows via WSL2 ou Docker.
 

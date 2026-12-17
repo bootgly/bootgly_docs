@@ -253,7 +253,7 @@ replaces it.
 ### Capacity
 
 Each worker admits at most `$Event->capacity` minus `headroom` connections — `1000 - 32` = **968**
-at the defaults on PHP 8.4–8.5 (`Select`), or the process's `RLIMIT_NOFILE` budget minus `headroom`
+at the defaults on PHP 8.5 (`Select`), or the process's `RLIMIT_NOFILE` budget minus `headroom`
 (capped by `maxConnections`) on PHP 8.6+ ([Poll](/manual/WPI/Events/Poll/overview/)) — and its HTTP
 connections and WebSocket sessions share them. The worker's listener and
 its cross-worker mailbox take their event-loop entries from that headroom, and each worker also keeps

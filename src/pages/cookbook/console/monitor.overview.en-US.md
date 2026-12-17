@@ -22,7 +22,7 @@ Memory                                     11.0 GB / 15.5 GB
 <d-block-stepper>
   <d-block-step title="Install Bootgly">
 
-One command installs everything on Linux (or WSL2): it checks for **git** and **PHP 8.4+**, offers to install what is missing through your package manager and clones the Bootgly Kit into `./bootgly.kit`. `--no-wizard` skips the interactive project wizard — the next step creates the project with an explicit command instead.
+One command installs everything on Linux (or WSL2): it checks for **git** and **PHP 8.5+**, offers to install what is missing through your package manager and clones the Bootgly Kit into `./bootgly.kit`. `--no-wizard` skips the interactive project wizard — the next step creates the project with an explicit command instead.
 
 ```bash :toolbar="true";
 curl -fsSL https://bootgly.com/install | bash -s -- --no-wizard

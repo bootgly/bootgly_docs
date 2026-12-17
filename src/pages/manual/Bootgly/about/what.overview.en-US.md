@@ -23,7 +23,7 @@ Every item below is first-party code — the core has **zero third-party runtime
 
 ## Requirements and status
 
-- **PHP ≥ 8.4** — Opcache + JIT recommended (up to +50% performance);
+- **PHP ≥ 8.5** — Opcache + JIT recommended (up to +50% performance);
 - **License** — MIT;
 - **Operating system** — Linux native; macOS for development, on a case-sensitive volume (server support in progress); Windows via WSL2 or Docker.
 

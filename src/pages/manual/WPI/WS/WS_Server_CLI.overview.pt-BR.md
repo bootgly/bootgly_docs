@@ -271,7 +271,7 @@ ordenada de preferência do servidor. `compression` liga/desliga o `permessage-d
 lista de guards de autenticação do handshake. `maxConnections` / `maxConnectionsPerIP` limitam as
 conexões estabelecidas por worker e por IP de cliente. `headroom` (padrão `32`) é o número de entradas do event loop que cada worker mantém livres para o
 próprio I/O de dependências, descartando clientes mais cedo: os clientes param em
-`$Event->capacity − headroom` (`1000 − headroom` = `968` por padrão no `Select` do PHP 8.4–8.5, ou
+`$Event->capacity − headroom` (`1000 − headroom` = `968` por padrão no `Select` do PHP 8.5, ou
 o orçamento de `RLIMIT_NOFILE` menos `headroom` no [Poll](/manual/WPI/Events/Poll/overview/) do PHP
 8.6+) mesmo quando `maxConnections` é maior. O socket de escuta ocupa
 uma das entradas reservadas e, com mais de um worker, o relay de broadcast outra, então

@@ -14,7 +14,7 @@ The Cookbook teaches Bootgly by **building real, small projects** — one page p
 
 ## Requirements
 
-Linux (or WSL2) with a terminal. The installer checks for **git** and **PHP 8.4+** and offers to install what is missing through your package manager — nothing else is needed. Shop, Polls, Campaigns and Publisher additionally need **Docker** to run their database in a container (or an existing MySQL/PostgreSQL server to point them at). Campaigns and Publisher also need **Node.js** (22.22+ for React, 22.12+ for Vue) and **npm** to build their interface. The server that runs it is still Bootgly alone.
+Linux (or WSL2) with a terminal. The installer checks for **git** and **PHP 8.5+** and offers to install what is missing through your package manager — nothing else is needed. Shop, Polls, Campaigns and Publisher additionally need **Docker** to run their database in a container (or an existing MySQL/PostgreSQL server to point them at). Campaigns and Publisher also need **Node.js** (22.22+ for React, 22.12+ for Vue) and **npm** to build their interface. The server that runs it is still Bootgly alone.
 
 ## Projects
 

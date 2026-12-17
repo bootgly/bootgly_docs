@@ -178,7 +178,7 @@ coverage:
         persist-credentials: false
     - uses: shivammathur/setup-php@v2
       with:
-        php-version: '8.4'
+        php-version: '8.5'
         coverage: pcov
         ini-values: pcov.enabled=1, pcov.directory=${{ github.workspace }}
     - name: Coverage gate

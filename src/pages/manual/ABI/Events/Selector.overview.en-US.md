@@ -301,7 +301,7 @@ if ($ready === false && $interrupted) {
 }
 ```
 
-Sets below `FD_SETSIZE` (and all calls on PHP 8.4–8.5) run `stream_select()` directly; sets with
+Sets below `FD_SETSIZE` (and all calls on PHP 8.5) run `stream_select()` directly; sets with
 `1 024` or more entries or any descriptor at/above `FD_SETSIZE` switch automatically to a
 transient `Io\Poll\Context` while preserving keys, TLS `SSL_pending()` surfacing, `EINTR`
 reporting and asynchronous signal exceptions.

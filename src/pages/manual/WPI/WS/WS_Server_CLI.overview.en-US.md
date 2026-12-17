@@ -271,7 +271,7 @@ message may stay held — past it the session closes with `1008` (see *Ping / po
 `maxConnections` / `maxConnectionsPerIP` cap established connections per worker and per client IP.
 `headroom` (default `32`) is the number of event-loop entries each worker keeps free for its own
 dependency I/O by shedding clients earlier: clients stop at `$Event->capacity − headroom`
-(`1000 − headroom` = `968` by default on PHP 8.4–8.5 `Select`, or the process's `RLIMIT_NOFILE`
+(`1000 − headroom` = `968` by default on PHP 8.5 `Select`, or the process's `RLIMIT_NOFILE`
 budget minus `headroom` on PHP 8.6+ [Poll](/manual/WPI/Events/Poll/overview/)) even when
 `maxConnections` is higher. The listener takes one of
 the reserved entries and, with more than one worker, the broadcast relay another, so size it to at

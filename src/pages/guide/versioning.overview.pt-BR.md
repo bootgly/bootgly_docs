@@ -75,8 +75,9 @@ de minor é desenhada para ser só uma troca de versão, manter-se atualizado é
 A `1.0` **não** é uma linha de suporte de longo prazo (LTS): uma linha LTS pode ser declarada para
 uma minor posterior, e seria anunciada nas notas de release e listada aqui; ela não é prometida.
 
-Cada minor `1.x` acompanha as **duas minors mais novas do PHP** (`8.4+` na `1.0`). Abandonar uma
-versão do PHP que o framework ainda suporta é uma mudança major; adotar uma nova é uma minor.
+Cada minor `1.x` acompanha as **duas minors mais novas do PHP** (`8.4+` na `1.0`, `8.5+` a partir da `1.5`). Avançar essa
+janela de duas versões quando sai uma nova minor do PHP acontece em uma minor; deixar de suportar
+antes da hora qualquer uma das duas minors acompanhadas é uma mudança major.
 
 ## Pré-releases
 

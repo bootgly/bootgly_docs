@@ -306,7 +306,7 @@ if ($ready === false && $interrupted) {
 }
 ```
 
-Conjuntos abaixo de `FD_SETSIZE` (e todas as chamadas no PHP 8.4–8.5) executam `stream_select()`
+Conjuntos abaixo de `FD_SETSIZE` (e todas as chamadas no PHP 8.5) executam `stream_select()`
 diretamente; conjuntos com `1 024` ou mais entradas ou qualquer descritor em/acima de `FD_SETSIZE`
 alternam automaticamente para um `Io\Poll\Context` transitório preservando chaves, surfacing de
 `SSL_pending()` em TLS, reporte de `EINTR` e exceções de handlers de sinal assíncronos.

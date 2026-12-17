@@ -2,7 +2,7 @@
 
 `Poll` is the event loop every TCP-based server worker — `TCP_Server_CLI`, `HTTP_Server_CLI` and
 `WS_Server_CLI` — selects automatically on **PHP 8.6+** when the native `Io\Poll` API is available
-(`epoll` on Linux, `kqueue` on BSD/macOS, `poll()` elsewhere). On PHP 8.4 and 8.5, workers fall
+(`epoll` on Linux, `kqueue` on BSD/macOS, `poll()` elsewhere). On PHP 8.5, workers fall
 back to [Select](/manual/WPI/Events/Select/overview/) automatically with zero configuration.
 
 It keeps the same contracts as `Select` — reactor, Fiber scheduler, one-shot and recurring timers,

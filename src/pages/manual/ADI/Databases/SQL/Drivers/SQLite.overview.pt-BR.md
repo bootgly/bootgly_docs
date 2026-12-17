@@ -4,7 +4,7 @@
 através da extensão PHP `sqlite3` — sem servidor, sem credenciais, zero setup. Ele
 sustenta protótipos rápidos e testes end-to-end reais do Query Builder, Schema e ORM.
 
-> Requer `ext-sqlite3` (`sudo apt install php8.4-sqlite3`). Sem a extensão, toda operação
+> Requer `ext-sqlite3` (`sudo apt install php8.5-sqlite3`). Sem a extensão, toda operação
 > falha com `SQLite driver requires the sqlite3 extension.`
 
 ## Banco sem setup

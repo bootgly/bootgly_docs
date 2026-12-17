@@ -687,9 +687,9 @@ Bootgly it raced.
 
 ```text
 bootgly/bootgly.kit          the product — framework + Console + Web + the kit entry
-                             base: php:8.4-cli-bookworm · built by the bootgly.kit repo
+                             base: php:8.5-cli-bookworm · built by the bootgly.kit repo
 bootgly/bootgly              the framework alone — the ingredient
-                             base: php:8.4-cli-bookworm · built by the bootgly repo
+                             base: php:8.5-cli-bookworm · built by the bootgly repo
 bootgly/bootgly_benchmarks   the cross-framework benchmark harness
                              base: bootgly/bootgly · built by the bootgly_benchmarks repo
 ```
@@ -814,7 +814,7 @@ followed by `symbolic link: <path>`, `not a directory: <path>`, `cannot be inspe
 ### Build arguments
 
 ```text
-PHP_IMAGE            Base image (default: php:8.4-cli-bookworm)
+PHP_IMAGE            Base image (default: php:8.5-cli-bookworm)
 BOOTGLY_VERSION      Version label — also the default kit ref (v${BOOTGLY_VERSION})
 BOOTGLY_KIT_REF      Kit image only: the branch or tag to clone and build (a bare
                      commit is rejected — `git clone --branch` takes a ref name)

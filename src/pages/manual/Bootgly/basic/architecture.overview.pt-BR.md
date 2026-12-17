@@ -148,7 +148,7 @@ Em resumo: **interoperável no protocolo, soberano na arquitetura.**
 
 Contratos de código compartilhados existem para que pacotes de terceiros se encaixem em um framework. O núcleo do Bootgly é livre de dependências por design, e tem exatamente uma forma canônica de fazer cada coisa (os dois princípios são explicados em [Por que Bootgly?](/manual/Bootgly/about/why/overview/)). Moldar suas interfaces em torno de abstrações externas adicionaria indireção e padrões concorrentes sem entregar ao núcleo nada de que ele precise.
 
-Isso também deixa o Bootgly livre para projetar em função dos próprios objetivos — um runtime assíncrono nativo de event loop, os recursos da linguagem PHP 8.4 e a separação estrita de camadas descrita acima — sem comprometê-los para caber em contratos pensados para outras arquiteturas.
+Isso também deixa o Bootgly livre para projetar em função dos próprios objetivos — um runtime assíncrono nativo de event loop, os recursos da linguagem PHP 8.5 e a separação estrita de camadas descrita acima — sem comprometê-los para caber em contratos pensados para outras arquiteturas.
 
 Na era do desenvolvimento assistido por IA, o custo de escrever um adaptador entre duas convenções de código é próximo de zero. O que costumava ser o argumento mais forte a favor de padrões de código — reaproveitar sem reescrever — perdeu boa parte do seu peso. Se algum dia for necessária uma ponte para outro ecossistema, ela pode ser construída rapidamente e mantida fora do núcleo do framework.
 

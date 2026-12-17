@@ -1,7 +1,7 @@
 # Select
 
-`Select` é o event loop baseado em `stream_select()` que os workers de servidor executam no PHP 8.4
-e 8.5 (no PHP 8.6+, workers TCP, HTTP e WebSocket selecionam [Poll](/manual/WPI/Events/Poll/overview/)
+`Select` é o event loop baseado em `stream_select()` que os workers de servidor executam no PHP 8.5
+(no PHP 8.6+, workers TCP, HTTP e WebSocket selecionam [Poll](/manual/WPI/Events/Poll/overview/)
 automaticamente mantendo os mesmos contratos): ele espera pelos sockets do worker, retoma suas
 Fibers e executa seus timers. Desde a v1.3.0 ele também é o dono dos **sinais** do worker: um
 handler que você registra no loop roda no loop, entre dois callbacks, quando o processo recebe o

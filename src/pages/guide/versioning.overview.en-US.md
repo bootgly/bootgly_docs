@@ -74,8 +74,9 @@ upgrade is designed to be a version bump, staying current is the supported path.
 **not** a long-term-support line: an LTS line may be declared for a later minor, and would be
 announced in the release notes and listed here; it is not promised.
 
-Each `1.x` minor tracks the **two newest PHP minors** (`8.4+` at `1.0`). Dropping a PHP version
-the framework still supports is a major change; adopting a new one is a minor.
+Each `1.x` minor tracks the **two newest PHP minors** (`8.4+` at `1.0`, `8.5+` from `1.5`). Advancing that
+two-minor window when a new PHP minor releases happens in a minor; dropping either currently
+tracked PHP minor early is a major change.
 
 ## Pre-releases
 

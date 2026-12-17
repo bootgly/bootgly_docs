@@ -19,7 +19,7 @@ $ curl -s -o /dev/null -w "%{http_code} %{content_type}\n" http://localhost:8093
 <d-block-stepper>
   <d-block-step title="Install Bootgly and Node.js">
 
-One command installs Bootgly on Linux (or WSL2): it checks for **git** and **PHP 8.4+** (with the extensions Bootgly's built-ins use), offers to install what is missing through your package manager and clones the Bootgly Kit into `./bootgly.kit`. `--no-wizard` skips the interactive project wizard — a later step creates the project with an explicit command instead.
+One command installs Bootgly on Linux (or WSL2): it checks for **git** and **PHP 8.5+** (with the extensions Bootgly's built-ins use), offers to install what is missing through your package manager and clones the Bootgly Kit into `./bootgly.kit`. `--no-wizard` skips the interactive project wizard — a later step creates the project with an explicit command instead.
 
 ```bash :toolbar="true";
 curl -fsSL https://bootgly.com/install | bash -s -- --no-wizard

@@ -4,7 +4,7 @@
 the `sqlite3` PHP extension — no server, no credentials, zero setup. It powers quick
 prototypes and real end-to-end tests for the Query Builder, Schema and ORM.
 
-> Requires `ext-sqlite3` (`sudo apt install php8.4-sqlite3`). Without the extension, every
+> Requires `ext-sqlite3` (`sudo apt install php8.5-sqlite3`). Without the extension, every
 > operation fails with `SQLite driver requires the sqlite3 extension.`
 
 ## Zero-setup database

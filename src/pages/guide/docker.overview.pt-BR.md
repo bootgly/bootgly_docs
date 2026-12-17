@@ -698,9 +698,9 @@ contra qual Bootgly ele correu.
 
 ```text
 bootgly/bootgly.kit          o produto — framework + Console + Web + a entrada do kit
-                             base: php:8.4-cli-bookworm · construída pelo repo bootgly.kit
+                             base: php:8.5-cli-bookworm · construída pelo repo bootgly.kit
 bootgly/bootgly              só o framework — o ingrediente
-                             base: php:8.4-cli-bookworm · construída pelo repo bootgly
+                             base: php:8.5-cli-bookworm · construída pelo repo bootgly
 bootgly/bootgly_benchmarks   o harness de benchmark entre frameworks
                              base: bootgly/bootgly · construída pelo repo bootgly_benchmarks
 ```
@@ -826,7 +826,7 @@ seguido de `symbolic link: <path>`, `not a directory: <path>`, `cannot be inspec
 ### Argumentos de build
 
 ```text
-PHP_IMAGE            Imagem base (padrão: php:8.4-cli-bookworm)
+PHP_IMAGE            Imagem base (padrão: php:8.5-cli-bookworm)
 BOOTGLY_VERSION      Label de versão — também o ref padrão do kit (v${BOOTGLY_VERSION})
 BOOTGLY_KIT_REF      Só na imagem do kit: o branch ou a tag a clonar e construir (um
                      commit puro é recusado — `git clone --branch` exige nome de ref)

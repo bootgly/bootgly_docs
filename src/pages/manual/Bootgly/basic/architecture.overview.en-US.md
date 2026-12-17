@@ -148,7 +148,7 @@ In short: **interoperable at the protocol, sovereign in the architecture.**
 
 Shared code contracts exist to let third-party packages plug into a framework. Bootgly's core is dependency-free by design, and it has exactly one canonical way to do each thing (both principles are explained in [Why Bootgly?](/manual/Bootgly/about/why/overview/)). Shaping its interfaces around external abstractions would add indirection and competing patterns while giving the core nothing it needs.
 
-This also frees Bootgly to design for its own goals — an event-loop-native async runtime, PHP 8.4 language features and the strict layer separation described above — without compromising them to fit contracts designed for other architectures.
+This also frees Bootgly to design for its own goals — an event-loop-native async runtime, PHP 8.5 language features and the strict layer separation described above — without compromising them to fit contracts designed for other architectures.
 
 In the age of AI-assisted development, the cost of writing an adapter between two code conventions is close to zero. What used to be the strongest argument for code-level standards — reuse without rewriting — has lost much of its weight. If a bridge to another ecosystem is ever needed, it can be built quickly and kept outside the framework core.
 
