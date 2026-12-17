@@ -495,7 +495,7 @@ At the connection layer, Bootgly tracks:
 - connection start time and last usage timestamp
 - TLS handshake state
 - write counters and global read/write stats
-- idle expiration, seeded from `TCP_Server_CLI::$connectionIdleTimeout` (default `15` seconds; the HTTP server exposes it as `new HTTP_Server_CLI\Configs(connectionIdleTimeout: ...)`) — pending deferred work counts as activity; since v1.3.0 it rides the worker's supervision sweep, with no timer per connection (see [Connection supervision](#connection-supervision))
+- idle expiration, seeded from `TCP_Server_CLI::$connectionIdleTimeout` (default `15` seconds; `0` disables idle expiration; the HTTP server exposes it as `new HTTP_Server_CLI\Configs(connectionIdleTimeout: ...)`) — closes an established connection after that window with no completed server write, no `>= 4 KiB` inbound payload progress (excluding incomplete HTTP/1.1 headers and discard/idle decoders — slow drips below `4 KiB` per interval do not renew the lease), and no pending work retained on it (`Ownership`, such as a parked `Response::defer()` or SSE); since v1.3.0 it rides the worker's supervision sweep, with no timer per connection (see [Connection supervision](#connection-supervision))
 - optional blacklist checks
 
 Output a peer has not read yet stays in memory until the socket drains, charged at what PHP's allocator spends to keep it (a string over about 680 KiB is charged a whole 2 MiB chunk), against two ceilings: `TCP_Server_CLI::$maxPendingBytes` (12 MiB) per connection and `TCP_Server_CLI::$maxWorkerPendingBytes` (64 MiB) per worker — the worker memory budget the HTTP and WebSocket servers also charge their request bodies, unfinished messages and route cache to. A write that does not fit drops that connection. At start the worker budget is lowered to half of `memory_limit`, with a warning, when it is larger; `memory_limit = -1` keeps it.
@@ -504,7 +504,7 @@ Since v1.5.0, when one read carries several complete requests — HTTP/1.1 reque
 
 ### Connection supervision
 
-Since v1.3.0 the periodic checks of a worker's connections ride one **supervision sweep**: the worker's one-second loop ticker runs it, and it runs the check of every connection that is due — one wakeup for the whole worker, whatever the number of connections. The idle expiration is that check by default. A check every `N` seconds lands between `N` and `N+1` seconds after the previous one.
+Since v1.3.0 the periodic checks of a worker's connections ride one **supervision sweep**: the worker's one-second loop ticker runs it, and it runs the check of every connection that is due — one wakeup for the whole worker, whatever the number of connections. The idle expiration is that check by default. A custom check every `N` seconds lands between `N` and `N+1` seconds after the previous one; default idle expiration tracks completed writes and `>= 4 KiB` inbound payload progress on every one-second sweep, so a reap lands between `N` and `N+1` seconds after the last observed activity. Protocol-level deadlines (such as HTTP/1.1 `5 s` header, `30 s` chunked / `5 s` trailer, and `60 s` `Content-Length` / `multipart/form-data` body deadlines) are also polled on that sweep and remain enforced even when `connectionIdleTimeout` is `0`.
 
 A protocol with a liveness rule of its own puts its check in place of the idle expiration with `Connection::watch()` — the WebSocket server does it for its ping/pong supervisor:
 

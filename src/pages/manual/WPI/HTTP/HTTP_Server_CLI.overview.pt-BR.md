@@ -178,7 +178,7 @@ $Server->configure(
       maxConnections: 10000,           // 10000 (default) — concurrent-connection ceiling per worker (0 = unlimited)
       maxConnectionsPerIP: 0,          // 0 (default, opt-in) — per-IP concurrent-connection ceiling
       headroom: 32,                    // 32 (default) — selector entries kept for the worker's own dependency I/O (0 = disabled)
-      connectionIdleTimeout: 15,       // 15 (default) — idle reaper in seconds; a parked defer() counts as activity (0 = disabled)
+      connectionIdleTimeout: 15,       // 15 (default) — idle reaper in seconds; writes, >= 4 KiB body progress, and parked defer() renew it (0 = disabled)
       maxWorkerPendingBytes: 64 * 1024 * 1024, // 64 MiB (default) — worker memory budget: bodies, route cache, pending output
       maxRequests: 0,                  // 0 (default, off) — requests after which a worker is recycled
       jitter: 0.1,                     // 0.1 (default) — each worker's own limit lies within ±10% of maxRequests
@@ -412,17 +412,33 @@ registra um aviso na partida quando é esse o caso.
 
 ### Conexões ociosas
 
-Toda conexão estabelecida é supervisionada pelo reaper de ociosidade do transporte. Uma vez a cada
-`connectionIdleTimeout` segundos ele faz duas perguntas: o *servidor* concluiu alguma escrita desde o
-tick anterior, e a conexão ainda carrega trabalho pendente? Qualquer resposta positiva renova o lease
-por mais `connectionIdleTimeout`; o primeiro tick silencioso depois do último tick com atividade — ou
-depois do estabelecimento, para uma conexão que nunca escreveu — fecha a conexão.
+Toda conexão estabelecida é supervisionada pelo reaper de ociosidade do transporte. Em cada janela
+de `connectionIdleTimeout` segundos (padrão `15` segundos), a conexão permanece aberta enquanto
+pelo menos uma de três coisas acontecer: o *servidor* conclui uma escrita, o cliente faz progresso
+real de entrada (`>= 4 KiB` de corpo da requisição ou payload `DATA` no HTTP/2), ou a conexão ainda
+carrega trabalho pendente. Qualquer uma dessas atividades renova o lease por mais
+`connectionIdleTimeout`; se a conexão ficar ociosa durante toda a janela, o worker a fecha.
 
-Bytes de entrada nunca renovam o lease: só uma escrita concluída pelo servidor, trabalho pendente retido
-ou um protocolo que o renove por conta própria (heartbeats do SSE, o supervisor do WebSocket). Um corpo de
-requisição que demore mais que `connectionIdleTimeout` para chegar é, portanto, fechado no meio do upload
-— aumente o knob (ou encerre uploads lentos num proxy) quando corpos grandes em links lentos forem
-esperados.
+Uploads ativos (`Content-Length`, `multipart/form-data`, `chunked` e streams `DATA` do HTTP/2) que
+sustentem pelo menos `4 KiB` por janela de `connectionIdleTimeout` renovam, portanto, o lease de
+ociosidade em vez de serem cortados ao fim de `connectionIdleTimeout`. Gotejamentos lentos abaixo
+de `4 KiB` por intervalo de ociosidade não renovam o lease — um piso anti-RUDY alinhado entre
+HTTP/1.1 e HTTP/2 — assim como cabeçalhos HTTP/1.1 incompletos, estados de descarte/*lingering* ou
+conexões HTTP/2 ociosas.
+
+Deadlines de protocolo continuam aplicados de forma independente na varredura de um segundo do
+worker, mesmo quando `connectionIdleTimeout` é `0` ou maior que o deadline:
+
+- **5 s** para cabeçalhos HTTP/1.1 incompletos (conexão fechada silenciosamente, sem resposta).
+- **30 s** para corpos HTTP/1.1 `chunked` (e no máximo **5 s** para trailers após a chegada do chunk zero terminal, ainda dentro do teto de 30 s).
+- **60 s** para corpos HTTP/1.1 com `Content-Length` e `multipart/form-data`.
+
+Os deadlines de corpo HTTP/1.1 são ancorados quando a decodificação do corpo começa e nunca são
+renovados por pacote. Quando um deles vence — mesmo que o cliente pare de enviar bytes — o servidor
+responde `HTTP/1.1 408 Request Timeout` e libera imediatamente a memória de corpos do worker (além
+da cota em disco de uploads em spool, file handles abertos e arquivos temporários no caso de
+multipart). Encerre num proxy reverso os uploads que legitimamente precisem de mais tempo que esses
+tetos.
 
 **Trabalho pendente** é uma resposta deferred estacionada no reactor — um `defer()` esperando um banco,
 uma chamada upstream ou qualquer `$Response->wait()`. Ela não escreve nada enquanto espera, mas sua
@@ -437,10 +453,10 @@ Duas consequências que valem saber:
   estaciona sem deadline próprio (`Readiness::read($socket)` não tem nenhum por padrão) e sem orçamento
   segura a conexão e a Fiber até o cliente ir embora — limite-o, ou conte com `maxConnections`.
 - A janela é grosseira por desenho: o supervisor roda uma vez por segundo na event loop do worker,
-  então o corte cai entre `N` e `N+1` segundos após o último tick com atividade (até `2N` a `2N+1`
-  quando a escrita cai logo depois de um tick). Em uma event loop customizada sem
-  [timers recorrentes](/guide/timers) o supervisor roda no alarme de segundos inteiros do `Timer`,
-  com a mesma janela.
+  então o corte cai entre `N` e `N+1` segundos após a última atividade observada. Em uma event loop
+  customizada sem [timers recorrentes](/guide/timers), o fallback roda no alarme de segundos inteiros
+  do `Timer` e verifica a cada `N` segundos, então um corte após atividade pode levar até `2N` a `2N+1`
+  segundos.
 
 Protocolos de vida longa se comportam de outro jeito. Uma sessão WebSocket **substitui** o reaper pelo
 seu supervisor de ping/pong logo depois do upgrade, então `connectionIdleTimeout` deixa de se aplicar a
@@ -449,8 +465,9 @@ ela; um protocolo seu faz o mesmo com `Connection::watch()` (veja
 Um stream Server-Sent Events, em vez disso, **renova** o lease a partir do próprio supervisor, que
 roda a cada `min(10, interval, heartbeat)` segundos e nunca mais devagar que a expiração da própria
 conexão — então um `connectionIdleTimeout` curto só faz esse supervisor bater mais vezes.
-`connectionIdleTimeout: 0` desativa o reaper por completo — só faça isso atrás de um proxy que imponha
-o próprio timeout de ociosidade.
+`connectionIdleTimeout: 0` desativa a expiração por ociosidade mantendo ativos os deadlines de
+protocolo acima — ainda assim, só use isso atrás de um proxy que imponha o próprio timeout de
+ociosidade.
 
 ### Reciclagem de workers
 
@@ -1485,7 +1502,7 @@ O servidor em si. Somente argumentos nomeados — o primeiro slot do construtor 
 | `maxConnections` | `null\|int` | `null` (= `10000`) | Número máximo de conexões estabelecidas simultaneamente **por worker**. Conexões aceitas além desse teto são imediatamente descartadas (aceitas e então fechadas) para limitar o uso de file descriptors e memória sob um DoS de inundação de conexões. `0` desativa o limite. Avaliado uma vez por accept — nunca no hot path por requisição. |
 | `maxConnectionsPerIP` | `null\|int` | `null` (= `0`) | Número máximo de conexões estabelecidas simultaneamente **de um único IP de origem**. Opcional: `0` significa ilimitado, porque um proxy reverso concentra todos os clientes em um único IP de origem — habilite apenas quando o IP do par é o cliente real. |
 | `headroom` | `null\|int` | `null` (= `32`) | Entradas do event loop que cada worker mantém livres para o próprio I/O de dependências (esperas deferred de DB/KV, o cliente HTTP embarcado), descartando clientes mais cedo: quando um worker já segura `$Event->capacity − headroom` conexões (`1000 − headroom` no `Select` do PHP 8.5, ou orçamento de `RLIMIT_NOFILE` menos `headroom` no `Poll` do PHP 8.6+), a próxima é aceita e imediatamente fechada, então o teto efetivo é o menor entre esse valor e `maxConnections`. O socket de escuta ocupa uma dessas entradas, então dimensione-o para pelo menos a soma dos `pool.max` dos resources do worker mais uma. `0` o desativa; ele é limitado para que um worker sempre admita clientes. Define `TCP_Server_CLI::$headroom`. |
-| `connectionIdleTimeout` | `null\|int` | `null` (= `15`) | Segundos que uma conexão estabelecida pode ficar em silêncio — sem escrita concluída desde o tick anterior do supervisor e sem trabalho pendente retido nela — antes de o worker fechá-la. Uma resposta deferred estacionada conta como trabalho pendente, então nunca é ceifada como ociosa. `0` desativa o reaper. Segundos inteiros: o supervisor roda uma vez por segundo na event loop do worker, então o corte cai entre `N` e `N+1` segundos após o último tick com atividade. |
+| `connectionIdleTimeout` | `null\|int` | `null` (= `15`) | Segundos que uma conexão estabelecida pode ficar ociosa — sem escrita concluída do servidor, sem progresso de entrada `>= 4 KiB` de corpo/`DATA` (gotejamentos abaixo de `4 KiB` por intervalo não renovam o lease) e sem trabalho pendente retido nela — antes de o worker fechá-la. Uma resposta deferred estacionada conta como trabalho pendente, então nunca é ceifada como ociosa. `0` desativa a expiração por ociosidade; os deadlines HTTP/1.1 de `5 s` para cabeçalhos, `30 s` para chunked / `5 s` para trailers e `60 s` para corpos `Content-Length` / `multipart/form-data` continuam aplicados de forma independente. Segundos inteiros: o supervisor roda uma vez por segundo na event loop do worker, então o corte cai entre `N` e `N+1` segundos após a última atividade observada. |
 | `maxWorkerPendingBytes` | `null\|int` | `null` (= `64 MiB`) | Orçamento de memória do worker: os bytes que um worker pode segurar entre eventos — corpos de requisição inacabados (no máximo metade), entradas do cache de rotas (no máximo um quarto) e saída pendente —, cobrados pelo footprint no alocador. Reduzido para metade do `memory_limit` na partida, com um aviso, quando maior. Define `TCP_Server_CLI::$maxWorkerPendingBytes`. Veja [Orçamento de memória](#orçamento-de-memória). |
 | `maxRequests` | `int` | `0` (= desligado) | Requisições após as quais um worker é reciclado — substituído na hora, enquanto drena como num reload. Cada requisição que uma conexão keep-alive carrega conta uma vez, e cada stream HTTP/2. Um substituto cujo antecessor no slot ainda drena segura a sua reciclagem até ele sair. Negativo lança `InvalidArgumentException`. Define `TCP_Server_CLI::$maxRequests`. Veja [Reciclagem de workers](#reciclagem-de-workers). |
 | `jitter` | `float` | `0.1` | Dispersão do limite próprio de cada worker em torno de `maxRequests`, como fração de `0` a `1` (`0.1` = ±10%): cada worker sorteia dentro da sua própria faixa, então os workers nunca reciclam juntos. Fora de `0`–`1` lança `InvalidArgumentException`. Define `TCP_Server_CLI::$jitter`. |

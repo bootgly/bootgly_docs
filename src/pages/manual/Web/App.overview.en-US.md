@@ -512,7 +512,7 @@ Extends `HTTP_Server_CLI\Configs` and carries every one of its options — the w
 | `maxConnections` | `null\|int` | `null` (= `10000`) | Maximum established connections per worker; `0` disables the limit. |
 | `maxConnectionsPerIP` | `null\|int` | `null` (= `0`) | Maximum established connections per client IP; `0` means unlimited. |
 | `headroom` | `null\|int` | `null` (= `32`) | Selector entries each worker keeps free for its own dependency I/O — deferred database, KV and HTTP-client waits — by shedding clients earlier; `0` disables it. |
-| `connectionIdleTimeout` | `null\|int` | `null` (= `15`) | Seconds of silence before an idle connection is closed; `0` disables the reaper. |
+| `connectionIdleTimeout` | `null\|int` | `null` (= `15`) | Seconds an established connection may stay idle (no server write, no `>= 4 KiB` inbound body/`DATA` progress, and no retained deferred work) before it is closed; `0` disables idle expiration (protocol deadlines remain enforced). |
 | `maxWorkerPendingBytes` | `null\|int` | `null` (= 64 MiB) | Worker memory budget shared by unfinished request bodies, the route cache and pending output, at their allocator footprint. Lowered to half of `memory_limit` at start, with a warning, when it does not fit. |
 | `maxRequests` | `int` | `0` | Requests a worker dispatches before it recycles — its replacement is forked at once while it drains; `0` never recycles. |
 | `jitter` | `float` | `0.1` | Spread of each worker's own limit around `maxRequests` (`0.1` = ±10%), so workers do not recycle together; from `0` to `1`. |

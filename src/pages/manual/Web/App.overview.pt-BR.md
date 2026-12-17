@@ -512,7 +512,7 @@ Estende `HTTP_Server_CLI\Configs` e carrega todas as opções dele — o orçame
 | `maxConnections` | `null\|int` | `null` (= `10000`) | Máximo de conexões estabelecidas por worker; `0` desabilita o limite. |
 | `maxConnectionsPerIP` | `null\|int` | `null` (= `0`) | Máximo de conexões estabelecidas por IP de cliente; `0` significa ilimitado. |
 | `headroom` | `null\|int` | `null` (= `32`) | Entradas do selector que cada worker mantém livres para o I/O das suas próprias dependências — esperas deferred por banco, KV e cliente HTTP —, descartando clientes mais cedo; `0` o desativa. |
-| `connectionIdleTimeout` | `null\|int` | `null` (= `15`) | Segundos de silêncio antes de uma conexão ociosa ser fechada; `0` desabilita o reaper. |
+| `connectionIdleTimeout` | `null\|int` | `null` (= `15`) | Segundos que uma conexão estabelecida pode ficar ociosa (sem escrita do servidor, sem progresso de entrada `>= 4 KiB` de corpo/`DATA` e sem trabalho deferred retido) antes de ser fechada; `0` desativa a expiração por ociosidade (deadlines de protocolo continuam aplicados). |
 | `maxWorkerPendingBytes` | `null\|int` | `null` (= 64 MiB) | Orçamento de memória do worker, compartilhado por corpos de requisição inacabados, o cache de rotas e a saída pendente, medidos pelo que o alocador gasta. Reduzido à metade do `memory_limit` no start, com um aviso, quando não cabe. |
 | `maxRequests` | `int` | `0` | Requisições que um worker despacha antes de reciclar — o substituto é criado por fork na hora enquanto ele drena; `0` nunca recicla. |
 | `jitter` | `float` | `0.1` | Dispersão do limite próprio de cada worker em torno de `maxRequests` (`0.1` = ±10%), para que os workers não reciclem juntos; de `0` a `1`. |

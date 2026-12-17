@@ -177,7 +177,7 @@ $Server->configure(
       maxConnections: 10000,           // 10000 (default) — concurrent-connection ceiling per worker (0 = unlimited)
       maxConnectionsPerIP: 0,          // 0 (default, opt-in) — per-IP concurrent-connection ceiling
       headroom: 32,                    // 32 (default) — selector entries kept for the worker's own dependency I/O (0 = disabled)
-      connectionIdleTimeout: 15,       // 15 (default) — idle reaper in seconds; a parked defer() counts as activity (0 = disabled)
+      connectionIdleTimeout: 15,       // 15 (default) — idle reaper in seconds; writes, >= 4 KiB body progress, and parked defer() renew it (0 = disabled)
       maxWorkerPendingBytes: 64 * 1024 * 1024, // 64 MiB (default) — worker memory budget: bodies, route cache, pending output
       maxRequests: 0,                  // 0 (default, off) — requests after which a worker is recycled
       jitter: 0.1,                     // 0.1 (default) — each worker's own limit lies within ±10% of maxRequests
@@ -406,16 +406,31 @@ logs a warning at start when that is the case.
 
 ### Idle connections
 
-Every established connection is supervised by the transport idle reaper. Once per
-`connectionIdleTimeout` seconds it asks two questions: did the *server* complete a write since the
-previous tick, and does the connection still carry pending work? Either answer renews the lease for
-another `connectionIdleTimeout`; the first silent tick after the last activity tick — or after
-establishment, for a connection that never wrote — closes it.
+Every established connection is supervised by the transport idle reaper. Over each
+`connectionIdleTimeout` window (default `15` seconds), a connection stays alive as long as at least
+one of three things happens: the *server* completes a write, the peer makes meaningful inbound
+progress (`>= 4 KiB` of request body or HTTP/2 `DATA` payload), or the connection still carries
+pending work. Any of those renews the lease for another `connectionIdleTimeout`; once the connection
+stays idle across the window, the worker closes it.
 
-Inbound bytes never renew the lease: only a completed server write, retained pending work, or a
-protocol that refreshes it itself (SSE heartbeats, the WebSocket supervisor) does. A request body that
-takes longer than `connectionIdleTimeout` to arrive is therefore closed mid-upload — raise the knob (or
-terminate slow uploads at a proxy) when large bodies are expected over slow links.
+Active uploads (`Content-Length`, `multipart/form-data`, `chunked`, and HTTP/2 `DATA` streams) that
+sustain at least `4 KiB` per `connectionIdleTimeout` window therefore renew their idle lease instead
+of being cut off at `connectionIdleTimeout`. Slow drips below `4 KiB` per idle interval do not renew
+the lease — an anti-RUDY floor aligned across HTTP/1.1 and HTTP/2 — and neither do incomplete
+HTTP/1.1 request headers, discard/lingering states, or idle HTTP/2 connections.
+
+Protocol-level deadlines are enforced independently on the worker's once-a-second sweep, even when
+`connectionIdleTimeout` is `0` or larger than the deadline:
+
+- **5 s** for incomplete HTTP/1.1 request headers (closed silently without a response).
+- **30 s** for HTTP/1.1 `chunked` bodies (and at most **5 s** for trailers once the terminal zero chunk arrives, still within the 30 s ceiling).
+- **60 s** for HTTP/1.1 `Content-Length` and `multipart/form-data` bodies.
+
+HTTP/1.1 body deadlines are anchored when body decoding begins and are never refreshed per packet.
+When one expires — even if the peer stops sending bytes — the server answers
+`HTTP/1.1 408 Request Timeout` and immediately releases worker body memory (plus spooled-upload disk
+quota, open file handles, and temporary files for multipart uploads). Terminate uploads that
+legitimately need longer than those ceilings at a reverse proxy.
 
 **Pending work** is a deferred response parked on the reactor — a `defer()` waiting on a database, an
 upstream call or any `$Response->wait()`. It writes nothing while it waits, but its generation is
@@ -430,9 +445,9 @@ Two consequences worth knowing:
   that parks with no deadline of its own (`Readiness::read($socket)` defaults to none) and no budget
   holds its connection and its Fiber until the client leaves — bound it, or rely on `maxConnections`.
 - The window is coarse by design: the supervisor runs once a second on the worker's event loop, so a
-  reap lands between `N` and `N+1` seconds after the last activity tick (up to `2N` to `2N+1` when the
-  write lands right after a tick). On a custom event loop without [recurring timers](/guide/timers)
-  the supervisor runs on the whole-second `Timer` alarm instead, with the same window.
+  reap lands between `N` and `N+1` seconds after the last observed activity. On a custom event loop
+  without [recurring timers](/guide/timers), the fallback runs on the whole-second `Timer` alarm and
+  polls every `N` seconds instead, so a reap after activity can take up to `2N` to `2N+1` seconds.
 
 Long-lived protocols behave differently. A WebSocket session **replaces** the reaper with its ping/pong
 supervisor right after the upgrade, so `connectionIdleTimeout` no longer applies to it; a protocol of your
@@ -441,7 +456,8 @@ own does the same with `Connection::watch()` (see
 Events stream instead **renews** the lease from its own supervisor, which runs every
 `min(10, interval, heartbeat)` seconds and never slower than the connection's own expiration — so a
 short `connectionIdleTimeout` only makes that supervisor tick more often. `connectionIdleTimeout: 0`
-disables the reaper entirely — only do that behind a proxy that enforces its own idle timeout.
+disables idle expiration while keeping the protocol-level deadlines above active — still use it only
+behind a proxy that enforces its own idle timeout.
 
 ### Worker recycling
 
@@ -1456,7 +1472,7 @@ The server itself. Named arguments only — the constructor's first slot is the 
 | `maxConnections` | `null\|int` | `null` (= `10000`) | Maximum simultaneously-established connections **per worker**. Connections accepted past this ceiling are immediately shed (accepted, then closed) to bound file-descriptor and memory use under a connection-flood DoS. `0` disables the limit. Evaluated once per accept — never on the per-request hot path. |
 | `maxConnectionsPerIP` | `null\|int` | `null` (= `0`) | Maximum simultaneously-established connections **from a single peer IP**. Opt-in: `0` means unlimited, because a reverse proxy collapses every client onto one source IP — enable it only when the peer IP is the real client. |
 | `headroom` | `null\|int` | `null` (= `32`) | Event-loop entries each worker keeps free for its own dependency I/O (deferred DB/KV waits, the embedded HTTP client) by shedding clients earlier: once a worker holds `$Event->capacity − headroom` connections (`1000 − headroom` on PHP 8.5 `Select`, or `RLIMIT_NOFILE` budget minus `headroom` on PHP 8.6+ `Poll`), the next one is accepted and immediately closed, so the effective ceiling is the smaller of that and `maxConnections`. The listener takes one of these entries, so size it to at least the sum of the `pool.max` of the worker's resources plus one. `0` disables it; it is clamped so a worker always admits clients. Sets `TCP_Server_CLI::$headroom`. |
-| `connectionIdleTimeout` | `null\|int` | `null` (= `15`) | Seconds an established connection may stay silent — no completed write since the previous supervisor tick and no pending work retained on it — before the worker closes it. A parked deferred response counts as pending work, so it is never reaped as idle. `0` disables the reaper. Whole seconds: the supervisor runs once a second on the worker's event loop, so a reap lands between `N` and `N+1` seconds after the last activity tick. |
+| `connectionIdleTimeout` | `null\|int` | `null` (= `15`) | Seconds an established connection may stay idle — no completed server write, no `>= 4 KiB` inbound body/`DATA` progress (slow drips below `4 KiB` per interval do not renew the lease), and no pending work retained on it — before the worker closes it. A parked deferred response counts as pending work, so it is never reaped as idle. `0` disables idle expiration; HTTP/1.1 `5 s` header, `30 s` chunked / `5 s` trailer, and `60 s` `Content-Length` / `multipart/form-data` body deadlines remain enforced independently. Whole seconds: the supervisor runs once a second on the worker's event loop, so a reap lands between `N` and `N+1` seconds after the last observed activity. |
 | `maxWorkerPendingBytes` | `null\|int` | `null` (= `64 MiB`) | Worker memory budget: the bytes one worker may hold between events — unfinished request bodies (at most half), route cache entries (at most a quarter) and pending output — charged at their allocator footprint. Lowered to half of `memory_limit` at start, with a warning, when larger. Sets `TCP_Server_CLI::$maxWorkerPendingBytes`. See [Memory budget](#memory-budget). |
 | `maxRequests` | `int` | `0` (= off) | Requests after which a worker is recycled — replaced at once, while it drains like a reload. Each request a keep-alive connection carries counts once, and each HTTP/2 stream. A worker whose slot's previous worker still drains holds its recycle until that one is gone. Negative throws `InvalidArgumentException`. Sets `TCP_Server_CLI::$maxRequests`. See [Worker recycling](#worker-recycling). |
 | `jitter` | `float` | `0.1` | Spread of each worker's own limit around `maxRequests`, as a fraction from `0` to `1` (`0.1` = ±10%): every worker draws inside its own band, so workers never recycle together. Outside `0`–`1` throws `InvalidArgumentException`. Sets `TCP_Server_CLI::$jitter`. |
