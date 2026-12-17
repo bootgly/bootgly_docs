@@ -308,7 +308,8 @@ new CORS(
    headers: ['Content-Type'],             // Allowed headers (default: ['Content-Type','Authorization'])
    maxAge: 86400,                         // Preflight cache in seconds (default: 86400)
    credentials: false,                    // Allow credentials (default: false)
-   expose: ['X-Request-Id']               // Response headers readable by scripts (default: [])
+   expose: ['X-Request-Id'],              // Response headers readable by scripts (default: [])
+   Fallback: null                         // Optional Closure(Request, Response): object on 403 refusal (default: null)
 );
 ```
 
@@ -331,6 +332,26 @@ new CORS(
 ```
 
 Registre o `CORS` antes de `Authentication`/`Authorization` para que os challenges `401`/`403` deles mantenham esses headers — veja [Protegendo um endpoint MCP](/manual/WPI/HTTP/HTTP_Server_CLI/Authentication/).
+
+**Recusas em `problem+json` e `Fallback`.** Quando uma `Origin` fora da allowlist é recusada (`403 Forbidden`), o `CORS` inspeciona o header `Accept` da requisição (RFC 9110 §12.5.1) e emite `Vary: Origin, Accept` (sem nenhum header `Access-Control-Allow-*` nem `Access-Control-Expose-Headers`). Clientes que preferem um intervalo específico de JSON (`application/problem+json`, `application/json` ou qualquer sufixo estruturado `+json`) recebem `Content-Type: application/problem+json` e um corpo RFC 9457:
+
+```json
+{"type":"about:blank","title":"Forbidden","status":403,"detail":"Origin not allowed"}
+```
+
+Headers somente com curinga (`*/*`, `application/*`), padrões de navegador, recusas `q=0` e requisições sem `Accept` mantêm o corpo de texto padrão (`text/html; charset=UTF-8`) `Origin not allowed`. Passe uma closure em `Fallback` para assumir a recusa — ela roda depois de `Vary: Origin` ser definido e o status ser preparado para `403`, normaliza qualquer resposta retornada ou deferida para `403` preservando `Vary: Origin` e deixa exceções lançadas (como `Web\API\Problem` quando envolvido por `Web\API\Problems`) se propagarem normalmente até uma fronteira de erro externa:
+
+```php
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Request;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Response;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\CORS;
+
+new CORS(
+   origins: ['https://app.example.com'],
+   Fallback: static fn (Request $Request, Response $Response): Response
+      => $Response->JSON->send(['error' => 'origin_not_allowed'])
+);
+```
 
 **Fase:** Pré-processamento — valida a origem e trata o preflight antes do handler executar.
 
@@ -426,7 +447,8 @@ new RateLimit(
    key: null,                        // Custom principal resolver fn (Request): ?string (default: IP)
    clock: null,                      // Clock the windows are counted on (default: the system Clock)
    scope: 'public-api',              // Stable per-principal policy identity (default: derived source line)
-   globalScope: null                 // Aggregate policy identity (default: scope)
+   globalScope: null,                // Aggregate policy identity (default: scope)
+   Fallback: null                    // Optional Closure(Request, Response): object on 429 refusal (default: null)
 );
 ```
 
@@ -489,6 +511,29 @@ new RateLimit(
 
 > [!NOTE]
 > **Backend Redis.** Num cache Redis cada contador de janela é criado junto com a sua expiração num script `EVAL`, e o Redis confere cada comando dentro dele contra a ACL: o usuário do Redis precisa de `EVAL` mais `SET`, `INCRBY` e `GET` (e `TTL`), por exemplo `+eval +set +incrby +get +ttl` ou `+@scripting +@string`. Um `EVAL` negado ou renomeado aparece como HTTP `500`, nunca como um contador que para de expirar. Uma chave de janela que uma versão anterior já deixou sem expiração não é reparada pela atualização: apague uma vez as chaves `<prefixo>v2:*` cujo `TTL` é `-1`.
+
+**Recusas em `problem+json` e `Fallback`.** Tanto na recusa por principal quanto no teto `globalLimit` (`429 Too Many Requests`), o `RateLimit` carimba `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` e `Retry-After` antes de formatar o corpo. Por padrão ele emite `Vary: Accept` e verifica se o `Accept` prefere um intervalo específico de JSON (`application/problem+json`, `application/json` ou qualquer sufixo `+json`): clientes que preferem JSON recebem `Content-Type: application/problem+json` com um corpo RFC 9457:
+
+```json
+{"type":"about:blank","title":"Too Many Requests","status":429}
+```
+
+Headers somente com curinga (`*/*`, `application/*`), padrões de navegador, recusas `q=0` e requisições sem `Accept` mantêm o corpo de texto padrão (`text/html; charset=UTF-8`) `Too Many Requests`. Passe uma closure em `Fallback` para assumir a recusa — ela roda depois de os headers de rate limit e `Retry-After` serem carimbados e o status ser preparado para `429`, normaliza qualquer resposta retornada ou deferida para `429` preservando esses headers e deixa exceções lançadas (como `Web\API\Problem` quando envolvido por `Web\API\Problems`) se propagarem mantendo todos os headers intactos:
+
+```php
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Request;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Response;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\RateLimit;
+use Web\API\Problem;
+
+new RateLimit(
+   limit: 30,
+   window: 60,
+   scope: 'api-writes',
+   Fallback: static fn (Request $Request, Response $Response): never
+      => throw new Problem(429, detail: 'Write quota exceeded. Try again later.')
+);
+```
 
 **Fase:** Pré-processamento — rejeita requisições que excedem o limite antes de alcançar o handler.
 
@@ -732,16 +777,22 @@ Decora, no lugar, a `Response` que uma geração deferred está prestes a serial
 ### Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\CORS
 
 ```php
-public function __construct (array $origins = [], array $methods = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'], array $headers = ['Content-Type', 'Authorization'], int $maxAge = 86400, bool $credentials = false, array $expose = [])
+public function __construct (array $origins = [], array $methods = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'], array $headers = ['Content-Type', 'Authorization'], int $maxAge = 86400, bool $credentials = false, array $expose = [], null|Closure $Fallback = null)
 ```
 
-Cria o middleware CORS. `$origins` é a allowlist (vazia rejeita toda requisição cross-origin; `['*']` é a política wildcard, que força `$credentials` para `false`). `$methods`, `$headers` e `$maxAge` preenchem os headers `Access-Control-Allow-*` e `Access-Control-Max-Age`. `$expose` preenche `Access-Control-Expose-Headers`. Lança `InvalidArgumentException` quando um nome exposto não é token da RFC 9110.
+Cria o middleware CORS. `$origins` é a allowlist (vazia rejeita toda requisição cross-origin; `['*']` é a política wildcard, que força `$credentials` para `false`). `$methods`, `$headers` e `$maxAge` preenchem os headers `Access-Control-Allow-*` e `Access-Control-Max-Age`. `$expose` preenche `Access-Control-Expose-Headers`. `$Fallback` é uma `Closure(Request, Response): object` opcional chamada nas recusas `403` depois de `Vary: Origin` ser carimbado (sem headers `Access-Control-Allow-*`) e o status ser preparado para `403`; retornar uma resposta normaliza o status para `403`, e lançar uma exceção propaga normalmente. Quando `$Fallback` é `null`, as recusas emitem `Vary: Origin, Accept` e respondem `application/problem+json` se `Accept` preferir JSON ou `'Origin not allowed'` caso contrário. Lança `InvalidArgumentException` quando um nome exposto não é token da RFC 9110.
 
 ```php
 public private(set) array $expose
 ```
 
 Os nomes de headers de resposta expostos, na ordem configurada, unidos com `, ` em `Access-Control-Expose-Headers` em respostas reais para origens permitidas.
+
+```php
+public private(set) null|Closure $Fallback
+```
+
+A callback customizada de recusa `403` (`Closure(Request, Response): object`), ou `null` para recusas negociadas por `Accept`.
 
 ### Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\Decompression
 
@@ -780,6 +831,20 @@ public private(set) array $encodings
 ```
 
 Allowlist canônica e deduplicada de codecs permitidos (`['gzip', 'deflate']` por padrão).
+
+### Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\RateLimit
+
+```php
+public function __construct (int $limit = 60, int $window = 60, bool $trustForwarded = false, int $ipv6Prefix = 64, int $globalLimit = 0, Algorithms $algorithm = Algorithms::Sliding, null|Closure $key = null, null|Clock|Closure $clock = null, null|Cache $Cache = null, null|string $scope = null, null|string $globalScope = null, null|Closure $Fallback = null)
+```
+
+Cria uma política de limitação de taxa. `$limit` limita requisições por `$window` segundos (`1` até `intdiv(Cache::HORIZON, 2)`). `$trustForwarded` troca a chave IP padrão de `$Request->peer` para `$Request->address`; `$ipv6Prefix` mascara chaves IPv6; `$globalLimit` ativa um teto agregado entre workers; `$algorithm` escolhe `Algorithms::Sliding` ou `Algorithms::Fixed`; `$key` resolve uma chave de principal customizada; `$clock` injeta um `Clock` (closure está depreciada); `$Cache` injeta o backend dos contadores; `$scope` e `$globalScope` definem os namespaces da política. `$Fallback` é uma `Closure(Request, Response): object` opcional chamada nas recusas `429` por principal e globais depois de `X-RateLimit-*` e `Retry-After` serem carimbados e o status ser preparado para `429`; retornar uma resposta normaliza o status para `429`, e lançar uma exceção propaga mantendo esses headers intactos. Quando `$Fallback` é `null`, as recusas emitem `Vary: Accept` e respondem `application/problem+json` se `Accept` preferir JSON ou `'Too Many Requests'` caso contrário. Lança `InvalidArgumentException` em `$window` inválido ou escopo vazio/acima do limite.
+
+```php
+public private(set) null|Closure $Fallback
+```
+
+A callback customizada de recusa `429` (`Closure(Request, Response): object`), ou `null` para recusas negociadas por `Accept`.
 
 ### Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\TrustedProxy
 

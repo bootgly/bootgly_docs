@@ -162,6 +162,8 @@ $Payload = new Validator(
 
 Pass `$Payload` in the `middlewares:` of the route that receives that payload: a request that fails a rule gets the same `422` problem as the action above, and the action never runs.
 
+[RateLimit](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/#ratelimit) (`429`) and [CORS](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/#cors) (`403`) already answer `application/problem+json` automatically whenever the client's `Accept` header prefers JSON — keeping `Retry-After`, `X-RateLimit-*`, and `Vary` headers — and keep their default text body (`text/html; charset=UTF-8`) otherwise. When a JSON-only API wants a custom `Problem` regardless of `Accept`, return it directly from `Fallback` (`Fallback: static fn (Request $Request, Response $Response): Response => new Problem(429, detail: '...')->render($Response)`, which works regardless of middleware ordering) — or throw `new Problem(429, detail: '...')` when `Problems` wraps `RateLimit`/`CORS` in the middleware stack, preserving all headers already stamped on `$Response`.
+
 ## Resources (transformers)
 
 A `Resource` shapes entities (ORM models or row arrays) into their public API representation. `transform()` receives either one, so read both:
