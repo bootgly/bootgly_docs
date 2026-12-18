@@ -190,7 +190,7 @@ Passe um array (ou um `Cache\Config` pronto) ao construtor:
 | `driver` | `file` | todos | Driver ativo |
 | `prefix` | `''` (ou `<scope>:` quando um projeto está montado) | todos | Namespace prefixado em toda chave |
 | `TTL` | `0` | todos | TTL padrão (segundos; `0` = para sempre) |
-| `path` | o diretório de cache próprio do processo — `storage/projects/<scope>/cache[-<uid>]` quando montado (`storage/cache[-<uid>]` fora de projeto) ou um diretório temporário privado (veja `Config::locate()`) | file | Diretório base |
+| `path` | o diretório de cache próprio do processo — `projects/<Name>/storage/cache[-<uid>]` quando montado (ignorando `BOOTGLY_STORAGE_DIR`; `storage/cache[-<uid>]` fora de projeto) ou um diretório temporário privado (veja `Config::locate()`) | file | Diretório base |
 | `segment` | `0` | shared | Chave System V (`0` deriva uma isolada por projeto montado via `Context::identify()`) |
 | `size` | `16 MiB` | shared | Tamanho do segmento em bytes |
 | `host` / `port` | `127.0.0.1` / `6379` | redis | Endpoint do servidor |
@@ -212,9 +212,10 @@ O middleware HTTP `RateLimit` usa este cache como backend. Com o driver **Shared
 padrão), o limite é aplicado **entre todos os workers conectados ao mesmo segmento naquele host**
 em vez de ser multiplicado por worker — ele é **somente para um único host** (atrás de um load
 balancer, injete um `Cache` Redis compartilhado). Projetos montados derivam segmentos SysV
-distintos e prefixos qualificados automaticamente, e o `RateLimit` sonda o backend antecipadamente
-na construção fora de root (via `Shared::probe()`) para que extensões ausentes ou erros de
-permissão SysV apareçam no boot em vez da primeira requisição ao vivo:
+distintos e prefixos qualificados automaticamente. Registre e construa o `RateLimit` no boot do
+servidor (nunca de forma lazy dentro de closures de rota por requisição no worker) para que
+extensões ausentes, erros de permissão SysV ou segmentos esgotados falhem rápido na inicialização
+via `Shared::probe()` (chame `probe()` no startup ao injetar um `Cache` `shared` customizado):
 
 ```php
 use Bootgly\ABI\Resources\Cache;
@@ -301,7 +302,7 @@ toda conexão com um handshake TLS que um Redis plaintext nunca responde.
 ## Segurança
 
 O store do cache é uma **fronteira de confiança**: só a sua aplicação deveria conseguir gravar
-em `storage/projects/<scope>/cache/` (`storage/cache/` fora de projeto), no segmento SysV, no pool do APCu ou na instância Redis — proteja todos
+em `projects/<Name>/storage/cache/` (`storage/cache/` fora de projeto), no segmento SysV, no pool do APCu ou na instância Redis — proteja todos
 com permissões de filesystem e de rede. Como defesa em profundidade, os drivers `file` e
 `redis` entregam todo registro gravado a uma **allow-list `allowed_classes` fail-closed** antes
 de reconstruir qualquer coisa, então um registro adulterado nunca executa um gadget de object
@@ -407,18 +408,22 @@ Bootgly\ABI\Resources\Cache\Config::locate (null|string $storage = null): string
 
 Resolve o diretório de cache próprio deste processo — o `path` padrão do driver File e o
 diretório em que ficam os templates compilados. Quando um projeto está montado
-(`Bootgly\ABI\Context`), os candidatos são isolados sob `storage/projects/<scope>/`
-(`storage/projects/<scope>/cache`, depois `storage/projects/<scope>/cache-<uid>`); fora de um
+(`Bootgly\ABI\Context`), os candidatos são isolados sob `projects/<Name>/storage/`
+(`projects/<Name>/storage/cache`, depois `projects/<Name>/storage/cache-<uid>`), sempre ignorando
+`BOOTGLY_STORAGE_DIR`; fora de um
 projeto montado eles resolvem na raiz `storage/` (`storage/cache`, depois `storage/cache-<uid>`).
 Um diretório só é usado quando é um diretório comum do usuário atual em que ninguém mais pode
 escrever, sob ancestrais que só o root ou esse usuário podem alterar; um ausente é criado só para
-o dono (`0700`) dentro de um pai próprio. Quando a árvore de storage não é confiável (o `storage/`
+o dono (`0700`) dentro de um pai próprio. Ancestrais graváveis pelo grupo sem o sticky bit são
+recusados com uma mensagem acionável recomendando `chmod +t <dir>` (`1775`) (ou `chmod g-w <dir>`).
+Quando a árvore de storage não é confiável (o `storage/`
 de outro usuário ou gravável pelo grupo, um bind mount de um usuário do host ou um ancestral não
 confiável), o `locate()` recorre a um `bootgly-<uid>/<app>` privado (um por raiz de storage) no
 diretório temporário do sistema (ou em `/tmp`) e emite um **aviso explícito uma vez por raiz de
-storage rejeitada** em `STDERR` (ou `error_log` quando `STDERR` não está disponível), nomeando o
-caminho rejeitado e o diretório de fallback para que permissões quebradas nunca caiam em silêncio
-para `/tmp`. A raiz de storage é verificada como foi escrita, antes de ser resolvida: um
+storage rejeitada** via `Config::warn()` em `STDERR` quando `STDERR` é um recurso válido, fazendo
+fallback para `error_log()` quando `STDERR` está fechado ou indisponível (como no modo Daemon),
+nomeando o caminho rejeitado e o diretório de fallback para que permissões quebradas nunca caiam em
+silêncio para `/tmp`. A raiz de storage é verificada como foi escrita, antes de ser resolvida: um
 componente no caminho que pertence a outra pessoa, ou um diretório em que outros podem escrever
 sem o sticky bit, mantém o processo fora dessa árvore. `$storage` é, por padrão, a raiz de storage
 carregada (escopada por projeto quando montado), memorizada por UID efetivo e projeto montado: um
@@ -438,11 +443,16 @@ temporário é confiável.
 Bootgly\ABI\Resources\Cache\Drivers\Shared::probe (): void
 ```
 
-Anexa e valida antecipadamente o segmento de memória compartilhada e o semáforo System V
-(verificando `ext-sysvshm`, `ext-sysvsem`, posse e permissões do segmento) em vez de adiar o anexo
-para a primeira leitura/escrita. Quando `$segment` é `0`, o `Shared` deriva a chave SysV a partir
-de `Context::identify()` e do UID efetivo para que projetos montados distintos nunca compartilhem
-um segmento. Lança `RuntimeException` em extensões ausentes, erros de permissão ou falha ao anexar.
+Anexa e valida antecipadamente o segmento de memória compartilhada, o semáforo System V e a
+capacidade de escrita (verificando `ext-sysvshm`, `ext-sysvsem`, posse e permissões do segmento) em
+vez de adiar o anexo para a primeira leitura/escrita. Sob o semáforo, `probe()` executa uma
+verificação não-destrutiva de escrita+remoção de um payload de 64 bytes em uma banda reservada
+dedicada acima de todas as bandas de hash, índice, tag e formato; em falha de capacidade, tenta um
+`reclaim()` de entradas expiradas antes de lançar `RuntimeException` com código
+`Shared::CAPACITY_ERROR`. Quando `$segment` é `0`, o `Shared` deriva a chave SysV a partir de
+`Context::identify()` e do UID efetivo para que projetos montados distintos nunca compartilhem um
+segmento. Lança `RuntimeException` em extensões ausentes, erros de permissão, falha ao anexar ou
+segmento esgotado.
 
 ```php
 Bootgly\ABI\Resources\Cache\Config::forget (): void

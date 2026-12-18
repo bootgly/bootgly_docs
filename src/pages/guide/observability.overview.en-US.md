@@ -175,8 +175,8 @@ Access: new Access(allow: ['172.16.0.0/12'], token: getenv('METRICS_TOKEN') ?: n
 
 ### How the workers' metrics merge
 
-Each worker writes its registry to `storage/projects/<scope>/observability/<instance>/worker-<pid>.json`
-when a project is mounted (or `storage/observability/<instance>/worker-<pid>.json` when unmounted) every 5
+Each worker writes its registry to `projects/<Name>/storage/observability/<instance>/worker-<pid>.json`
+when a project is mounted (ignoring `BOOTGLY_STORAGE_DIR`; `storage/observability/<instance>/worker-<pid>.json` when unmounted) every 5
 seconds and when it stops (`<instance>` is the server's state id, e.g. `HTTP_Server_CLI.8080`, or `Demo~HTTP_Server_CLI.8080` in a project).
 The master creates the directory owner-only (`0700`) before the workers start, and each file is
 `0600`, written atomically. A server whose directory is a link, belongs to another user or is open
@@ -566,8 +566,8 @@ one, a `$forwarded` request (one carrying a forwarding header) is refused.
 ```php
 new Bootgly\WPI\Nodes\HTTP_Server_CLI\Census (string $directory)
 ```
-The per-worker snapshots of one server instance (`storage/projects/<scope>/observability/<instance>/`
-when a project is mounted, or `storage/observability/<instance>/` when unmounted), as the
+The per-worker snapshots of one server instance (`projects/<Name>/storage/observability/<instance>/`
+when a project is mounted, ignoring `BOOTGLY_STORAGE_DIR`, or `storage/observability/<instance>/` when unmounted), as the
 endpoint and the ship script read them. Public `$directory` and `$failure` (the cause of this
 worker's last failed write — `no such directory`, `Permission denied`, `No space left on device`,
 … — or `null`); constants `INTERVAL` (5 s between writes), `AGE` (30 s, after which a

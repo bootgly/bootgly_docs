@@ -49,7 +49,7 @@ If the CA is unreachable, the server keeps serving on its current certificate an
 ```php
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\ACME_Client\Challenges;
 
-Challenges::configure('/path/to/storage/security/tls/challenges/');
+Challenges::configure('/path/to/projects/<Name>/storage/security/tls/challenges/');
 ```
 
   With it set, that instance answers `/.well-known/acme-challenge/` before any middleware or route — nothing you configure can break a validation.
@@ -116,12 +116,13 @@ The repository ships this exact scenario as an opt-in suite: `BOOTGLY_ACME_E2E=1
 
 ## Storage
 
-By default, mounted projects isolate ACME state under `storage/projects/<scope>/security/tls/`
-(`Context::locate('security/tls/')`; or `storage/security/tls/` when unmounted, overridable via
-`path:`), plain PEM guarded by file permissions — inspectable with `openssl x509` and portable to other tooling:
+By default, mounted projects isolate ACME state under `projects/<Name>/storage/security/tls/`
+(`Context::locate('security/tls/')`, always ignoring `BOOTGLY_STORAGE_DIR`; `storage/security/tls/`
+when unmounted, overridable via `path:`), plain PEM guarded by file permissions — inspectable with
+`openssl x509` and portable to other tooling:
 
 ```text
-storage/projects/<scope>/security/tls/   (or storage/security/tls/ when unmounted)
+projects/<Name>/storage/security/tls/   (or storage/security/tls/ when unmounted)
 ├── account/{ca-host}-{service}/    ← account key (0600) + registered URL —
 │                                      one per ACME SERVICE (full directory URL)
 ├── certificates/{domain}-{id128}/  ← one store per configuration identity
@@ -134,6 +135,8 @@ storage/projects/<scope>/security/tls/   (or storage/security/tls/ when unmounte
 ```
 
 The `{id128}` suffix (128 bits of the identity digest) and the manifest carry a **configuration identity** (the sorted, deduplicated SAN set plus the ACME directory URL): adding a domain or switching CAs never silently reuses a certificate issued for another configuration — and the readable domain label is truncated, so even a maximal 253-byte hostname never overflows filesystem name limits. Installs are validated before the manifest commit — certificate/key match, every chain block parsed, validity window and SAN coverage; the credential snapshot is all-or-nothing (a certificate whose key went missing is never served).
+
+**POSIX ACLs and shared ancestors.** Default POSIX ACLs on a parent directory can override `umask(0077)` during exclusive file creation, so both `ACME_Client\Account` (account key and registered URL files) and `ACME_Client\Challenges` (HTTP-01 token files) verify the freshly created regular inode (`fstat()`/`lstat()`, `nlink === 1`, matching device/inode, not a symlink), clamp it to `0600` via `chmod()`, and re-verify before writing any credential or token bytes — failing loudly if sealing fails (`Account` throws `RuntimeException`; `Challenges::save()` returns `false`). Non-sticky group-writable ancestor directories are refused at validation time; set the sticky bit on shared group-writable ancestors with `chmod +t <dir>` (`1775`), or remove group write with `chmod g-w <dir>`.
 
 Wildcards are not supported — they require the `DNS-01` challenge (deferred; `HTTP-01` only for now). Use explicit SANs: `domains: ['example.com', 'www.example.com', 'api.example.com']`.
 
@@ -160,7 +163,7 @@ public function __construct (
 )
 ```
 
-Validates the whole configuration at construction (`InvalidArgumentException` on any invalid value — misconfiguration never reaches the CA). `domains` is the SAN set; `domains[0]` is the Common Name and names the certificate directory. `directory` overrides `staging`. `path` overrides the TLS storage base directory (defaults to `Context::locate('security/tls/')` — `storage/projects/<scope>/security/tls/` when a project is mounted, or `storage/security/tls/` when unmounted). `threshold` is the renew-when-fewer-days-remain trigger (1–89). `bits` sizes the RSA account and certificate keys (≥ 2048). `agreement` is the RFC 8555 Terms-of-Service agreement — configuring Auto-TLS implies it (the Caddy model), so it defaults to `true` and passing `false` throws. `port` is the HTTP-01 validation port the CA connects to. `verify` controls TLS peer verification toward the ACME directory. `challenges` overrides the HTTP-01 token spool directory — instances sharing one validation port must point at the same spool. `options` are extra SSL context options merged into the server socket context (explicit options win over managed values) — except the credential-selecting keys `local_cert`, `local_pk`, `passphrase` and `SNI_server_certs`, which are managed by Auto-TLS and rejected at construction: no accepted option can serve a certificate outside the validated, acknowledged generation. `authorities` lists extra `https://` origins (no path, query, credentials or fragment) trusted for CA-delegated ACME endpoints — the directory's own origin is always trusted. `allowPrivate` is the explicit opt-in for reaching a private or test CA (each origin still pins its first resolved IP).
+Validates the whole configuration at construction (`InvalidArgumentException` on any invalid value — misconfiguration never reaches the CA). `domains` is the SAN set; `domains[0]` is the Common Name and names the certificate directory. `directory` overrides `staging`. `path` overrides the TLS storage base directory (defaults to `Context::locate('security/tls/')` — `projects/<Name>/storage/security/tls/` when a project is mounted, ignoring `BOOTGLY_STORAGE_DIR`, or `storage/security/tls/` when unmounted). `threshold` is the renew-when-fewer-days-remain trigger (1–89). `bits` sizes the RSA account and certificate keys (≥ 2048). `agreement` is the RFC 8555 Terms-of-Service agreement — configuring Auto-TLS implies it (the Caddy model), so it defaults to `true` and passing `false` throws. `port` is the HTTP-01 validation port the CA connects to. `verify` controls TLS peer verification toward the ACME directory. `challenges` overrides the HTTP-01 token spool directory — instances sharing one validation port must point at the same spool. `options` are extra SSL context options merged into the server socket context (explicit options win over managed values) — except the credential-selecting keys `local_cert`, `local_pk`, `passphrase` and `SNI_server_certs`, which are managed by Auto-TLS and rejected at construction: no accepted option can serve a certificate outside the validated, acknowledged generation. `authorities` lists extra `https://` origins (no path, query, credentials or fragment) trusted for CA-delegated ACME endpoints — the directory's own origin is always trusted. `allowPrivate` is the explicit opt-in for reaching a private or test CA (each origin still pins its first resolved IP).
 
 ```php
 public function check (): bool

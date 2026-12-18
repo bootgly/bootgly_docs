@@ -196,7 +196,7 @@ $Server->configure(
       maxMultipartHeaderSize: 8 * 1024,       // 8 KB (default) — max size of a single part's headers
       maxMultipartFields: 1024,               // 1024 (default) — max number of text fields
       maxMultipartFiles: 1024,                // 1024 (default) — max number of file parts
-      downloadsMaxBytesOnDisk: 8 * 1024 * 1024 * 1024 // 8 GB (default) — aggregate spooled-upload ceiling
+      downloadsMaxBytesOnDisk: 8 * 1024 * 1024 * 1024 // 8 GB (default) — aggregate spooled-upload ceiling (counter file sealed to 0600 even under default POSIX ACLs)
    ),
    new ResponseConfigs(
       Resources: null,                 // null (default) — no project response resources registered
@@ -680,6 +680,8 @@ $Server->configure(
 > [!WARNING]
 > Tanto `user` quanto `group` requerem a extensão PHP `posix` e o processo deve ser iniciado como root.
 
+Quando um projeto está montado, o `Demotable` provisiona os subdiretórios graváveis pelos workers sob `projects/<Name>/storage/` (sempre ignorando `BOOTGLY_STORAGE_DIR`, enquanto `storage/pids/` permanece global na raiz do kit). Em ancestrais compartilhados graváveis pelo grupo (como implantações com ACL POSIX de grupo), defina o sticky bit com `chmod +t <dir>` (`1775`) — ou remova a escrita do grupo com `chmod g-w <dir>`; ancestrais graváveis por outros são recusados até remover a permissão com `chmod o-w <dir>`. Na criação exclusiva inicial do arquivo contador da cota de uploads em spool, `Downloads::open()` também trava o inode explicitamente em `0600` e reverifica descritor e caminho para que ACLs POSIX padrão não ampliem o modo além do dono. Veja [Rebaixamento de Privilégios](/manual/WPI/TCP/TCP_Server_CLI/overview/#rebaixamento-de-privilégios) para a matriz completa de provisionamento.
+
 ### Endpoint de métricas
 
 `metrics:` liga um endpoint embutido que serve as métricas de todos os workers, mescladas, em texto
@@ -719,8 +721,8 @@ $Server->configure(
   HTTP (`Telemetry`), a menos que a aplicação já as tenha ligado. O registro é
   `Observability::$Instance` — instrumentos que a aplicação empurra nele também são exportados.
 - **Os workers se mesclam por arquivos.** Cada worker grava o seu snapshot em
-  `storage/projects/<scope>/observability/<instância>/worker-<pid>.json` quando um projeto está montado
-  (ou `storage/observability/<instância>/worker-<pid>.json` fora de projeto; `0600`, atômico) a cada 5 segundos e quando
+  `projects/<Name>/storage/observability/<instância>/worker-<pid>.json` quando um projeto está montado
+  (sempre ignorando `BOOTGLY_STORAGE_DIR`, ou `storage/observability/<instância>/worker-<pid>.json` fora de projeto; `0600`, atômico) a cada 5 segundos e quando
   para; o master cria esse diretório (`0700`) antes do fork, se recusa a iniciar quando ele é um link,
   pertence a outro usuário ou está aberto a outros, e o remove numa parada ordenada. Um scrape mescla
   o registro ao vivo do worker que responde — gravado antes no próprio arquivo, então o próximo

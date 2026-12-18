@@ -27,7 +27,7 @@ The command keeps its files in three places:
 - the migrations in `<project>/database/migrations/`, a folder `create` makes on demand;
 - the history in the `_bootgly_migrations` table of that database — the CLI always uses this
   name (see **[The history table](/manual/ADI/Databases/SQL/Schema/Migrations/overview/#the-history-table)**);
-- the lock in `storage/locks/migrations/<name>.lock` in the kit, with a `/` of the project name
+- the lock in `projects/<Name>/storage/locks/migrations/<name>.lock`, with a `/` of the project name
   written as `~` (`Demo~Blog.lock`) and a `.guard` file beside it that stays after each run.
 
 ## 2. Create a migration

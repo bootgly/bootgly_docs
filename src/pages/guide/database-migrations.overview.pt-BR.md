@@ -27,7 +27,7 @@ O comando guarda os arquivos dele em três lugares:
 - as migrations em `<project>/database/migrations/`, uma pasta que o `create` cria sob demanda;
 - o histórico na tabela `_bootgly_migrations` desse banco — a CLI sempre usa esse nome (veja
   **[A tabela de histórico](/manual/ADI/Databases/SQL/Schema/Migrations/overview/#a-tabela-de-histórico)**);
-- o lock em `storage/locks/migrations/<name>.lock` no kit, com uma `/` do nome do projeto escrita
+- o lock em `projects/<Name>/storage/locks/migrations/<name>.lock`, com uma `/` do nome do projeto escrita
   como `~` (`Demo~Blog.lock`) e um arquivo `.guard` ao lado, que continua lá depois de cada
   execução.
 

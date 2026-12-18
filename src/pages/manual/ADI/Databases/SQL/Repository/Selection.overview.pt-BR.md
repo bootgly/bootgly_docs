@@ -201,7 +201,9 @@ modos literais — `Matches::Contains`, `Matches::ContainsInsensitive`, `Matches
 `Matches::StartsWithInsensitive`, `Matches::EndsWith` e `Matches::EndsWithInsensitive` — que
 escapam `!`, `%` e `_` com `!` automaticamente e emitem `ESCAPE '!'` no PostgreSQL, MySQL e SQLite
 (preservando `\` literal independentemente de `NO_BACKSLASH_ESCAPES` no MySQL ou
-`standard_conforming_strings` no PostgreSQL, e usando `LOWER(...) LIKE LOWER(...) ESCAPE '!'` nos
+`standard_conforming_strings` no PostgreSQL, omitindo `LOWER()` no MySQL para que collations `_ci`
+preservem índices B-Tree — colunas `_cs`/`_bin` seguem sensíveis a maiúsculas sem `COLLATE`
+explícito ou expressão em minúsculas — e usando `LOWER(...) LIKE LOWER(...) ESCAPE '!'` nos
 modos `*Insensitive` do SQLite para continuar insensível a maiúsculas mesmo com
 `PRAGMA case_sensitive_like = ON`).
 `Matches::Like` (o padrão) e `Matches::Insensitive` recebem um padrão `LIKE` cru (`%` para qualquer

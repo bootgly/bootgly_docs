@@ -49,7 +49,9 @@ Queues::dispatch(SendEmail::class, $payload, 'emails');             // a named q
 
 `dispatch()` builds the `Job`, enqueues it and returns it — a quick local write (File) or one
 Redis round-trip. It never blocks the HTTP event loop: the slow part runs later in the worker
-process.
+process. If the backing driver fails to enqueue the job (`enqueue()` returns `false`), both
+`WPI\Queues::dispatch()` and `WPI\Services\Mail::dispatch()` throw `RuntimeException` instead of
+silently returning an unqueued `Job` (`Queues::push(): bool` stays unchanged).
 
 Already hold a `Job`? Push it directly:
 
@@ -193,7 +195,7 @@ Queues::push($Job, 'emails');
 
 | Driver | Setup | Scope | Best for |
 |---|---|---|---|
-| **File** (default) | none | one host | zero-config, single host; atomic-rename claim under `storage/projects/<scope>/queues/<name>/` (or `storage/queues/<name>/` unmounted) |
+| **File** (default) | none | one host | zero-config, single host; atomic-rename claim under `projects/<Name>/storage/queues/<name>/` (or `storage/queues/<name>/` unmounted) |
 | **Redis** | a Redis server | cross-host | many workers / hosts; atomic Lua (`EVAL`) transitions keyed by unique `<seq>:<id>` claim token under `<scope>:queue:<name>` |
 | **Sync** | none | in-process | tests and local verification; executes jobs synchronously inside `enqueue()` without disk or Redis |
 
@@ -203,8 +205,8 @@ When a project is mounted (`Project::mount()`), queue storage is isolated automa
 `Bootgly\ABI\Context` — two projects in the same kit using the same queue name (e.g. `default`)
 never share jobs:
 
-- **File driver** — resolves its default `path` to `storage/projects/<scope>/queues/<name>/{ready,reserved,failed}/`
-  (`storage/queues/<name>/...` when unmounted).
+- **File driver** — resolves its default `path` to `projects/<Name>/storage/queues/<name>/{ready,reserved,failed}/`
+  (always ignoring `BOOTGLY_STORAGE_DIR`; `storage/queues/<name>/...` when unmounted).
 - **Redis driver** — qualifies its default `prefix` through `Context::qualify()` (`<scope>:`),
   producing keys `<scope>:queue:<name>` (plus `:reserved`, `:payloads`, `:seq`, and `:failed`) so
   multiple projects can safely share one Redis instance and logical database.
@@ -251,6 +253,11 @@ and a fresh sequence number).
   `RuntimeException`). The Redis driver atomically quarantines undecodable or mismatched payloads
   into `<key>:failed` and throws `RuntimeException` instead of cycling them between `ready` and
   `reserved`.
+- **Fail-loud dispatch and directory preparation**: `WPI\Queues::dispatch()` and
+  `WPI\Services\Mail::dispatch()` throw `RuntimeException` whenever `enqueue()`/`push()` returns
+  `false` (`Queues::push(): bool` keeps its boolean contract). On the File driver, `prepare()`
+  throws `RuntimeException` when directory creation fails (e.g. unwritable parent or file obstacle)
+  and includes `Context::$reason` when project storage ancestor validation refuses a path.
 - **Fail-loud worker transitions**: on both the File and Redis drivers, `complete()`, `release()`,
   and `bury()` return real booleans — returning `false` when the job's reservation was already lost
   or reclaimed by visibility-timeout recovery (so a stale worker never duplicates a dead-letter
@@ -316,7 +323,7 @@ Emitter::$Instance->listen(Events::Failed,    function (Emission $E) {
 ## Security
 
 The job store is a **trust boundary**: only your app should be able to write to
-`storage/projects/<scope>/queues/` (or `storage/queues/` when unmounted) or the Redis instance —
+`projects/<Name>/storage/queues/` (ignoring `BOOTGLY_STORAGE_DIR`; `storage/queues/` when unmounted) or the Redis instance —
 protect them with filesystem and network permissions. As defense in depth, the drivers deserialize
 stored jobs with `allowed_classes` restricted to `Job` (so a tampered payload can never trigger an
 object-injection gadget), and the worker refuses to instantiate a handler that is not a declared
@@ -348,8 +355,7 @@ never appears as a stack-trace argument. See [Redaction](/manual/Bootgly/essenti
   `register(name, class)` plugs in a custom driver. All implement `Queues\Driver`.
 - **Enums** — `Queues\Backoffs` (`Fixed`, `Linear`, `Exponential`) and `Queues\Events`
   (`Dispatch`, `Processed`, `Failed`, implementing `Observing`).
-- **WPI adapter** — the `Bootgly\WPI\Queues` facade (`dispatch()`, `push()`, `boot()`) over
-  `WPI\Queues\Messenger`.
+- **WPI adapter** — the `Bootgly\WPI\Queues` facade (`dispatch()` — throws `RuntimeException` on enqueue failure; `push(): bool` — unchanged; `boot()`) over `WPI\Queues\Messenger`. `WPI\Services\Mail::dispatch()` likewise throws `RuntimeException` when `Queues::push()` returns `false`.
 - **Layering** — `ACI\Queues` depends only on `ABI` and earlier `ACI` roots (`Events`,
   `Process`); the CLI worker and the `WPI\Queues` adapter consume it — zero `ACI → WPI`
   dependency.

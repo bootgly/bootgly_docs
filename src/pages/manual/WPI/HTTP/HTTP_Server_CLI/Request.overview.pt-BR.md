@@ -204,8 +204,8 @@ $Request->files; // Array ( [file_name] => file_attributes )
 `type` é o `Content-Type` da part como o cliente o enviou (sem os espaços das pontas) — uma
 dica, nunca uma prova: qualquer coisa pode se declarar `image/png`. Para aceitar um arquivo pelo que ele
 realmente é, valide-o com a [regra `MIME`](/manual/ADI/Validators/overview/#mime), que
-inspeciona os bytes. `tmp_name` fica em `Context::upload()` — `storage/projects/<scope>/temp/files/downloaded/`
-quando um projeto está montado, ou `BOOTGLY_UPLOADS_DIR` (`BOOTGLY_STORAGE_DIR . 'temp/files/downloaded/'`)
+inspeciona os bytes. `tmp_name` fica em `Context::upload()` — `projects/<Name>/storage/temp/files/downloaded/`
+quando um projeto está montado (sempre ignorando `BOOTGLY_STORAGE_DIR`), ou `BOOTGLY_UPLOADS_DIR` (`BOOTGLY_STORAGE_DIR . 'temp/files/downloaded/'`)
 fora de projeto — uma pasta que pertence ao servidor daquele projeto (subir outro projeto limpa
 apenas o próprio diretório de staging): persista o upload com `store()`
 antes de a requisição terminar. Numa inicialização como root com um `user` de runtime, o servidor
@@ -663,12 +663,12 @@ Request::$maxRanges = 0;
 
 `Session`: o objeto de sessão, inicializado sob demanda e persistido pelo handler configurado (baseado em cache, driver `file` por padrão).
 
-Por padrão, projetos montados isolam seu armazenamento de sessões sob `storage/projects/<scope>/sessions/`
-(`Context::locate('sessions')`) — registros em `sessions/cache` ao lado da chave de sessão
+Por padrão, projetos montados isolam seu armazenamento de sessões sob `projects/<Name>/storage/sessions/`
+(`Context::locate('sessions')`, sempre ignorando `BOOTGLY_STORAGE_DIR`) — registros em `sessions/cache` ao lado da chave de sessão
 `sessions/.cache.key` (ou `sessions/.secret` no handler File), com o contexto HMAC e qualquer
 segmento SysV padrão derivados de `Context::identify()` para que projetos no mesmo kit nunca
 compartilhem chaves nem registros de sessão. Fora de um projeto montado os caminhos resolvem para
-`storage/sessions/cache` e `storage/sessions/.cache.key`. Os dois diretórios são criados só para o dono (`0700`), e nenhum deles pode ser um link, gravável pelo grupo ou por todos, ou pertencer a outro usuário — seja a chave gerenciada ou um `secret` explícito —, então um processo que não é dono deles (o root, sobre o diretório que uma inicialização como root entregou ao usuário de runtime dos workers) recusa o armazenamento em vez de ler ou escrever por ele. Versões anteriores guardavam os registros em `storage/cache`: uma atualização começa com o armazenamento vazio, então cada visitante entra de novo uma vez, e as entradas `session:` antigas que ficam em `storage/cache` podem ser apagadas. Para manter os registros em outro lugar, informe um `path` próprio ao handler.
+`storage/sessions/cache` e `storage/sessions/.cache.key`. Os dois diretórios são criados só para o dono (`0700`), e nenhum deles pode ser um link, gravável pelo grupo ou por todos, ou pertencer a outro usuário — seja a chave gerenciada ou um `secret` explícito —, então um processo que não é dono deles (o root, sobre o diretório que uma inicialização como root entregou ao usuário de runtime dos workers) recusa o armazenamento em vez de ler ou escrever por ele. Versões anteriores guardavam os registros em `storage/cache` (e depois em `storage/projects/<scope>/sessions/`): uma atualização começa com o armazenamento vazio, então cada visitante entra de novo uma vez, e as entradas `session:` antigas que ficam em `storage/cache` podem ser apagadas. Para manter os registros em outro lugar, informe um `path` próprio ao handler.
 
 ```php
 $Request->Session; // Session object
@@ -687,7 +687,7 @@ A política de sessão vive nos statics de `Session`. Declare-a no boot, antes d
 ```php
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\Request\Session;
 
-Session::$name = 'SID';                // cookie name (default `PHPSID`)
+Session::$name = 'SID';                // explicit cookie name override (default `'PHPSID'`; mounted projects resolve to `PHPSID_<hash8>`)
 Session::$lifetime = 604800;           // seconds a record may stay idle before GC purges it
 Session::$cookieLifetime = 604800;     // cookie Max-Age in seconds; 0 = browser-session cookie
 Session::$cookiePath = '/';
@@ -698,6 +698,8 @@ Session::$secure = true;               // false only for HTTP-only development
 Session::$httpOnly = true;
 Session::$sameSite = 'Lax';            // or 'Strict'
 ```
+
+Quando `Session::$name` fica no padrão `'PHPSID'`, `Session::resolve()` acrescenta um sufixo SHA-256 determinístico de 8 caracteres hexadecimais derivado de `Context::identify()` em projetos montados (`PHPSID_<hash8>`) para que projetos irmãos no mesmo host nunca sobrescrevam o cookie de sessão um do outro. Uma sobrescrita explícita de `Session::$name` é preservada intacta, e processos sem projeto montado mantêm `'PHPSID'`. Renomear ou mover um projeto altera `Context::identify()` e, portanto, rotaciona o nome padrão do cookie.
 
 Com o handler Cache, `Session::$lifetime` também é o TTL de cada registro e precisa ser de pelo menos 1 segundo: um valor menor faz todo save e touch lançar `InvalidArgumentException` em vez de gravar uma sessão que nunca expira.
 
@@ -966,3 +968,9 @@ public function save (): void
 ```
 
 Persiste a sessão pelo handler configurado, ou destrói o registro quando `flush()` a esvaziou. O servidor já o chama em todos os pontos de gravação do ciclo do request, então um handler raramente precisa; ele retorna de imediato quando nada mudou ou quando não há handler configurado.
+
+```php
+public static function resolve (): string
+```
+
+Resolve o nome ativo do cookie de sessão. Retorna `PHPSID_<hash8>` (os 8 primeiros caracteres hexadecimais de `hash('sha256', Context::identify())`) quando um projeto está montado e `Session::$name` continua sendo `'PHPSID'`, preservando sobrescritas explícitas de `Session::$name` e retornando `'PHPSID'` fora de projeto.

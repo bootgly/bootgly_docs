@@ -112,10 +112,14 @@ curl -i -X DELETE http://localhost:8080/mcp -H 'Mcp-Session-Id: 4f0c5b8e2d7a91c3
   client opens and never uses leave the store within a minute.
 
 Sessions live in an ABI **[Cache](/guide/cache/overview/)**. By default it is a 1 MiB
-shared-memory segment of their own on the host (the `shared` driver, keys prefixed `mcp:`) —
-never the segment other caches such as RateLimit share — so a session opened on one worker is
-resumed on any other worker of the same host. When the workers span several hosts,
-give the transport a Cache they all reach:
+shared-memory segment of their own on the host (the `shared` driver, segment derived from
+`Bootgly\ABI\Context::identify()` — falling back to `BOOTGLY_WORKING_DIR` / `__DIR__` — and the
+effective UID, keys prefixed with `Context::qualify('mcp:')` so mounted projects get `<scope>:mcp:`) —
+never the segment other caches such as RateLimit share, and never shared across sibling projects or
+runtime users — so a session opened on one worker is resumed on any other worker of the same host
+and project. The internal sweep-throttle segment (`Stamps`) is also keyed by project context and
+effective UID (plus the session store's driver, segment, and prefix). When the workers span several
+hosts, give the transport a Cache they all reach:
 
 ```php
 use Bootgly\ABI\Resources\Cache;
@@ -594,7 +598,9 @@ public function __construct (
 
 Creates the transport for one server core. `$origins` are the browser origins allowed to call
 (`scheme://host[:port]`, normalized to lowercase without a trailing slash); `$Cache` is the
-session store (by default a `shared` Cache on a 1 MiB segment of its own, keys prefixed `mcp:`);
+session store (by default a `shared` Cache on a 1 MiB segment of its own derived from
+`Context::identify()` and effective UID, keys prefixed with `Context::qualify('mcp:')`; the internal
+sweep-throttle segment is isolated by the same project context and effective UID);
 `$TTL` the seconds a session survives without a request (an open listening stream counts as one;
 each renewal grants at least 15 while `GET` streams are enabled; a session not resumed yet lasts
 at most 60); `$body` the largest request body in bytes;

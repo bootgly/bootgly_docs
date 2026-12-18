@@ -184,8 +184,8 @@ Where an opted-in logger's records land, per server mode:
 > [!NOTE]
 > **Daemon is never a silent black hole.** When a server daemonizes with `Logger::$Sinks` still
 > unset, it installs the default sink — `File(Context::locate('logs/{channel}.log'))`
-> (`storage/projects/<scope>/logs/{channel}.log` when a project is mounted, or
-> `storage/logs/{channel}.log` when unmounted) — and a
+> (`projects/<Name>/storage/logs/{channel}.log` when a project is mounted, ignoring
+> `BOOTGLY_STORAGE_DIR`, or `storage/logs/{channel}.log` when unmounted) — and a
 > NOTICE saying so is the first record `start()` writes. A project that registered its own sinks is
 > never touched (`??=` semantics), and the default stands in only until `start()`: a sink registered
 > in between — the Web platform's `App` pushes its own `File` sink at that very path — takes its

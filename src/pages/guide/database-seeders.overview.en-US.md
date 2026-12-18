@@ -109,7 +109,7 @@ transaction opens, so a seeder is free to read the database to decide what to wr
 and not undone when a returned query fails. Seeders run in filename order, and the first one
 that fails stops the run: the seeders before it stay applied.
 
-A local seeders lock, `storage/locks/seeders/<name>.lock` (`/` in a nested project's name
+A local seeders lock, `projects/<Name>/storage/locks/seeders/<name>.lock` (`/` in a nested project's name
 becomes `~`), plus a dialect advisory lock on PostgreSQL and MySQL stops overlapping runs: a
 second `seed run` fails at once with `Seeder lock is already active.` or
 `Seeder advisory lock is already active.` instead of waiting, and a lock left by a process that

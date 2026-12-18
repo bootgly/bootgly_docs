@@ -49,7 +49,7 @@ A validação `HTTP-01` sempre chega por HTTP puro na porta 80, então o servido
 ```php
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\ACME_Client\Challenges;
 
-Challenges::configure('/caminho/para/storage/security/tls/challenges/');
+Challenges::configure('/caminho/para/projects/<Name>/storage/security/tls/challenges/');
 ```
 
   Com isso definido, essa instância responde `/.well-known/acme-challenge/` antes de qualquer middleware ou rota — nada que você configure quebra uma validação.
@@ -116,12 +116,13 @@ O repositório traz esse cenário exato como suite opt-in: `BOOTGLY_ACME_E2E=1 b
 
 ## Armazenamento
 
-Por padrão, projetos montados isolam o estado ACME em `storage/projects/<scope>/security/tls/`
-(`Context::locate('security/tls/')`; ou `storage/security/tls/` fora de projeto, sobrescrevível
-via `path:`), PEM puro protegido por permissões de arquivo — inspecionável com `openssl x509` e portável para outras ferramentas:
+Por padrão, projetos montados isolam o estado ACME em `projects/<Name>/storage/security/tls/`
+(`Context::locate('security/tls/')`, sempre ignorando `BOOTGLY_STORAGE_DIR`; `storage/security/tls/`
+fora de projeto, sobrescrevível via `path:`), PEM puro protegido por permissões de arquivo —
+inspecionável com `openssl x509` e portável para outras ferramentas:
 
 ```text
-storage/projects/<scope>/security/tls/   (ou storage/security/tls/ fora de projeto)
+projects/<Name>/storage/security/tls/   (ou storage/security/tls/ fora de projeto)
 ├── account/{ca-host}-{service}/    ← chave da conta (0600) + URL registrada —
 │                                      uma por SERVIÇO ACME (URL completa do directory)
 ├── certificates/{domain}-{id128}/  ← um store por identidade de configuração
@@ -134,6 +135,8 @@ storage/projects/<scope>/security/tls/   (ou storage/security/tls/ fora de proje
 ```
 
 O sufixo `{id128}` (128 bits do digest de identidade) e o manifest carregam uma **identidade de configuração** (o conjunto SAN ordenado e deduplicado mais a URL do directory ACME): adicionar um domínio ou trocar de CA nunca reusa silenciosamente um certificado emitido para outra configuração — e o label legível do domínio é truncado, então até um hostname máximo de 253 bytes nunca estoura os limites de nome do filesystem. Installs são validados antes do commit do manifest — correspondência certificado/chave, cada bloco da chain parseado, janela de validade e cobertura SAN; o snapshot de credencial é tudo-ou-nada (um certificado cuja chave sumiu nunca é servido).
+
+**POSIX ACLs e ancestrais compartilhados.** POSIX ACLs padrão em um diretório pai podem sobrescrever `umask(0077)` na criação exclusiva do arquivo, portanto tanto `ACME_Client\Account` (chave da conta e URL registrada) quanto `ACME_Client\Challenges` (tokens HTTP-01) verificam o inode regular recém-criado (`fstat()`/`lstat()`, `nlink === 1`, mesmo device/inode, sem symlink), restringem suas permissões para `0600` via `chmod()` e reverificam antes de gravar qualquer byte de credencial ou token — falhando explicitamente se o selamento falhar (`Account` lança `RuntimeException`; `Challenges::save()` retorna `false`). Diretórios ancestrais graváveis pelo grupo sem o sticky bit são recusados na validação; defina o sticky bit com `chmod +t <dir>` (`1775`), ou remova a escrita do grupo com `chmod g-w <dir>`.
 
 Wildcards não são suportados — exigem o challenge `DNS-01` (adiado; só `HTTP-01` por enquanto). Use SANs explícitos: `domains: ['example.com', 'www.example.com', 'api.example.com']`.
 
@@ -160,7 +163,7 @@ public function __construct (
 )
 ```
 
-Valida toda a configuração na construção (`InvalidArgumentException` em qualquer valor inválido — configuração errada nunca chega à CA). `domains` é o conjunto SAN; `domains[0]` é o Common Name e nomeia o diretório do certificado. `directory` sobrescreve `staging`. `path` sobrescreve o diretório base de armazenamento TLS (padrão `Context::locate('security/tls/')` — `storage/projects/<scope>/security/tls/` quando um projeto está montado, ou `storage/security/tls/` fora de projeto). `threshold` é o gatilho de renovação em dias restantes (1–89). `bits` dimensiona as chaves RSA de conta e certificado (≥ 2048). `agreement` é o aceite dos Termos de Serviço da RFC 8555 — configurar o Auto-TLS já o implica (modelo Caddy), então o default é `true` e passar `false` lança exceção. `port` é a porta de validação HTTP-01 em que a CA conecta. `verify` controla a verificação TLS do peer em direção ao directory ACME. `challenges` sobrescreve o diretório de tokens HTTP-01 — instâncias que compartilham uma porta de validação devem apontar para o mesmo spool. `options` são opções extras de contexto SSL mescladas no contexto do socket do servidor (opções explícitas vencem os valores gerenciados) — exceto as chaves seletoras de credencial `local_cert`, `local_pk`, `passphrase` e `SNI_server_certs`, que são gerenciadas pelo Auto-TLS e rejeitadas na construção: nenhuma opção aceita pode servir um certificado fora da geração validada e confirmada. `authorities` lista origens `https://` extras (sem path, query, credenciais ou fragment) confiáveis para endpoints ACME delegados pela CA — a origem do próprio directory já é confiável. `allowPrivate` é o opt-in explícito para alcançar uma CA privada ou de teste (cada origem ainda fixa o primeiro IP resolvido).
+Valida toda a configuração na construção (`InvalidArgumentException` em qualquer valor inválido — configuração errada nunca chega à CA). `domains` é o conjunto SAN; `domains[0]` é o Common Name e nomeia o diretório do certificado. `directory` sobrescreve `staging`. `path` sobrescreve o diretório base de armazenamento TLS (padrão `Context::locate('security/tls/')` — `projects/<Name>/storage/security/tls/` quando um projeto está montado, ignorando `BOOTGLY_STORAGE_DIR`, ou `storage/security/tls/` fora de projeto). `threshold` é o gatilho de renovação em dias restantes (1–89). `bits` dimensiona as chaves RSA de conta e certificado (≥ 2048). `agreement` é o aceite dos Termos de Serviço da RFC 8555 — configurar o Auto-TLS já o implica (modelo Caddy), então o default é `true` e passar `false` lança exceção. `port` é a porta de validação HTTP-01 em que a CA conecta. `verify` controla a verificação TLS do peer em direção ao directory ACME. `challenges` sobrescreve o diretório de tokens HTTP-01 — instâncias que compartilham uma porta de validação devem apontar para o mesmo spool. `options` são opções extras de contexto SSL mescladas no contexto do socket do servidor (opções explícitas vencem os valores gerenciados) — exceto as chaves seletoras de credencial `local_cert`, `local_pk`, `passphrase` e `SNI_server_certs`, que são gerenciadas pelo Auto-TLS e rejeitadas na construção: nenhuma opção aceita pode servir um certificado fora da geração validada e confirmada. `authorities` lista origens `https://` extras (sem path, query, credenciais ou fragment) confiáveis para endpoints ACME delegados pela CA — a origem do próprio directory já é confiável. `allowPrivate` é o opt-in explícito para alcançar uma CA privada ou de teste (cada origem ainda fixa o primeiro IP resolvido).
 
 ```php
 public function check (): bool

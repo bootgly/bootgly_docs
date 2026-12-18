@@ -186,7 +186,7 @@ One log line per request, on its own channel — the access log the server itsel
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\AccessLog;
 
 new AccessLog(
-   channel: 'HTTP.Server.CLI.access', // Log channel → storage/projects/<scope>/logs/HTTP.Server.CLI.access.log when mounted (default)
+   channel: 'HTTP.Server.CLI.access', // Log channel → projects/<Name>/storage/logs/HTTP.Server.CLI.access.log when mounted (default)
    header: 'X-Request-Id',            // Response header the request id is read back from; null = no id (default: 'X-Request-Id')
    query: false,                      // Keep the query string in the logged target (default: false)
    Formatter: null                    // fn (array $entry): string — your own line (default: the line below)
@@ -517,7 +517,7 @@ $Redis = new Cache([
 new RateLimit(limit: 60, window: 60, scope: 'public-api', Cache: $Redis);
 ```
 
-**Per-project isolation & fail-fast startup.** When a project is mounted (`Project::mount()`), the default `shared` store automatically derives a distinct SysV segment per project, storage root, and effective UID (`Bootgly\ABI\Context::identify()`), and qualifies both its default cache prefix (`<scope>:ratelimit:`) and policy scope hash through `Context::qualify()`. Multiple projects and distinct Linux runtime users in one kit therefore never collide on SysV segments or quota buckets. On construction with the default `shared` store, non-root processes verify the SysV store eagerly via `probe()` so missing extensions (`ext-sysvshm`, `ext-sysvsem`) or SysV ownership/permission/attach mismatches throw `RuntimeException` at startup instead of surfacing as HTTP `500` on the first live request; for root-launched servers (a root master registering global middlewares before `fork()` and privilege drop), the constructor checks `ext-sysvshm`/`ext-sysvsem` immediately while deferring SysV attach to `RateLimit::verify()`, which `HTTP_Server_CLI` invokes automatically after worker demotion (or directly at startup when `user: null`) before serving live traffic. Call `$RateLimit->probe()` explicitly whenever you want to preflight an injected `shared` store.
+**Per-project isolation & fail-fast startup.** Register and construct `RateLimit` at **server boot** (before forking workers) — never lazily inside per-request worker route closures. When a project is mounted (`Project::mount()`), the default `shared` store automatically derives a distinct SysV segment per project, project-local storage root (`projects/<Name>/storage/`), and effective UID (`Bootgly\ABI\Context::identify()`), and qualifies both its default cache prefix (`<scope>:ratelimit:`) and policy scope hash through `Context::qualify()`. Multiple projects and distinct Linux runtime users in one kit therefore never collide on SysV segments or quota buckets. On construction with the default `shared` store, non-root processes verify the SysV store eagerly via `probe()` so missing extensions (`ext-sysvshm`, `ext-sysvsem`), SysV ownership/permission/attach mismatches, or exhausted segment capacity throw `RuntimeException` at startup instead of surfacing as HTTP `500` on the first live request; for root-launched servers (a root master registering global middlewares before `fork()` and privilege drop), the constructor checks `ext-sysvshm`/`ext-sysvsem` immediately while deferring SysV attach and probing to `RateLimit::verify()`, which `HTTP_Server_CLI` invokes automatically after worker demotion (or directly at startup when `user: null`) before serving live traffic. Call `$RateLimit->probe()` explicitly during startup whenever you inject a custom `shared` store.
 
 > [!NOTE]
 > **Namespace migration.** Upgrading from legacy counters without policy scopes starts fresh counters once. During a mixed-version rolling deployment, old and new workers do not share one quota; drain the old workers or otherwise account for that temporary split. After the migration, use explicit scopes wherever quota continuity must survive source movement or rolling releases.
@@ -865,7 +865,7 @@ Probes every default `shared` instance whose SysV attach was deferred while cons
 public function probe (): void
 ```
 
-Eagerly attaches and verifies the counter store before serving live requests. When backed by `Cache\Drivers\Shared`, delegates to `Shared::probe()` so missing extensions and SysV owner/permission/attach errors surface as `RuntimeException` at startup; no-op for other cache drivers.
+Eagerly attaches and verifies the counter store before serving live requests. When backed by `Cache\Drivers\Shared`, delegates to `Shared::probe()` — which attaches the segment/semaphore and performs a non-destructive write+remove capacity check in a dedicated probe band (attempting one expired-entry `reclaim()` before throwing `RuntimeException` with `CAPACITY_ERROR`) — so missing extensions, SysV owner/permission/attach errors and exhausted segments surface at startup; no-op for other cache drivers.
 
 ```php
 public private(set) null|Closure $Fallback

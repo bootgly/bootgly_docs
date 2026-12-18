@@ -51,7 +51,9 @@ Queues::dispatch(SendEmail::class, $payload, 'emails');             // uma fila 
 
 `dispatch()` constrói o `Job`, enfileira e o retorna — uma escrita local rápida (File) ou um
 round-trip no Redis. Nunca bloqueia o event loop HTTP: a parte lenta roda depois, no processo
-worker.
+worker. Se o driver subjacente falhar ao enfileirar (`enqueue()` retornar `false`), tanto
+`WPI\Queues::dispatch()` quanto `WPI\Services\Mail::dispatch()` lançam `RuntimeException` em vez de
+devolver silenciosamente um `Job` não enfileirado (`Queues::push(): bool` permanece inalterado).
 
 Já tem um `Job`? Empurre direto:
 
@@ -196,7 +198,7 @@ Queues::push($Job, 'emails');
 
 | Driver | Setup | Escopo | Melhor para |
 |---|---|---|---|
-| **File** (padrão) | nenhum | um host | sem config, host único; reivindicação por rename atômico em `storage/projects/<scope>/queues/<name>/` (ou `storage/queues/<name>/` desmontado) |
+| **File** (padrão) | nenhum | um host | sem config, host único; reivindicação por rename atômico em `projects/<Name>/storage/queues/<name>/` (ou `storage/queues/<name>/` desmontado) |
 | **Redis** | um servidor Redis | cross-host | muitos workers / hosts; transições atômicas em Lua (`EVAL`) indexadas por token único `<seq>:<id>` em `<scope>:queue:<name>` |
 | **Sync** | nenhum | em processo | testes e verificação local; executa jobs sincronamente dentro de `enqueue()` sem disco nem Redis |
 
@@ -206,8 +208,8 @@ Quando um projeto está montado (`Project::mount()`), o armazenamento de filas �
 automaticamente por meio de `Bootgly\ABI\Context` — dois projetos no mesmo kit usando o mesmo nome
 de fila (ex.: `default`) nunca compartilham jobs:
 
-- **Driver File** — resolve o `path` padrão para `storage/projects/<scope>/queues/<name>/{ready,reserved,failed}/`
-  (`storage/queues/<name>/...` quando desmontado).
+- **Driver File** — resolve o `path` padrão para `projects/<Name>/storage/queues/<name>/{ready,reserved,failed}/`
+  (sempre ignorando `BOOTGLY_STORAGE_DIR`; `storage/queues/<name>/...` quando desmontado).
 - **Driver Redis** — qualifica o `prefix` padrão por meio de `Context::qualify()` (`<scope>:`),
   produzindo as chaves `<scope>:queue:<name>` (além de `:reserved`, `:payloads`, `:seq` e `:failed`)
   para que vários projetos compartilhem com segurança a mesma instância e banco lógico do Redis.
@@ -257,6 +259,12 @@ disponibilidade e um novo número de sequência).
   de arquivos (lança `RuntimeException`). O driver Redis coloca atomicamente em quarentena payloads
   indecodificáveis ou incompatíveis em `<key>:failed` e lança `RuntimeException` em vez de alternar
   entre `ready` e `reserved`.
+- **Despacho e preparação de diretórios fail-loud**: `WPI\Queues::dispatch()` e
+  `WPI\Services\Mail::dispatch()` lançam `RuntimeException` sempre que `enqueue()`/`push()` retorna
+  `false` (`Queues::push(): bool` mantém seu contrato booleano). No driver File, `prepare()` lança
+  `RuntimeException` quando a criação do diretório falha (ex.: diretório pai sem escrita ou arquivo
+  no caminho) e inclui `Context::$reason` quando a validação dos ancestrais do storage recusa o
+  caminho.
 - **Transições fail-loud no worker**: tanto no driver File quanto no Redis, `complete()`,
   `release()` e `bury()` retornam booleanos reais — devolvendo `false` quando a reserva do job foi
   perdida ou recuperada pelo *visibility timeout* (assim um worker obsoleto nunca duplica uma
@@ -323,7 +331,7 @@ Emitter::$Instance->listen(Events::Failed,    function (Emission $E) {
 ## Segurança
 
 O armazenamento de jobs é uma **fronteira de confiança**: só a sua aplicação deve conseguir
-escrever em `storage/projects/<scope>/queues/` (ou `storage/queues/` quando desmontado) ou no
+escrever em `projects/<Name>/storage/queues/` (ignorando `BOOTGLY_STORAGE_DIR`; `storage/queues/` quando desmontado) ou no
 servidor Redis — proteja-os com permissões de sistema de arquivos e de rede. Como defesa em
 profundidade, os drivers desserializam os jobs armazenados com `allowed_classes` restrito a `Job`
 (assim um payload adulterado nunca dispara um gadget de object-injection), e o worker se recusa a
@@ -356,8 +364,7 @@ aparece como argumento de stack trace. Veja [Redação](/manual/Bootgly/essentia
   `register(name, class)` pluga um driver custom. Todos implementam `Queues\Driver`.
 - **Enums** — `Queues\Backoffs` (`Fixed`, `Linear`, `Exponential`) e `Queues\Events`
   (`Dispatch`, `Processed`, `Failed`, implementando `Observing`).
-- **Adaptador WPI** — a facade `Bootgly\WPI\Queues` (`dispatch()`, `push()`, `boot()`) sobre
-  `WPI\Queues\Messenger`.
+- **Adaptador WPI** — a facade `Bootgly\WPI\Queues` (`dispatch()` — lança `RuntimeException` em falha de enfileiramento; `push(): bool` — inalterado; `boot()`) sobre `WPI\Queues\Messenger`. `WPI\Services\Mail::dispatch()` também lança `RuntimeException` quando `Queues::push()` retorna `false`.
 - **Camadas** — `ACI\Queues` depende apenas da `ABI` e de raízes `ACI` anteriores (`Events`,
   `Process`); o worker CLI e o adaptador `WPI\Queues` o consomem — zero dependência `ACI → WPI`.
 

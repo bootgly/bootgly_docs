@@ -267,7 +267,7 @@ $Query = $Database
 -- PostgreSQL
 SELECT "id" FROM "products" WHERE "name" ILIKE $1 ESCAPE '!'
 -- MySQL
-SELECT `id` FROM `products` WHERE LOWER(`name`) LIKE LOWER(?) ESCAPE '!'
+SELECT `id` FROM `products` WHERE `name` LIKE ? ESCAPE '!'
 -- SQLite
 SELECT "id" FROM "products" WHERE LOWER("name") LIKE LOWER(?1) ESCAPE '!'
 ```
@@ -278,19 +278,22 @@ case-insensitive forms:
 | Mode | Bound pattern | PostgreSQL | MySQL | SQLite |
 | --- | --- | --- | --- | --- |
 | `Matches::Contains` | `%{escaped}%` | `LIKE $1 ESCAPE '!'` | `LIKE ? ESCAPE '!'` (by collation) | `LIKE ?1 ESCAPE '!'` (ASCII case-insensitive unless `PRAGMA case_sensitive_like = ON`) |
-| `Matches::ContainsInsensitive` | `%{escaped}%` | `ILIKE $1 ESCAPE '!'` | `LOWER(...) LIKE LOWER(?) ESCAPE '!'` | `LOWER(...) LIKE LOWER(?1) ESCAPE '!'` |
+| `Matches::ContainsInsensitive` | `%{escaped}%` | `ILIKE $1 ESCAPE '!'` | `LIKE ? ESCAPE '!'` (by `_ci` collation) | `LOWER(...) LIKE LOWER(?1) ESCAPE '!'` |
 | `Matches::StartsWith` | `{escaped}%` | `LIKE $1 ESCAPE '!'` | `LIKE ? ESCAPE '!'` (by collation) | `LIKE ?1 ESCAPE '!'` |
-| `Matches::StartsWithInsensitive` | `{escaped}%` | `ILIKE $1 ESCAPE '!'` | `LOWER(...) LIKE LOWER(?) ESCAPE '!'` | `LOWER(...) LIKE LOWER(?1) ESCAPE '!'` |
+| `Matches::StartsWithInsensitive` | `{escaped}%` | `ILIKE $1 ESCAPE '!'` | `LIKE ? ESCAPE '!'` (by `_ci` collation) | `LOWER(...) LIKE LOWER(?1) ESCAPE '!'` |
 | `Matches::EndsWith` | `%{escaped}` | `LIKE $1 ESCAPE '!'` | `LIKE ? ESCAPE '!'` (by collation) | `LIKE ?1 ESCAPE '!'` |
-| `Matches::EndsWithInsensitive` | `%{escaped}` | `ILIKE $1 ESCAPE '!'` | `LOWER(...) LIKE LOWER(?) ESCAPE '!'` | `LOWER(...) LIKE LOWER(?1) ESCAPE '!'` |
+| `Matches::EndsWithInsensitive` | `%{escaped}` | `ILIKE $1 ESCAPE '!'` | `LIKE ? ESCAPE '!'` (by `_ci` collation) | `LOWER(...) LIKE LOWER(?1) ESCAPE '!'` |
 
 `ESCAPE '!'` leaves literal `\` intact and works identically across MySQL (both with default
 `sql_mode` and with `NO_BACKSLASH_ESCAPES` / `ANSI`), PostgreSQL (both with
-`standard_conforming_strings = on` and `off`) and SQLite. Both MySQL and SQLite use
+`standard_conforming_strings = on` and `off`) and SQLite. On MySQL, `*Insensitive` literal modes
+and `Matches::Insensitive` omit `LOWER()` and rely on MySQL's default `_ci` column collation so
+B-Tree indexes remain usable; on `_cs` or `_bin` columns, `LIKE` stays case-sensitive unless matched
+with an explicit `COLLATE` clause or lowercase expression. SQLite keeps
 `LOWER(...) LIKE LOWER(...) ESCAPE '!'` for every `*Insensitive` literal mode so case-insensitivity
-holds on MySQL `_cs`/`_bin` collations and on SQLite even when `PRAGMA case_sensitive_like = ON` is
-enabled (where SQLite ignores `COLLATE NOCASE` on `LIKE`). Replaying the same builder across
-dialects (`compile($Dialect)`) never double-escapes the value.
+holds even when `PRAGMA case_sensitive_like = ON` is enabled (where SQLite ignores `COLLATE NOCASE`
+on `LIKE`). Replaying the same builder across dialects (`compile($Dialect)`) never double-escapes
+the value.
 
 When you intentionally supply a raw `LIKE` pattern with wildcards (`%` for any run of characters,
 `_` for a single character), use `Matches::Like` (the default) or `Matches::Insensitive`:
@@ -307,7 +310,7 @@ $Query = $Database
 -- PostgreSQL
 SELECT "id" FROM "users" WHERE "name" ILIKE $1
 -- MySQL
-SELECT `id` FROM `users` WHERE LOWER(`name`) LIKE LOWER(?)
+SELECT `id` FROM `users` WHERE `name` LIKE ?
 -- SQLite
 SELECT "id" FROM "users" WHERE "name" LIKE ?1 COLLATE NOCASE
 ```
@@ -319,7 +322,7 @@ pattern modes, what matches depends on the engine:
 | Mode | PostgreSQL | MySQL | SQLite |
 | --- | --- | --- | --- |
 | `Matches::Like`, the default | case-sensitive | follows the column's collation: MySQL 8's default, `utf8mb4_0900_ai_ci`, ignores case and accents | ignores case for ASCII letters only |
-| `Matches::Insensitive` | ignores case as the column's collation defines it — ASCII letters only under `C` | ignores case, even on a case-sensitive collation | ignores case for ASCII letters only: `é%` does not find `Élise` |
+| `Matches::Insensitive` | ignores case as the column's collation defines it — ASCII letters only under `C` | relies on the column's `_ci` collation (preserves B-Tree indexes); stays case-sensitive on `_cs` / `_bin` columns | ignores case for ASCII letters only: `é%` does not find `Élise` |
 
 In `Matches::Like` and `Matches::Insensitive`, `match()` binds the value verbatim, so a `%` or `_`
 stays a wildcard and no `ESCAPE` clause is emitted. Reach for the six literal modes above whenever
@@ -735,7 +738,9 @@ Appends one text predicate to `WHERE`, compiled by the dialect for `$Match`. For
 modes (`Contains`, `ContainsInsensitive`, `StartsWith`, `StartsWithInsensitive`, `EndsWith`,
 `EndsWithInsensitive`), escapes `!`, `%` and `_` with `!`, wraps with `%` and emits `ESCAPE '!'`
 (leaving literal `\` intact across MySQL `NO_BACKSLASH_ESCAPES` and PostgreSQL
-`standard_conforming_strings`, and using `LOWER(...) LIKE LOWER(...) ESCAPE '!'` on SQLite
+`standard_conforming_strings`, omitting `LOWER()` on MySQL to rely on `_ci` column collations and
+preserve B-Tree indexes — `_cs`/`_bin` columns remain case-sensitive without an explicit `COLLATE`
+or lowercase expression — and using `LOWER(...) LIKE LOWER(...) ESCAPE '!'` on SQLite
 `*Insensitive` even with `PRAGMA case_sensitive_like = ON`); `Like`, `Insensitive` and `Text` bind
 `$value` verbatim. The value must be a string; anything else throws
 `SQL text match value must be a string.`

@@ -50,32 +50,40 @@ apagar, zero jobs até você ativar um (`schedule list` avisa em vez de não imp
 uma string cron crua ou um `Cron` pronto:
 
 ```php
+$Job->repeat(Frequencies::Secondly);             // * * * * * *
 $Job->repeat(Frequencies::Minutely);             // * * * * *
 $Job->repeat(Frequencies::Hourly);               // 0 * * * *
 $Job->repeat(Frequencies::Daily, at: '03:00');   // 0 3 * * *
+$Job->repeat(Frequencies::Daily, at: '03:00:30'); // 30 0 3 * * * (6 campos, sub-minuto)
 $Job->repeat(Frequencies::Weekly, at: '08:30');  // 30 8 * * 0  (domingo)
 $Job->repeat(Frequencies::Monthly);              // 0 0 1 * *
-$Job->repeat('*/5 9-17 * * 1-5');                // string cron crua
+$Job->repeat('*/15 * * * * *');                  // cron cru de 6 campos (a cada 15 segundos)
+$Job->repeat('*/5 9-17 * * 1-5');                // string cron crua de 5 campos
 ```
 
-O motor cron nativo interpreta os cinco campos padrão (`minuto hora dia-do-mês mês
-dia-da-semana`) e suporta `*`, listas (`,`), intervalos (`a-b`) e passos (`*/n`, `a-b/n`).
-Segue a semântica Vixie: quando **ambos** dia-do-mês e dia-da-semana estão restritos, o job
-roda quando **qualquer um** casa.
+O motor cron nativo interpreta expressões de 5 campos (`minuto hora dia-do-mês mês dia-da-semana`)
+e de 6 campos sub-minuto (`segundo minuto hora dia-do-mês mês dia-da-semana`, segundos `0–59`),
+com suporte a `*`, listas (`,`), intervalos (`a-b`) e passos (`*/n`, `a-b/n`). Segue a semântica
+Vixie: quando **ambos** dia-do-mês e dia-da-semana estão restritos, o job roda quando **qualquer um**
+casa. Passar `HH:MM:SS` em `at:` gera uma expressão de 6 campos; omitir `:SS` preserva a saída
+padrão de 5 campos. Em schedules mistos com ao menos um job de 6 campos, `Schedule::tick()`
+deduplica jobs de 5 campos por minuto (`intdiv($timestamp, 60)`), para que rodem no máximo uma
+vez por minuto correspondente mesmo que o tick ocorra após `:00`.
 
 | Frequência | Cron | `at:` |
 |---|---|---|
-| `Minutely` | `* * * * *` | — |
-| `Hourly` | `<m> * * * *` | minuto |
-| `Daily` | `<m> <h> * * *` | `HH:MM` |
-| `Weekly` | `<m> <h> * * 0` | `HH:MM` (domingo) |
-| `Monthly` | `<m> <h> 1 * *` | `HH:MM` (dia 1) |
+| `Secondly` | `* * * * * *` | — |
+| `Minutely` | `* * * * *` (`<s> * * * * *` com `:SS`) | `:SS` opcional |
+| `Hourly` | `<m> * * * *` (`<s> <m> * * * *` com `:SS`) | minuto (ou `HH:MM:SS`) |
+| `Daily` | `<m> <h> * * *` (`<s> <m> <h> * * *` com `:SS`) | `HH:MM` ou `HH:MM:SS` |
+| `Weekly` | `<m> <h> * * 0` (`<s> <m> <h> * * 0` com `:SS`) | `HH:MM` ou `HH:MM:SS` (domingo) |
+| `Monthly` | `<m> <h> 1 * *` (`<s> <m> <h> 1 * *` com `:SS`) | `HH:MM` ou `HH:MM:SS` (dia 1) |
 
 ## Evite sobreposição — `lock()`
 
 Chame `lock()` para que uma execução lenta nunca sobreponha a próxima. O scheduler obtém um
-`flock` exclusivo não-bloqueante em `storage/projects/<scope>/schedule/<id>.lock` (ou
-`storage/schedule/<id>.lock` quando desmontado) antes de despachar; se o lock estiver retido,
+`flock` exclusivo não-bloqueante em `projects/<Name>/storage/schedule/<id>.lock` (ignorando
+`BOOTGLY_STORAGE_DIR`; `storage/schedule/<id>.lock` quando desmontado) antes de despachar; se o lock estiver retido,
 a execução é pulada e um evento `Skipped` (`'overlap'`) é emitido:
 
 ```php
@@ -95,18 +103,22 @@ $Job->recover(Catchups::Once);   // roda uma única recuperação, depois retoma
 ```
 
 O worker chama `Schedule->recover(time())` uma vez na inicialização. Os timestamps da última
-execução são persistidos por job em `storage/projects/<scope>/schedule/state.json` quando
-montado (`storage/schedule/state.json` quando desmontado), para que dois projetos no mesmo kit
+execução são persistidos por job em `projects/<Name>/storage/schedule/state.json` quando
+montado (ignorando `BOOTGLY_STORAGE_DIR`; `storage/schedule/state.json` quando desmontado), para que dois projetos no mesmo kit
 usando o mesmo id de job (como `cleanup`) nunca compartilhem locks nem histórico de catch-up.
 
 **Estado atômico, protegido por lock e com recuperação de corrupção.** Construir `Schedule\State` é
 estritamente somente leitura (nenhum diretório `schedule/` nem arquivo de lock é criado até a
 primeira escrita). Ao gravar, `Schedule\State` cria o diretório de estado sob demanda, serializa
-escritas através de um `flock(LOCK_EX)` exclusivo em `state.json.lock`, relê `state.json` do disco
-como única fonte de verdade para que escritores concorrentes nunca sobrescrevam uns aos outros,
-persiste atomicamente via `ABI\IO\FS\File::replace()` e mantém um backup irmão `state.json.bak`.
-Falhas de diretório, lock ou escrita lançam `RuntimeException` em vez de falhar em silêncio. Se
-`state.json` estiver corrompido em disco, `State` recupera automaticamente a partir de
+escritas através de um `flock(LOCK_EX)` exclusivo em `state.json.lock` (restringindo arquivos de
+lock recém-criados e arquivos temporários de rotação `.seal-<nonce>` para `0600` via
+`fstat()`/`lstat()` + `chmod()` para que POSIX ACLs padrão nunca sobrescrevam `umask(0077)`), relê
+`state.json` do disco como única fonte de verdade para que escritores concorrentes nunca
+sobrescrevam uns aos outros, persiste atomicamente via `ABI\IO\FS\File::replace()` e mantém um
+backup irmão `state.json.bak`. Falhas de diretório, lock, escrita principal e escrita do backup
+lançam `RuntimeException` (incluindo `Context::$reason` em ancestrais inseguros) em vez de falhar em
+silêncio; após uma gravação principal durável, os dados em memória permanecem sincronizados mesmo
+que a gravação de `state.json.bak` falhe. Se `state.json` estiver corrompido em disco, `State` recupera automaticamente a partir de
 `state.json.bak` (registrando um diagnóstico e preservando uma cópia `state.json.corrupt` na próxima
 atualização); quando não existe backup válido, ele registra o erro, preserva o arquivo corrompido e
 lança `RuntimeException` em vez de zerar silenciosamente as linhas de base de `Catchups::Once` para
@@ -119,7 +131,7 @@ ambiente do projeto (configs, i18n, autoloader, procedência de logs) sem rodar 
 de boot, então o servidor de um projeto WPI nunca sobe:
 
 ```bash
-bootgly project App schedule run    # o loop do worker do projeto, alinhado ao minuto
+bootgly project App schedule run    # o loop do worker cron do projeto (minuto ou sub-minuto)
 bootgly project App schedule list   # somente leitura: lista os jobs e próximas execuções (sem criar schedule/ nem locks)
 ```
 
@@ -131,24 +143,26 @@ do worker como sua `instance`, então `logs --instance=<PID>` isola um worker.
 Um `schedule.php` na raiz do kit (sem projeto) segue funcionando com a forma pura:
 
 ```bash
-bootgly schedule run    # inicia o loop do worker alinhado ao minuto
+bootgly schedule run    # inicia o loop do worker cron
 bootgly schedule list   # lista os jobs registrados e a próxima execução
 ```
 
 `schedule run` roda sobre o loop portável [`ACI\Events\Watcher`](/guide/workers/overview/):
-recupera execuções perdidas uma vez e agenda cada tick exatamente para o próximo limite de
-minuto do relógio (zero polling com `sleep()`). Captura `SIGTERM`/`SIGINT`/`SIGQUIT` para
-desligamento gracioso imediato — o minuto em execução termina e o worker para de forma limpa.
-Cada job roda dentro de um `try/catch (\Throwable)`, então um job que falha nunca derruba o
-worker.
+recupera execuções perdidas uma vez e agenda cada tick exatamente para o próximo limite de minuto
+do relógio em schedules de 5 campos — ou para o segundo devido mais próximo entre os jobs
+registrados em schedules sub-minuto de 6 campos (zero polling com `sleep()`). Captura
+`SIGTERM`/`SIGINT`/`SIGQUIT` para desligamento gracioso imediato — o tick em execução termina e o
+worker para de forma limpa. Cada job roda dentro de um `try/catch (\Throwable)`, então um job que
+falha nunca derruba o worker.
 
 ### Recarga ao vivo sem reiniciar
 
 `schedule run` também captura `SIGUSR2` e `SIGHUP` para reler `schedule.php` ao vivo
 (invalidando caches de stat e OPcache antes):
 
-- Quando a recarga tem sucesso, o conjunto ativo de jobs de `Schedule` é substituído na hora,
-  sem downtime.
+- Quando a recarga tem sucesso, o conjunto ativo de jobs de `Schedule` é substituído na hora, sem
+  downtime, e o timer pendente é cancelado e rearmado imediatamente para que transições entre 5 e 6
+  campos entrem em vigor na hora.
 - Quando `schedule.php` lança exceção ou deixa de retornar uma `Closure`, o erro é reportado
   na saída e em `STDERR`, e o agendamento anterior continua rodando intacto.
 
@@ -166,8 +180,9 @@ sudo systemctl reload bootgly-App.schedule.service
 
 ```text
 $ bootgly project App schedule list
-backup    0 3 * * *      next: 2026-06-12 03:00
-cleanup   */5 * * * *    next: 2026-06-11 22:05
+backup      0 3 * * *         next: 2026-06-12 03:00
+cleanup     */5 * * * *       next: 2026-06-11 22:05
+heartbeat   */15 * * * * *    next: 2026-06-11 22:00:15
 ```
 
 ## Eventos de ciclo de vida
@@ -209,18 +224,26 @@ Veja o guia **[Events](/guide/events/overview/)** para a API completa do barrame
 ## Referência
 
 - **Motor** — `Bootgly\ACI\Schedule`: `add(id, Task): Job`, `tick(int $timestamp)`,
-  `recover(int $now)`. Mantém a coleção de `Job` em `$Schedule->Jobs`.
+  `recover(int $now)`, `$subminute` somente-leitura. Mantém a coleção de `Job` em `$Schedule->Jobs`.
+  Em schedules mistos com algum job de 6 campos, jobs de 5 campos são deduplicados por minuto
+  (`intdiv($timestamp, 60)`) para disparar no máximo uma vez por minuto correspondente mesmo que o
+  tick ocorra após `:00`.
 - **Job** — `Schedule\Job` (config holder fluente): `repeat()`, `lock()`, `recover()`,
   `run()`. Uma task é um `class-string` invocável ou uma `Closure`.
-- **Cron** — `Schedule\Cron`: `check(int $timestamp): bool` (este minuto casa?) e
-  `advance(int $from): int` (próximo timestamp que casa).
-- **Enums** — `Schedule\Frequencies` (`Minutely`, `Hourly`, `Daily`, `Weekly`, `Monthly`)
-  e `Schedule\Catchups` (`Skip`, `Once`).
-- **Lock & State** — `Schedule\Lock` (`flock` por job) e `Schedule\State` (mapa JSON
-  atômico protegido por lock com recuperação de corrupção via `state.json.bak`), ambos
-  isolados em `storage/projects/<scope>/schedule/` quando montado (`storage/schedule/`
-  quando desmontado) por meio de `Bootgly\ABI\Context::locate('schedule/')`. Orquestrados
-  pelo motor, nunca pelo `Job`.
+- **Cron** — `Schedule\Cron`: expressão de 5 campos (`m h dom mon dow`) ou 6 campos
+  (`s m h dom mon dow`); `$subminute` somente-leitura; `check(int $timestamp): bool` e
+  `advance(int $from): int` (próximo timestamp que casa estritamente após `$from`).
+- **Enums** — `Schedule\Frequencies` (`Secondly`, `Minutely`, `Hourly`, `Daily`, `Weekly`,
+  `Monthly`; `$at` opcional aceita `HH:MM` ou `HH:MM:SS`) e `Schedule\Catchups` (`Skip`, `Once`).
+- **Lock & State** — `Schedule\Lock` (`flock` por job) e `Schedule\State` (mapa JSON atômico
+  protegido por lock com selamento `0600` contra POSIX ACLs em `state.json.lock` e `.seal-<nonce>`,
+  backup `state.json.bak` lançando `RuntimeException` em falha de gravação e recuperação de
+  corrupção), ambos isolados em `projects/<Name>/storage/schedule/` quando montado (ignorando
+  `BOOTGLY_STORAGE_DIR`; `storage/schedule/` quando desmontado) por meio de
+  `Bootgly\ABI\Context::locate('schedule/')`. Orquestrados pelo motor, nunca pelo `Job`.
+- **CLI** — `ScheduleCommand` fica na camada CLI, formata `list` como `Y-m-d H:i:s` para jobs
+  sub-minuto de 6 campos (`Y-m-d H:i` para 5 campos), desperta no segundo devido mais próximo em
+  schedules de 6 campos e cancela/rearma o timer ativo na recarga ao vivo via `SIGHUP`/`SIGUSR2`.
 - **Camadas** — `Schedule` é um componente ACI que depende apenas da camada ABI; o worker
   `ScheduleCommand` fica na camada CLI e captura `SIGTERM`/`SIGINT`/`SIGQUIT` (parada
   graciosa) além de `SIGUSR2`/`SIGHUP` (recarga ao vivo de `schedule.php`).

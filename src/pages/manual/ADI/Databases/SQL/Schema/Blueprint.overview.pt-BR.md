@@ -226,13 +226,13 @@ em que cada tipo compila, por engine, está em
 **[Tipos de coluna por engine](/manual/ADI/Databases/SQL/Schema/Dialects/overview/#tipos-de-coluna-por-engine)**.
 Dois deles se comportam diferente de uma engine para outra:
 
-- **`Decimal` exige `->size(precision, scale)` no MySQL e no PostgreSQL.** Tanto `create()`
-  (`add()`) quanto `alter()` (`add()` e `change()`) lançam `InvalidArgumentException` quando
-  `size()` é omitido (`precision <= 0`) ou quando `scale` é negativo ou maior que `precision` —
-  evitando o arredondamento silencioso `DECIMAL(10, 0)` do MySQL. O SQLite mapeia `Decimal` para
-  afinidade `NUMERIC` (ignorando `size()` e armazenando frações como `REAL` de ponto flutuante
-  IEEE-754), então armazene valores monetários como unidades menores inteiras em `Types::BigInteger`
-  quando precisar de aritmética exata no SQLite.
+- **`Decimal` exige `->size(precision, scale)` no MySQL, no PostgreSQL e no SQLite.** Tanto
+  `create()` (`add()`) quanto `alter()` (`add()` e `change()`) lançam `InvalidArgumentException`
+  nos três dialetos quando `size()` é omitido (`precision <= 0`) ou quando `scale` é negativo ou
+  maior que `precision` — evitando o arredondamento silencioso `DECIMAL(10, 0)` do MySQL. O SQLite
+  compila `Types::Decimal` para `TEXT`, preservando strings decimais exatas e dígitos finais de
+  escala sem arredondamento IEEE-754 (unidades menores inteiras em `Types::BigInteger` continuam
+  úteis quando você precisa de aritmética inteira no SQL).
 - **`Timestamp` e `Timestamptz`**: no PostgreSQL, `TIMESTAMP` é uma data e hora sem fuso e
   `TIMESTAMPTZ` é um instante. Por padrão o MySQL compila os dois como `TIMESTAMP`, que ele converte
   do fuso da sessão para UTC e de volta e que só vai de 1970 a 2038; ligue `'datetime' => true` na
@@ -589,10 +589,11 @@ size (int $precision, int $scale = 0): self
 ```
 
 Define a precisão e a escala de uma coluna `Decimal`: `NUMERIC(p, s)` no PostgreSQL,
-`DECIMAL(p, s)` no MySQL. Obrigatório no MySQL e no PostgreSQL — omitir `size()`
-(`$precision <= 0`) ou passar `$scale < 0` ou `$scale > $precision` lança
-`InvalidArgumentException` na compilação. Os outros tipos, e o SQLite (afinidade `NUMERIC`), não
-os usam.
+`DECIMAL(p, s)` no MySQL. Obrigatório nos três dialetos (MySQL, PostgreSQL e SQLite) — omitir
+`size()` (`$precision <= 0`) ou passar `$scale < 0` ou `$scale > $precision` lança
+`InvalidArgumentException` na compilação. O SQLite compila `Types::Decimal` para `TEXT` para
+preservar precisão decimal exata (validando precisão e escala sem emiti-las no tipo SQL). Os
+outros tipos não os usam.
 
 ```php
 generate (): self

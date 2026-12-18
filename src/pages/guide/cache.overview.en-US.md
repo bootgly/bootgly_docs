@@ -188,7 +188,7 @@ Pass an array (or a prepared `Cache\Config`) to the constructor:
 | `driver` | `file` | all | Active driver |
 | `prefix` | `''` (or `<scope>:` when a project is mounted) | all | Namespace prepended to every key |
 | `TTL` | `0` | all | Default TTL (seconds; `0` = forever) |
-| `path` | this process's own cache directory — `storage/projects/<scope>/cache[-<uid>]` when mounted (`storage/cache[-<uid>]` unmounted) or a private temp directory (see `Config::locate()`) | file | Base directory |
+| `path` | this process's own cache directory — `projects/<Name>/storage/cache[-<uid>]` when mounted (ignoring `BOOTGLY_STORAGE_DIR`; `storage/cache[-<uid>]` unmounted) or a private temp directory (see `Config::locate()`) | file | Base directory |
 | `segment` | `0` | shared | System V key (`0` derives one scoped per mounted project via `Context::identify()`) |
 | `size` | `16 MiB` | shared | Segment size in bytes |
 | `host` / `port` | `127.0.0.1` / `6379` | redis | Server endpoint |
@@ -210,9 +210,10 @@ The `RateLimit` HTTP middleware uses this cache as its backend. With the **Share
 driver (the default), the limit is enforced **across all workers attached to the same segment
 on that host** instead of being multiplied per worker — it is **single-host only** (behind a load
 balancer, inject a shared Redis `Cache` instead). Mounted projects derive distinct SysV segments
-and qualified key prefixes automatically, and `RateLimit` probes the backend eagerly at non-root
-construction (via `Shared::probe()`) so missing extensions or SysV permission errors surface at
-startup rather than on the first live request:
+and qualified key prefixes automatically. Register and construct `RateLimit` at server boot
+(never lazily inside per-request worker route closures) so missing extensions, SysV permission
+mismatches, or exhausted segments fail fast at startup via `Shared::probe()` (call `probe()` at
+startup when injecting a custom `shared` `Cache`):
 
 ```php
 use Bootgly\ABI\Resources\Cache;
@@ -296,7 +297,7 @@ every connection with a TLS handshake that a plaintext Redis never answers.
 ## Security
 
 The cache store is a **trust boundary**: only your app should be able to write to
-`storage/projects/<scope>/cache/` (`storage/cache/` when unmounted), the SysV segment, the APCu pool, or the Redis instance — protect them with
+`projects/<Name>/storage/cache/` (`storage/cache/` when unmounted), the SysV segment, the APCu pool, or the Redis instance — protect them with
 filesystem and network permissions. As defense in depth, the `file` and `redis` drivers hand
 every stored record to a **fail-closed `allowed_classes` allow-list** before anything is
 rebuilt, so a tampered record can never run an object-injection gadget
@@ -396,15 +397,19 @@ Bootgly\ABI\Resources\Cache\Config::locate (null|string $storage = null): string
 
 Resolves this process's own cache directory — the default `path` of the File driver and the
 directory compiled templates live under. When a project is mounted (`Bootgly\ABI\Context`), the
-candidates are scoped inside `storage/projects/<scope>/` (`storage/projects/<scope>/cache`, then
-`storage/projects/<scope>/cache-<uid>`); outside a mounted project they resolve under top-level
+candidates are scoped inside `projects/<Name>/storage/` (`projects/<Name>/storage/cache`, then
+`projects/<Name>/storage/cache-<uid>`), always ignoring `BOOTGLY_STORAGE_DIR`; outside a mounted
+project they resolve under top-level
 `storage/` (`storage/cache`, then `storage/cache-<uid>`). A directory is used only when it is a
 plain directory of the current user that nobody else may write, under ancestors only root or that
-user can change; a missing one is created owner-only (`0700`) inside a parent of its own. When the
+user can change; a missing one is created owner-only (`0700`) inside a parent of its own. Non-sticky
+group-writable ancestors are refused with an actionable message recommending `chmod +t <dir>`
+(`1775`) (or `chmod g-w <dir>`). When the
 storage tree cannot be trusted (another user's or group-writable `storage/`, a host-owned bind
 mount, or an untrusted ancestor), `locate()` falls back to a private `bootgly-<uid>/<app>` (one per
 storage root) in the system temporary directory (or `/tmp`) and emits a **loud warning once per
-rejected storage root** to `STDERR` (or `error_log` when `STDERR` is unavailable) naming the
+rejected storage root** via `Config::warn()` to `STDERR` when `STDERR` is a valid resource, falling
+back to `error_log()` when `STDERR` is closed or unavailable (such as in Daemon mode), naming the
 rejected path and fallback directory so broken permissions never fail silently into `/tmp`.
 The storage root is checked as written before it is resolved: a component on the way that belongs
 to someone else, or a directory others may write without the sticky bit, keeps the process out of
@@ -425,11 +430,15 @@ directory can be trusted.
 Bootgly\ABI\Resources\Cache\Drivers\Shared::probe (): void
 ```
 
-Eagerly attaches and validates the System V shared-memory segment and semaphore (checking
-`ext-sysvshm`, `ext-sysvsem`, segment ownership and permissions) instead of deferring attachment to
-the first read/write. When `$segment` is `0`, `Shared` derives the SysV key from
-`Context::identify()` and the effective UID so distinct mounted projects never share a segment.
-Throws `RuntimeException` on missing extensions, permission errors or attachment failure.
+Eagerly attaches and validates the System V shared-memory segment, semaphore and writable capacity
+(checking `ext-sysvshm`, `ext-sysvsem`, segment ownership and permissions) instead of deferring
+attachment to the first read/write. Under the semaphore, `probe()` performs a non-destructive
+write+remove check of a small 64-byte payload in a dedicated reserved band above all hash, index,
+tag and format bands; on capacity failure it attempts one expired-entry `reclaim()` before throwing
+`RuntimeException` with code `Shared::CAPACITY_ERROR`. When `$segment` is `0`, `Shared` derives the
+SysV key from `Context::identify()` and the effective UID so distinct mounted projects never share a
+segment. Throws `RuntimeException` on missing extensions, permission errors, attachment failure, or
+an exhausted segment.
 
 ```php
 Bootgly\ABI\Resources\Cache\Config::forget (): void

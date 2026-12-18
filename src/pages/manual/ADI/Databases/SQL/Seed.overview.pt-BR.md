@@ -178,8 +178,8 @@ return new Project(
    boot: function (array $arguments = [], array $options = []): void
    {
       $Database = new SQL(new DatabaseConfig(BOOTGLY_PROJECT->Configs->get('database'))->configure());
-      new Migrations($Database, __DIR__ . '/database/migrations', BOOTGLY_STORAGE_DIR . 'locks/migrations/App.lock')->up();
-      new Seeds($Database, __DIR__ . '/database/seeders', BOOTGLY_STORAGE_DIR . 'locks/seeders/App.lock')->run();
+      new Migrations($Database, __DIR__ . '/database/migrations', __DIR__ . '/storage/locks/migrations/App.lock')->up();
+      new Seeds($Database, __DIR__ . '/database/seeders', __DIR__ . '/storage/locks/seeders/App.lock')->run();
 
       // @ Start the application here
    }
@@ -198,7 +198,7 @@ falha ou não. Nenhum espera: uma execução que encontra um deles ocupado para 
 - **O arquivo de lock** que você passa. Ele guarda o PID da execução que o pegou; uma segunda
   execução no mesmo arquivo falha com `Seeder lock is already active.` Um lock deixado por um
   processo que não existe mais é retomado. Um arquivo `<lock>.guard` fica ao lado dele de
-  propósito. O arquivo de lock da CLI é `storage/locks/seeders/<name>.lock`, com cada `/` do
+  propósito. O arquivo de lock da CLI é `projects/<Name>/storage/locks/seeders/<name>.lock`, com cada `/` do
   nome de um projeto aninhado escrito como `~` (`App~API.lock`).
 - **Um lock advisory** no banco, no PostgreSQL (`pg_try_advisory_lock`) e no MySQL
   (`GET_LOCK`), com a chave tirada da string do caminho dos seeders. Uma segunda execução do

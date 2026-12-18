@@ -195,7 +195,7 @@ $Server->configure(
       maxMultipartHeaderSize: 8 * 1024,       // 8 KB (default) — max size of a single part's headers
       maxMultipartFields: 1024,               // 1024 (default) — max number of text fields
       maxMultipartFiles: 1024,                // 1024 (default) — max number of file parts
-      downloadsMaxBytesOnDisk: 8 * 1024 * 1024 * 1024 // 8 GB (default) — aggregate spooled-upload ceiling
+      downloadsMaxBytesOnDisk: 8 * 1024 * 1024 * 1024 // 8 GB (default) — aggregate spooled-upload ceiling (counter file sealed to 0600 even under default POSIX ACLs)
    ),
    new ResponseConfigs(
       Resources: null,                 // null (default) — no project response resources registered
@@ -661,6 +661,8 @@ $Server->configure(
 > [!WARNING]
 > Both `user` and `group` require the `posix` PHP extension and must be run as root initially.
 
+When a project is mounted, `Demotable` provisions the worker-writable subdirectories under `projects/<Name>/storage/` (always ignoring `BOOTGLY_STORAGE_DIR`, while keeping `storage/pids/` global at the kit root). For shared group-writable ancestors (such as POSIX group-ACL deployments), set the sticky bit with `chmod +t <dir>` (`1775`) — or remove group write with `chmod g-w <dir>`; world-writable ancestors are refused until cleared with `chmod o-w <dir>`. On initial exclusive creation of the spooled-upload quota counter file, `Downloads::open()` also clamps the inode explicitly to `0600` and re-verifies both descriptor and path so default POSIX ACLs cannot widen its mode beyond owner-only. See [Privilege Dropping](/manual/WPI/TCP/TCP_Server_CLI/overview/#privilege-dropping) for the full provisioning matrix.
+
 ### Metrics endpoint
 
 `metrics:` turns on a built-in endpoint that serves every worker's metrics, merged, as Prometheus
@@ -700,8 +702,8 @@ $Server->configure(
   metrics (`Telemetry`) unless the application booted them already. The registry is
   `Observability::$Instance` — instruments the application pushes there are exported as well.
 - **Workers merge through files.** Each worker writes its snapshot to
-  `storage/projects/<scope>/observability/<instance>/worker-<pid>.json` when a project is mounted
-  (or `storage/observability/<instance>/worker-<pid>.json` when unmounted; `0600`, atomic) every 5 seconds and when it
+  `projects/<Name>/storage/observability/<instance>/worker-<pid>.json` when a project is mounted
+  (always ignoring `BOOTGLY_STORAGE_DIR`, or `storage/observability/<instance>/worker-<pid>.json` when unmounted; `0600`, atomic) every 5 seconds and when it
   stops; the master creates that directory (`0700`) before forking, refuses to start when it is a
   link, belongs to another user or is open to others, and removes it at an orderly stop. A scrape
   merges the answering worker's live registry — written to its own file first, so the next scrape

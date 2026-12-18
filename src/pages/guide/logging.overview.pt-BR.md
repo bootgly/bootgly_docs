@@ -186,8 +186,8 @@ Onde os records de um logger opted-in caem, por modo do servidor:
 > [!NOTE]
 > **Daemon nunca é um buraco negro silencioso.** Quando um servidor daemoniza com `Logger::$Sinks`
 > ainda não definido, ele instala o sink padrão — `File(Context::locate('logs/{channel}.log'))`
-> (`storage/projects/<scope>/logs/{channel}.log` quando um projeto está montado, ou
-> `storage/logs/{channel}.log` fora de projeto)
+> (`projects/<Name>/storage/logs/{channel}.log` quando um projeto está montado, ignorando
+> `BOOTGLY_STORAGE_DIR`, ou `storage/logs/{channel}.log` fora de projeto)
 > — e um NOTICE dizendo isso é o primeiro record que o `start()` escreve. Um projeto que registrou
 > seus próprios sinks nunca é tocado (semântica `??=`), e o padrão só vale até o `start()`: um sink
 > registrado nesse intervalo — o `App` da plataforma Web empilha o seu próprio sink `File`

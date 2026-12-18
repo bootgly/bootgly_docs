@@ -199,8 +199,10 @@ array_column($Mapped->entities, 'name'); // ['Ada', 'Alan']
 `Matches::StartsWithInsensitive`, `Matches::EndsWith` and `Matches::EndsWithInsensitive` — which
 escape `!`, `%` and `_` with `!` automatically and emit `ESCAPE '!'` across PostgreSQL, MySQL and
 SQLite (leaving literal `\` intact regardless of MySQL `NO_BACKSLASH_ESCAPES` or PostgreSQL
-`standard_conforming_strings`, and using `LOWER(...) LIKE LOWER(...) ESCAPE '!'` on SQLite
-`*Insensitive` so matching stays case-insensitive even with `PRAGMA case_sensitive_like = ON`).
+`standard_conforming_strings`, omitting `LOWER()` on MySQL so `_ci` column collations preserve
+B-Tree indexes — `_cs`/`_bin` columns remain case-sensitive unless matched with an explicit
+`COLLATE` clause or lowercase expression — and using `LOWER(...) LIKE LOWER(...) ESCAPE '!'` on
+SQLite `*Insensitive` so matching stays case-insensitive even with `PRAGMA case_sensitive_like = ON`).
 `Matches::Like` (the default) and `Matches::Insensitive` accept a raw `LIKE` pattern (`%` for any
 run of characters, `_` for one), and `Matches::Text` runs the engine's full-text search. What each
 mode emits on each engine, and the setup `Text` needs, are on

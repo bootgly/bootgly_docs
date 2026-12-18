@@ -298,7 +298,7 @@ Two locks keep two runs from overlapping. `up()`, `down()` and `sync()` take bot
 both when they return or throw; `report()`, behind `migrate status`, takes none.
 
 1. **A lock file**, at the path you give the runner. The CLI uses
-   `storage/locks/migrations/<name>.lock` in the kit, with a `/` of the project name written as
+   `projects/<Name>/storage/locks/migrations/<name>.lock`, with a `/` of the project name written as
    `~` and a `.` as `%2E` — `Demo/HTTP_Server_CLI` locks `Demo~HTTP_Server_CLI.lock`. The runner
    creates the folder, writes its PID into the file and deletes the file on release; the
    `<lock>.guard` file beside it stays by design. A lock file whose PID no longer runs is taken
@@ -372,7 +372,7 @@ return new Project(
    {
       // @ Migrate first: a failure stops the boot before anything starts
       $Database = new SQL(new DatabaseConfig(BOOTGLY_PROJECT->Configs->get('database'))->configure());
-      new Runner($Database, __DIR__ . '/database/migrations', BOOTGLY_STORAGE_DIR . 'locks/migrations/Blog.lock')->up();
+      new Runner($Database, __DIR__ . '/database/migrations', __DIR__ . '/storage/locks/migrations/Blog.lock')->up();
 
       // @ Then configure and start the server or the console app
    }
@@ -385,8 +385,8 @@ return new Project(
 - With nothing pending, a start only takes the locks, checks the history table and reads it.
 - A failing migration throws out of the boot function: the project does not start, and the
   exception is printed.
-- The lock file is the one `bootgly project Blog migrate` takes: in the kit's
-  `storage/locks/migrations/`, named after the project's path, with each `/` of a nested one
+- The lock file is the one `bootgly project Blog migrate` takes: in
+  `projects/<Name>/storage/locks/migrations/`, named after the project's path, with each `/` of a nested one
   written as `~` (see [Locking](#locking)). So a boot and a CLI run of the project exclude each
   other on every engine, SQLite included: whichever comes second fails at once, and a boot that
   comes second does not start the project. With a lock file of your own, only the advisory lock

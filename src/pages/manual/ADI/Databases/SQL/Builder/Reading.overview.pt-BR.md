@@ -270,7 +270,7 @@ $Query = $Database
 -- PostgreSQL
 SELECT "id" FROM "products" WHERE "name" ILIKE $1 ESCAPE '!'
 -- MySQL
-SELECT `id` FROM `products` WHERE LOWER(`name`) LIKE LOWER(?) ESCAPE '!'
+SELECT `id` FROM `products` WHERE `name` LIKE ? ESCAPE '!'
 -- SQLite
 SELECT "id" FROM "products" WHERE LOWER("name") LIKE LOWER(?1) ESCAPE '!'
 ```
@@ -281,20 +281,22 @@ a maiúsculas:
 | Modo | Padrão vinculado | PostgreSQL | MySQL | SQLite |
 | --- | --- | --- | --- | --- |
 | `Matches::Contains` | `%{escaped}%` | `LIKE $1 ESCAPE '!'` | `LIKE ? ESCAPE '!'` (pela collation) | `LIKE ?1 ESCAPE '!'` (insensível em ASCII salvo com `PRAGMA case_sensitive_like = ON`) |
-| `Matches::ContainsInsensitive` | `%{escaped}%` | `ILIKE $1 ESCAPE '!'` | `LOWER(...) LIKE LOWER(?) ESCAPE '!'` | `LOWER(...) LIKE LOWER(?1) ESCAPE '!'` |
+| `Matches::ContainsInsensitive` | `%{escaped}%` | `ILIKE $1 ESCAPE '!'` | `LIKE ? ESCAPE '!'` (pela collation `_ci`) | `LOWER(...) LIKE LOWER(?1) ESCAPE '!'` |
 | `Matches::StartsWith` | `{escaped}%` | `LIKE $1 ESCAPE '!'` | `LIKE ? ESCAPE '!'` (pela collation) | `LIKE ?1 ESCAPE '!'` |
-| `Matches::StartsWithInsensitive` | `{escaped}%` | `ILIKE $1 ESCAPE '!'` | `LOWER(...) LIKE LOWER(?) ESCAPE '!'` | `LOWER(...) LIKE LOWER(?1) ESCAPE '!'` |
+| `Matches::StartsWithInsensitive` | `{escaped}%` | `ILIKE $1 ESCAPE '!'` | `LIKE ? ESCAPE '!'` (pela collation `_ci`) | `LOWER(...) LIKE LOWER(?1) ESCAPE '!'` |
 | `Matches::EndsWith` | `%{escaped}` | `LIKE $1 ESCAPE '!'` | `LIKE ? ESCAPE '!'` (pela collation) | `LIKE ?1 ESCAPE '!'` |
-| `Matches::EndsWithInsensitive` | `%{escaped}` | `ILIKE $1 ESCAPE '!'` | `LOWER(...) LIKE LOWER(?) ESCAPE '!'` | `LOWER(...) LIKE LOWER(?1) ESCAPE '!'` |
+| `Matches::EndsWithInsensitive` | `%{escaped}` | `ILIKE $1 ESCAPE '!'` | `LIKE ? ESCAPE '!'` (pela collation `_ci`) | `LOWER(...) LIKE LOWER(?1) ESCAPE '!'` |
 
 `ESCAPE '!'` preserva `\` literal e funciona de forma idêntica no MySQL (tanto com `sql_mode`
 padrão quanto com `NO_BACKSLASH_ESCAPES` / `ANSI`), no PostgreSQL (tanto com
-`standard_conforming_strings = on` quanto `off`) e no SQLite. Tanto o MySQL quanto o SQLite usam
-`LOWER(...) LIKE LOWER(...) ESCAPE '!'` em todos os modos literais `*Insensitive` para manter a
-insensibilidade a maiúsculas em collations `_cs`/`_bin` do MySQL e no SQLite mesmo quando
-`PRAGMA case_sensitive_like = ON` está ativo (cenário em que o SQLite ignora `COLLATE NOCASE` em
-`LIKE`). Recompilar o mesmo builder em outro dialeto (`compile($Dialect)`) nunca escapa o valor
-duas vezes.
+`standard_conforming_strings = on` quanto `off`) e no SQLite. No MySQL, os modos literais
+`*Insensitive` e `Matches::Insensitive` omitem `LOWER()` e dependem da collation padrão `_ci` da
+coluna para que índices B-Tree continuem utilizáveis; em colunas `_cs` ou `_bin`, o `LIKE` permanece
+sensível a maiúsculas, a menos que seja usado um `COLLATE` explícito ou uma expressão em minúsculas.
+O SQLite mantém `LOWER(...) LIKE LOWER(...) ESCAPE '!'` em todos os modos literais `*Insensitive`
+para preservar a insensibilidade a maiúsculas mesmo quando `PRAGMA case_sensitive_like = ON` está
+ativo (cenário em que o SQLite ignora `COLLATE NOCASE` em `LIKE`). Recompilar o mesmo builder em
+outro dialeto (`compile($Dialect)`) nunca escapa o valor duas vezes.
 
 Quando você quiser passar intencionalmente um padrão `LIKE` cru com curingas (`%` para qualquer
 sequência de caracteres, `_` para um único caractere), use `Matches::Like` (o padrão) ou
@@ -312,7 +314,7 @@ $Query = $Database
 -- PostgreSQL
 SELECT "id" FROM "users" WHERE "name" ILIKE $1
 -- MySQL
-SELECT `id` FROM `users` WHERE LOWER(`name`) LIKE LOWER(?)
+SELECT `id` FROM `users` WHERE `name` LIKE ?
 -- SQLite
 SELECT "id" FROM "users" WHERE "name" LIKE ?1 COLLATE NOCASE
 ```
@@ -324,7 +326,7 @@ bind como qualquer outro e precisa ser string — qualquer outra coisa lança
 | Modo | PostgreSQL | MySQL | SQLite |
 | --- | --- | --- | --- |
 | `Matches::Like`, o padrão | diferencia maiúsculas | segue a collation da coluna: o padrão do MySQL 8, `utf8mb4_0900_ai_ci`, ignora maiúsculas e acentos | ignora maiúsculas só em letras ASCII |
-| `Matches::Insensitive` | ignora maiúsculas como a collation da coluna as define — só letras ASCII sob `C` | ignora maiúsculas, mesmo numa collation que as diferencia | ignora maiúsculas só em letras ASCII: `é%` não encontra `Élise` |
+| `Matches::Insensitive` | ignora maiúsculas como a collation da coluna as define — só letras ASCII sob `C` | depende da collation `_ci` da coluna (preserva índices B-Tree); segue sensível a maiúsculas em colunas `_cs` / `_bin` | ignora maiúsculas só em letras ASCII: `é%` não encontra `Élise` |
 
 Em `Matches::Like` e `Matches::Insensitive`, o `match()` vincula o valor como veio, então `%` e `_`
 continuam sendo curingas e nenhuma cláusula `ESCAPE` é emitida. Use os seis modos literais acima
@@ -741,7 +743,9 @@ Adiciona um predicado textual ao `WHERE`, compilado pelo dialeto conforme `$Matc
 literais (`Contains`, `ContainsInsensitive`, `StartsWith`, `StartsWithInsensitive`, `EndsWith`,
 `EndsWithInsensitive`), escapa `!`, `%` e `_` com `!`, envolve com `%` e emite `ESCAPE '!'`
 (preservando `\` literal em `NO_BACKSLASH_ESCAPES` no MySQL e `standard_conforming_strings` no
-PostgreSQL, e usando `LOWER(...) LIKE LOWER(...) ESCAPE '!'` no SQLite `*Insensitive` mesmo com
+PostgreSQL, omitindo `LOWER()` no MySQL para depender de collations `_ci` e preservar índices B-Tree
+— colunas `_cs`/`_bin` continuam sensíveis a maiúsculas sem `COLLATE` explícito ou expressão em
+minúsculas — e usando `LOWER(...) LIKE LOWER(...) ESCAPE '!'` no SQLite `*Insensitive` mesmo com
 `PRAGMA case_sensitive_like = ON`); `Like`, `Insensitive` e `Text` vinculam `$value` literalmente.
 O valor precisa ser string; qualquer outra coisa lança `SQL text match value must be a string.`
 

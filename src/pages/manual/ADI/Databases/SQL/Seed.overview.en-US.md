@@ -176,8 +176,8 @@ return new Project(
    boot: function (array $arguments = [], array $options = []): void
    {
       $Database = new SQL(new DatabaseConfig(BOOTGLY_PROJECT->Configs->get('database'))->configure());
-      new Migrations($Database, __DIR__ . '/database/migrations', BOOTGLY_STORAGE_DIR . 'locks/migrations/App.lock')->up();
-      new Seeds($Database, __DIR__ . '/database/seeders', BOOTGLY_STORAGE_DIR . 'locks/seeders/App.lock')->run();
+      new Migrations($Database, __DIR__ . '/database/migrations', __DIR__ . '/storage/locks/migrations/App.lock')->up();
+      new Seeds($Database, __DIR__ . '/database/seeders', __DIR__ . '/storage/locks/seeders/App.lock')->run();
 
       // @ Start the application here
    }
@@ -196,7 +196,7 @@ not. Neither waits: a run that finds one taken stops at once.
 - **The lock file** you pass. It holds the PID of the run that took it; a second run on the same
   file fails with `Seeder lock is already active.` A lock left behind by a process that no
   longer exists is taken over. A `<lock>.guard` file stays beside it on purpose. The CLI's lock
-  file is `storage/locks/seeders/<name>.lock`, with each `/` of a nested project's name written
+  file is `projects/<Name>/storage/locks/seeders/<name>.lock`, with each `/` of a nested project's name written
   as `~` (`App~API.lock`).
 - **An advisory lock** in the database, on PostgreSQL (`pg_try_advisory_lock`) and MySQL
   (`GET_LOCK`), keyed on the seeders path string. A second run of the same path on the same

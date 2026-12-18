@@ -303,7 +303,7 @@ dois e soltam os dois quando retornam ou lançam; o `report()`, por trás do `mi
 pega nenhum.
 
 1. **Um arquivo de lock**, no caminho que você passa ao runner. A CLI usa
-   `storage/locks/migrations/<name>.lock` no kit, com uma `/` do nome do projeto escrita como `~`
+   `projects/<Name>/storage/locks/migrations/<name>.lock`, com uma `/` do nome do projeto escrita como `~`
    e um `.` como `%2E` — `Demo/HTTP_Server_CLI` trava `Demo~HTTP_Server_CLI.lock`. O runner cria
    a pasta, escreve o PID dele no arquivo e apaga o arquivo ao soltar; o arquivo `<lock>.guard`
    ao lado continua lá, por design. Um arquivo de lock cujo PID não roda mais é retomado. Um
@@ -379,7 +379,7 @@ return new Project(
    {
       // @ Migrate first: a failure stops the boot before anything starts
       $Database = new SQL(new DatabaseConfig(BOOTGLY_PROJECT->Configs->get('database'))->configure());
-      new Runner($Database, __DIR__ . '/database/migrations', BOOTGLY_STORAGE_DIR . 'locks/migrations/Blog.lock')->up();
+      new Runner($Database, __DIR__ . '/database/migrations', __DIR__ . '/storage/locks/migrations/Blog.lock')->up();
 
       // @ Then configure and start the server or the console app
    }
@@ -392,8 +392,8 @@ return new Project(
 - Sem nada pendente, uma subida só pega os locks, checa a tabela de histórico e a lê.
 - Uma migration que falha lança para fora da função de boot: o projeto não sobe, e a exceção é
   impressa.
-- O arquivo de lock é o que o `bootgly project Blog migrate` pega: no `storage/locks/migrations/`
-  do kit, com o nome do caminho do projeto, e cada `/` de um aninhado escrita como `~` (veja
+- O arquivo de lock é o que o `bootgly project Blog migrate` pega: em
+  `projects/<Name>/storage/locks/migrations/`, com o nome do caminho do projeto, e cada `/` de um aninhado escrita como `~` (veja
   [Locks](#locks)). Assim um boot e uma execução pela CLI do projeto se excluem em toda engine,
   inclusive no SQLite: o que chegar depois falha na hora, e um boot que chega depois não sobe o
   projeto. Com um arquivo de lock seu, só o advisory lock os mantém separados, e o SQLite não tem

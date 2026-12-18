@@ -94,9 +94,9 @@ The parameters are `[1, 'Ada']` on all three. How each engine treats the conflic
 | [`lock()`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#row-locks) | `FOR UPDATE`, `FOR SHARE` | `FOR UPDATE`, `FOR SHARE` | emitted, then refused by SQLite |
 | [`Joins::Full`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#joins) | `FULL JOIN` | unsupported | `FULL JOIN` |
 | [`Matches::Like`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#text-matching) | `LIKE`, case-sensitive | `LIKE`, by collation | `LIKE`, case-insensitive for ASCII |
-| [`Matches::Insensitive`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#text-matching) | `ILIKE` | `LOWER(...) LIKE LOWER(...)` | `LIKE ... COLLATE NOCASE` |
+| [`Matches::Insensitive`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#text-matching) | `ILIKE` | `LIKE` (by `_ci` collation) | `LIKE ... COLLATE NOCASE` |
 | [`Matches::Contains`, `StartsWith`, `EndsWith`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#text-matching) | `LIKE ... ESCAPE '!'` | `LIKE ... ESCAPE '!'` (by collation) | `LIKE ... ESCAPE '!'` (ASCII case-insensitive unless `PRAGMA case_sensitive_like = ON`) |
-| [`Matches::*Insensitive` (literal)](/manual/ADI/Databases/SQL/Builder/Reading/overview/#text-matching) | `ILIKE ... ESCAPE '!'` | `LOWER(...) LIKE LOWER(...) ESCAPE '!'` | `LOWER(...) LIKE LOWER(...) ESCAPE '!'` (safe even with `PRAGMA case_sensitive_like = ON`) |
+| [`Matches::*Insensitive` (literal)](/manual/ADI/Databases/SQL/Builder/Reading/overview/#text-matching) | `ILIKE ... ESCAPE '!'` | `LIKE ... ESCAPE '!'` (by `_ci` collation; preserves B-Tree indexes) | `LOWER(...) LIKE LOWER(...) ESCAPE '!'` (safe even with `PRAGMA case_sensitive_like = ON`) |
 | [`Matches::Text`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#text-matching) | `to_tsvector(...) @@ plainto_tsquery(...)` | `MATCH (...) AGAINST (...)` | `MATCH` |
 | [`Nulls::First/Last`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#grouping-having-and-order) | native `NULLS` clause | boolean sort expression | native `NULLS` clause |
 

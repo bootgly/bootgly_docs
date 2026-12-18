@@ -298,6 +298,12 @@ PORT=8081 php bootgly project start Blog   # second instance on 8081
 
 Starting a second instance on a port that is already in use by the same setup fails with a clean error — the server takes a non-blocking lock on the port-qualified state files before booting workers.
 
+The `start` command also accepts readiness wait options (backed by `Bootgly\ACI\Process\Waiter`, shared with `schedule run`, `queue run` and `startup`):
+
+- `--wait[=auto|targets]` — wait before booting for `auto`-discovered endpoints (non-SQLite `configs/database/` primary and replicas, enabled `configs/kv/`, and Redis `queues.php`) or comma-separated `host:port`, `[ipv6]:port` and `unix:///path` targets;
+- `--wait-timeout=<seconds>` — maximum wait time in seconds (default: `60`, exponential backoff from `0.25s` capped at `5.0s`, cancelled cleanly on `SIGTERM`/`SIGINT`/`SIGQUIT`);
+- `--no-wait` — skip readiness waiting (cannot be combined with `--wait`).
+
 ### `project stop`
 
 Stops a running project by sending SIGTERM to the master process. If the process does not terminate within 5 seconds, it sends SIGKILL:
@@ -356,9 +362,12 @@ instance, so `show`/`stop`/`logs` address it, and reloads `schedule.php` live on
 (`systemctl reload`). See the **[Scheduler guide](/guide/scheduler/overview/)**:
 
 ```bash :toolbar="true";
-php bootgly project App schedule run    # minute-aligned worker loop (SIGTERM stops it)
-php bootgly project App schedule list   # registered jobs and their next run
+php bootgly project App schedule run                     # worker loop (minute boundary for 5-field; earliest second for 6-field; SIGTERM stops it)
+php bootgly project App schedule run --wait=auto         # wait for DB/KV/Redis before starting
+php bootgly project App schedule list                    # registered jobs and their next run
 ```
+
+`project schedule run` also accepts `--wait[=auto|targets]`, `--wait-timeout=<seconds>` and `--no-wait`.
 
 ### `project queue`
 
@@ -366,7 +375,8 @@ Runs or inspects a project's background queue workers (its `queues.php`) — lik
 the command **mounts** the project environment (`ABI\Context`, configs, catalogs, autoloader, log
 provenance) without running its boot entry, so a WPI project's server never starts. The `run` worker
 registers a PID-qualified instance (`show`/`stop`/`logs` address it) and accepts `--workers=`,
-`--memory=`, `--stop-when-empty`, `--drain=` and `--sleep=`. See the
+`--memory=`, `--stop-when-empty`, `--drain=`, `--sleep=`, `--wait[=auto|targets]`,
+`--wait-timeout=<seconds>` and `--no-wait`. See the
 **[Queues guide](/guide/queues/overview/)**:
 
 ```bash :toolbar="true";
@@ -378,13 +388,13 @@ php bootgly project App queue list                  # print known queues and rea
 ### Per-project runtime storage
 
 When a project is mounted (`project start`, `project schedule`, `project queue`, `project migrate`,
-…), Bootgly binds its encoded scope (`Projects::encode()` — `/` encoded as `~`, e.g. `App~API`) on
-`Bootgly\ABI\Context`. Every runtime subsystem isolates its files and keys under
-`storage/projects/<scope>/` automatically:
+`project seed`, …), Bootgly binds its encoded scope (`Projects::encode()` — `/` encoded as `~`, e.g.
+`App~API`) **and** its project-local storage root (`projects/<Name>/storage/`) on
+`Bootgly\ABI\Context`. Every runtime subsystem isolates its files under `projects/<Name>/storage/`
+automatically — **always ignoring `BOOTGLY_STORAGE_DIR`** for mounted project data:
 
 ```
-storage/projects/<scope>/
-├── pids/                    ← process state (<scope>.<instance>.json, .logs.sock)
+projects/<Name>/storage/
 ├── sessions/                ← File/Cache session records, .secret and .cache.key
 ├── queues/                  ← File queue <name>/{ready,reserved,failed}/
 ├── schedule/                ← state.json, state.json.bak, state.json.lock, job locks
@@ -393,6 +403,9 @@ storage/projects/<scope>/
 ├── temp/files/downloaded/   ← multipart HTTP upload staging (Context::upload())
 ├── observability/           ← per-worker Prometheus metric snapshots
 ├── logs/                    ← default Daemon file sink ({channel}.log)
+├── locks/
+│   ├── migrations/          ← <scope>.lock (project migrate)
+│   └── seeders/             ← <scope>.lock (project seed)
 ├── security/
 │   ├── jwt/                 ← JWT\Vault HMAC .secret
 │   └── tls/                 ← Auto-TLS ACME account keys and certificates
@@ -400,30 +413,58 @@ storage/projects/<scope>/
 └── systemd/                 ← non-root `project startup` unit staging (0700)
 ```
 
+Process tracking stays **global** at the kit root (`storage/pids/` — following `BOOTGLY_STORAGE_DIR`
+when set) so `show`, `stop`, `reload`, `restart` and `projects show` keep one unified process
+registry across every project.
+
+> [!NOTE]
+> **Git ignore.** Add `/storage/` to each project's `.gitignore` (included automatically in newly
+> scaffolded projects) so runtime state is never committed. The framework root `.gitignore` also
+> ignores `projects/**/storage/`.
+
+> [!WARNING]
+> **Renaming or moving a project rotates derived identifiers.** Because `Context::identify()`
+> incorporates both the project-local storage root and the encoded project slug, renaming or moving
+> a project directory changes derived session cookie names (`PHPSID_<hash8>`), cache/queue prefixes,
+> HMAC contexts, and default SysV segment keys (and stops pointing at the old directory's `.secret` /
+> `.cache.key` files). Plan a move like a fresh secret/session cutover or migrate the files and set
+> explicit overrides (for example `Session::$name`) when continuity is required.
+
 Because each project owns its own subtree, **multiple projects — even running under distinct Linux
 runtime users — coexist cleanly in a single kit** without clashing over directory ownership, caches,
 sessions, uploads, queues, schedule state or SysV segments. Shared POSIX group-ACL deployments (such
-as `/var/www`) require the **sticky bit (`1775` / `chmod +t`)** on root-owned kit-level `storage/`
-and `storage/projects/` (so `Process\State`, `Session`, `Cache`, `Demotable`, and `ProjectCommand`
-staging all align cleanly), while strict owner and non-group/world-writable checks remain enforced
-on `storage/projects/<scope>/` and its `pids/` directory (symlinks and non-sticky group/world-writable
-directories are always refused). Root-launched servers that demote to a configured runtime
+as `/var/www`) require the **sticky bit (`1775` / `chmod +t`)** on group-writable ancestors (so
+`Process\State`, `Session`, `Cache`, `Demotable`, and `ProjectCommand` staging all align cleanly);
+strict owner and non-group/world-writable checks remain enforced on `projects/<Name>/storage/` and
+on global `storage/pids/` (symlinks, world-writable directories, and non-sticky group-writable
+ancestors are always refused). Root-launched servers that demote to a configured runtime
 `user`/`group` softly provision per-project `files/`, `queues/`, `schedule/`, and `security/jwt/`
 alongside `sessions/`, `temp/files/downloaded/`, `cache-<uid>/`, `logs/`, and `observability/`.
-Non-root `project startup` stages units under `storage/projects/<scope>/systemd/` when its ancestors
+Non-root `project startup` stages units under `projects/<Name>/storage/systemd/` when its ancestors
 are unreplaceable, and falls back to a verified `0700` directory under `/tmp/bootgly-<euid>/` if
-kit ancestors are replaceable.
+ancestors are replaceable.
+
+> [!TIP]
+> **Upgrading from `storage/projects/<scope>/`.** Earlier releases kept mounted project data under
+> `storage/projects/<scope>/`. Existing files there are **not** moved automatically: `project logs`
+> and process discovery (`show`, `stop`, `reload`, `restart`) continue to scan legacy
+> `storage/projects/<scope>/{logs,pids}/` alongside the new paths, while sessions, queues, schedule
+> state, caches, local storage files, locks, and JWT secrets read from `projects/<Name>/storage/`.
+> Before starting the upgraded release, drain or move any stateful directories (`files/`, `queues/`,
+> `schedule/`, `security/jwt/`, `security/tls/`, `sessions/` if preserving logins) into
+> `projects/<Name>/storage/` with matching ownership and permissions, then delete the empty legacy
+> subtree once verified.
 
 Scripts and tests running outside a mounted project keep using the top-level `storage/` paths
 (`storage/pids/`, `storage/sessions/`, `storage/queues/`, …).
 
 ### Process state (PID files)
 
-When a mounted project starts, it saves its process state (master PID, worker PIDs, type, etc.) in a JSON file under `storage/projects/<scope>/pids/` (or `storage/pids/` when run unmounted). The file is named after the project's encoded canonical path (`/` encoded as `~`) plus an **instance qualifier**: the bound port for servers, the process PID for TUI projects, schedule/queue workers and WPI clients. Running `Demo/HTTP_Server_CLI` on port 8082 creates `storage/projects/Demo~HTTP_Server_CLI/pids/Demo~HTTP_Server_CLI.8082.json`. A **console-only project** started with `project start` also registers an instance, qualified by its master PID — so `show`, `stop` and `logs` can address it. Server instances additionally publish a `.logs.sock` sibling: the live-log tap socket that `logs -f` attaches to. Server and console instances also stamp that qualifier on every record they write — the `instance` field that `logs --instance` filters by; client records carry none.
+When a server or console process starts, it saves its process state (master PID, worker PIDs, type, etc.) in a JSON file under the **global** `storage/pids/` directory at the kit root. The file is named after the project's encoded canonical path (`/` encoded as `~`) plus an **instance qualifier**: the bound port for servers, the process PID for TUI projects, schedule/queue workers and WPI clients. Running `Demo/HTTP_Server_CLI` on port 8082 creates `storage/pids/Demo~HTTP_Server_CLI.8082.json`. A **console-only project** started with `project start` also registers an instance, qualified by its master PID — so `show`, `stop` and `logs` can address it. Server instances additionally publish a `.logs.sock` sibling: the live-log tap socket that `logs -f` attaches to. Server and console instances also stamp that qualifier on every record they write — the `instance` field that `logs --instance` filters by; client records carry none.
 
 Because clients qualify by PID, any number of client processes of the same project can run at once — including forked load generators, where every forked child constructs its own client instance.
 
-The `project stop`, `project show`, `project reload`, `project restart` and `projects show` commands automatically discover all instances across both `storage/projects/<scope>/pids/` and legacy `storage/pids/` (legacy unqualified `<project>.json` files are still recognized).
+The `project stop`, `project show`, `project reload`, `project restart` and `projects show` commands scan global `storage/pids/` first and still discover legacy `storage/projects/<scope>/pids/` entries (legacy unqualified `<project>.json` files are still recognized).
 
 ### `project reload`
 
@@ -451,18 +492,21 @@ Installs the OS service that boots the project at startup — the `pm2 startup` 
 php bootgly project Demo/HTTP_Server_CLI startup
 ```
 
-Run as a non-root account, the command stages the units under `storage/projects/<scope>/systemd/` (a `0700` directory only that account can enter or write — letting distinct users in the same kit stage their own projects without conflict; if kit ancestors are replaceable, it falls back to a verified `0700` directory under `/tmp/bootgly-<euid>/`) and prints the exact `sudo` commands that install, enable and start them — root only ever installs a file it can read, never runs the kit. Run as root (`sudo php bootgly … startup --now`, fine on a kit root owns), it installs under `/etc/systemd/system`, reloads systemd and, with `--now`, enables and starts right away, refusing to call it started unless the unit is active a moment later. An instance you started by hand holds the port and the state record the unit would claim, so `--now` refuses until you stop it.
+Run as a non-root account, the command stages the units under `projects/<Name>/storage/systemd/` (a `0700` directory only that account can enter or write — letting distinct users in the same kit stage their own projects without conflict; if ancestors are replaceable, it falls back to a verified `0700` directory under `/tmp/bootgly-<euid>/`) and prints the exact `sudo` commands that install, enable and start them — root only ever installs a file it can read, never runs the kit. Run as root (`sudo php bootgly … startup --now`, fine on a kit root owns), it installs under `/etc/systemd/system`, reloads systemd and, with `--now`, enables and starts right away, refusing to call it started unless the unit is active a moment later. An instance you started by hand holds the port and the state record the unit would claim, so `--now` refuses until you stop it.
 
-The command composes every unit the project needs, running from the kit directory as `--user` (the invoking account by default), restarting on failure:
+The command composes every unit the project needs (via `Bootgly\ACI\Process\Service`), running from the kit directory as `--user` (the invoking account by default) and always restarting when it exits (`Restart=always`):
 
 - **Server unit** (`bootgly-<Name>.service`, for WPI projects) — runs `php bootgly project <Name> start -f` in foreground so systemd holds the process and the journal keeps its output, with `ExecReload=/bin/kill -USR2 $MAINPID` for graceful hot reloads (`systemctl reload`);
 - **Schedule unit** (`bootgly-<Name>.schedule.service`, whenever `<project>/schedule.php` exists) — runs `php bootgly project <Name> schedule run`, also with `ExecReload=/bin/kill -USR2 $MAINPID` to reload `schedule.php` live without stopping the worker;
 - **Queue unit** (`bootgly-<Name>.queue.service`, whenever `<project>/queues.php` exists) — runs `php bootgly project <Name> queue run` as a dedicated background worker service.
 
-In unit names, `/` becomes `-`, letter case is kept, and any other character a name cannot carry (`-` included) is hex-encoded as `:XX`. Ordering is derived automatically: a project with `configs/database/` starts `After=` `postgresql.service`, `mysql.service`, `mysqld.service` and `mariadb.service`; a project carrying `queues.php`, `configs/kv/` or `configs/cache/` also starts `After=` `redis.service`, `redis-server.service` and `valkey.service` when those services exist. Every unit is stamped with the project and the kit it belongs to (`X-Bootgly-Project`, `X-Bootgly-Kit`), and `startup`, `unstartup` and `status` refuse to touch a unit stamped by another project or another kit on the same machine. A project file of your own must map `-f` to `Modes::Foreground` as the shipped ones do — the command warns when it cannot see that mapping.
+In unit names, `/` becomes `-`, letter case is kept, and any other character a name cannot carry (`-` included) is hex-encoded as `:XX`. Ordering is derived automatically: a project with `configs/database/` starts `After=` `postgresql.service`, `mysql.service`, `mysqld.service` and `mariadb.service`; a project carrying `queues.php`, `configs/kv/` or `configs/cache/` also starts `After=` `redis.service`, `redis-server.service` and `valkey.service` when those services exist. Whenever `configs/database/`, `configs/kv/`, or a non-symlink `queues.php` exists, generated units automatically append `--wait=auto` unless `--no-wait` is supplied (deferring Redis detection to boot time). Every unit is stamped with the project and the kit it belongs to (`X-Bootgly-Project`, `X-Bootgly-Kit`), and `startup`, `unstartup` and `status` refuse to touch a unit stamped by another project or another kit on the same machine. A project file of your own must map `-f` to `Modes::Foreground` as the shipped ones do — the command warns when it cannot see that mapping.
 
 - `--now` — enables the unit and starts it right away (`systemctl enable --now`). Without it the unit is installed and systemd reloaded, and the command prints how to enable it;
-- `--user=<name>` — the account the service runs as. Ports below 1024 and Auto-TLS need `--user=root`: the server then demotes itself to the `user`/`group` of its own server `Configs`.
+- `--user=<name>` — the account the service runs as. Ports below 1024 and Auto-TLS need `--user=root`: the server then demotes itself to the `user`/`group` of its own server `Configs`;
+- `--wait[=auto|targets]` — explicitly include `--wait=auto` or comma-separated `host:port` / `[ipv6]:port` / `unix:///path` targets in the generated `ExecStart=` lines;
+- `--wait-timeout=<seconds>` — append `--wait-timeout=<seconds>` when waiting is enabled (default: `60`);
+- `--no-wait` — omit `--wait` from generated systemd units (cannot be combined with `--wait`).
 
 The server unit it writes (on systemd ≥ 254):
 
@@ -479,9 +523,9 @@ StartLimitIntervalSec=0
 Type=simple
 User=deploy
 WorkingDirectory=/srv/bootgly
-ExecStart=/usr/bin/php /srv/bootgly/bootgly project Demo/HTTP_Server_CLI start -f
+ExecStart=/usr/bin/php /srv/bootgly/bootgly project Demo/HTTP_Server_CLI start -f --wait=auto
 ExecReload=/bin/kill -USR2 $MAINPID
-Restart=on-failure
+Restart=always
 RestartSec=5
 RestartSteps=5
 RestartMaxDelaySec=60
@@ -492,9 +536,9 @@ TimeoutStopSec=30
 WantedBy=multi-user.target
 ```
 
-`StartLimitIntervalSec=0` disables systemd's start-rate burst cliff so a temporary database or Redis outage longer than a minute never wedges a service permanently in `failed` (`start-limit-hit`). Restarts are paced instead by `Restart=on-failure` and `RestartSec=5`, paired on systemd ≥ 254 with growing backoff (`RestartSteps=5`, `RestartMaxDelaySec=60`, auto-detected from `systemctl --version` and omitted on older systemd managers so they emit no unknown-key warnings).
+`StartLimitIntervalSec=0` disables systemd's start-rate burst cliff so a temporary database or Redis outage longer than a minute never wedges a service permanently in `failed` (`start-limit-hit`). Restarts are paced instead by `Restart=always` and `RestartSec=5` (so even a clean unexpected exit brings the service back), paired on systemd ≥ 254 with growing backoff (`RestartSteps=5`, `RestartMaxDelaySec=60`, auto-detected from `systemctl --version` and omitted on older systemd managers so they emit no unknown-key warnings).
 
-A service starts with none of your shell's variables. When `startup` itself booted with the storage directory moved by the `BOOTGLY_STORAGE_DIR` environment variable, the unit carries it — `Environment="BOOTGLY_STORAGE_DIR=/data/storage"`, right before `ExecStart=` — so the service keeps its state where the commands you run by hand look for it. Run `startup` again after changing the value: the unit keeps the one it was written with. The staging folder follows the storage directory — `<BOOTGLY_STORAGE_DIR>/projects/<scope>/systemd/` when it is moved — and the paths the command prints are always absolute. Run `startup` as the account the service runs as and install with the `sudo` commands it prints: `sudo` drops the variable, so `sudo php bootgly … startup` writes a unit without it, and a root boot given the variable refuses a storage directory that belongs to another account. The staging folder must be that account's own, so on a storage directory root owns `startup` cannot create it and refuses to stage: create it for the account first (`sudo install -d -m 0700 -o deploy /data/storage/projects/<scope>/systemd`) or, on a kit root owns, name the variable on the command — `sudo env BOOTGLY_STORAGE_DIR=/data/storage php bootgly project <Name> startup` — and root installs the unit itself.
+A service starts with none of your shell's variables. When `startup` itself booted with the kit-level storage directory moved by the `BOOTGLY_STORAGE_DIR` environment variable, the unit carries it — `Environment="BOOTGLY_STORAGE_DIR=/data/storage"`, right before `ExecStart=` — so global `storage/pids/` and unmounted state stay where the commands you run by hand look for them (mounted project data always stays in `projects/<Name>/storage/`). Run `startup` again after changing the value: the unit keeps the one it was written with. The staging folder lives inside the project — `projects/<Name>/storage/systemd/` — and the paths the command prints are always absolute. Run `startup` as the account the service runs as and install with the `sudo` commands it prints: `sudo` drops the variable, so `sudo php bootgly … startup` writes a unit without it, and a root boot given the variable refuses a storage directory that belongs to another account. On a kit whose project storage directory root owns, non-root `startup` cannot create `systemd/` there and falls back to `/tmp/bootgly-<euid>/` or refuses if unsafe: create it for the account first (`sudo install -d -m 0700 -o deploy projects/<Name>/storage/systemd`) or, on a kit root owns, name the variable on the command — `sudo env BOOTGLY_STORAGE_DIR=/data/storage php bootgly project <Name> startup` — and root installs the unit itself.
 
 ### `project unstartup`
 
@@ -564,12 +608,12 @@ kit's storage:
 projects/App/
 ├── App.Project.php
 ├── configs/database/database.Config.php   ← migrate, seed run
-└── database/
-    ├── migrations/                        ← migrate
-    └── seeders/                           ← seed
-storage/locks/
-├── migrations/App.lock                    ← migrate up, down, sync
-└── seeders/App.lock                       ← seed run
+├── database/
+│   ├── migrations/                        ← migrate
+│   └── seeders/                           ← seed
+└── storage/locks/
+    ├── migrations/App.lock                ← migrate up, down, sync
+    └── seeders/App.lock                   ← seed run
 ```
 
 A nested project's lock takes its path with each `/` written as `~` (`App~API.lock`). The
@@ -646,7 +690,7 @@ actions and the option:
 
 The command's own `--help` does not mention the default action yet.
 
-A real run takes `storage/locks/seeders/<name>.lock` plus an advisory lock on PostgreSQL and
+A real run takes `projects/<Name>/storage/locks/seeders/<scope>.lock` plus an advisory lock on PostgreSQL and
 MySQL, and fails at once — `Seeder lock is already active.` or
 `Seeder advisory lock is already active.` — when another run holds either (see
 **[Locking](/manual/ADI/Databases/SQL/Schema/Migrations/overview/#locking)**). Any error prints

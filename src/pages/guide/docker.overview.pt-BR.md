@@ -154,13 +154,23 @@ registro de projetos — é entregue a você quando o comando termina, então se
 `git` mexem nele sem `sudo`. O `storage/` é do runtime: o que os servidores escrevem nele
 continua pertencendo ao root e à conta `bootgly`.
 
-Os workers de um servidor HTTP escrevem a chave e os registros de sessão em
-`storage/sessions` como `bootgly`. Numa inicialização como root, o servidor cria esse
-diretório quando ele falta e o entrega à conta `bootgly`, só para o dono (`0700`). Um que já
-existe e não é um diretório comum de `bootgly` em que só o dono pode escrever — deixado por
-uma execução antiga como root, criado por você, um link ou gravável pelo grupo ou por todos —
-nunca é cedido: o servidor se
-recusa a iniciar e diz qual é e como corrigir:
+Projetos montados (`projects/<Name>/`) persistem seu estado de runtime em
+`/bootgly/projects/<Name>/storage` e ignoram `BOOTGLY_STORAGE_DIR`: chaves e registros de sessão,
+caches de workers, uploads, logs, locks, filas, estado de agendamento e arquivos TLS/JWT vivem
+lá. `/bootgly/storage` (e `BOOTGLY_STORAGE_DIR`) guarda apenas estado de nível do kit: `pids/`
+(o registro global de processos), estado da CLI/scripts desmontados e storage de
+`Context::bind($slug)` puro (`storage/projects/<scope>/`).
+
+Os workers de um servidor HTTP escrevem a chave e os registros de sessão em `sessions` dentro
+da raiz de storage ativa (`projects/<Name>/storage/sessions` para um projeto montado,
+`storage/projects/<scope>/sessions` ao usar `Context::bind($slug)` puro, ou
+`storage/sessions` quando desmontado) como `bootgly`. Numa
+inicialização como root, o servidor cria esse diretório quando ele falta e o entrega à conta
+`bootgly`, só para o dono (`0700`). Um que já existe e não é um diretório comum de `bootgly` em
+que só o dono pode escrever — deixado por uma execução antiga como root, criado por você, um
+link ou gravável pelo grupo ou por todos — nunca é cedido: o servidor se recusa a iniciar e diz
+qual é e como corrigir (citando `/bootgly/projects/<Name>/storage/sessions` para um projeto
+montado, ou `/bootgly/storage/sessions` para o storage de nível do kit):
 
 ```
 Server not started: storage/sessions is not bootgly's and was left as found: make it bootgly's
@@ -168,24 +178,29 @@ yourself. The workers run as bootgly and write there: `chown -R bootgly: /bootgl
 before starting.
 ```
 
-Rode esse comando uma vez, dentro do container (`docker run --rm --entrypoint chown … -R
-bootgly: /bootgly/storage/sessions`), e inicie de novo. A imagem do kit já traz
-`storage/sessions` pertencendo a `bootgly`; um volume de storage criado a partir de uma imagem
-mais antiga não tem esse diretório. A partir da 1.3.0, o entrypoint da imagem do kit o cria para
-`bootgly` num início como root, antes de o servidor rodar (veja
-[Um volume que a plataforma monta como root](#um-volume-que-a-plataforma-monta-como-root)); num
-storage que o entrypoint deixa como está, como um diretório criado por você no host, o servidor o
-cria na primeira inicialização como root.
-O `storage/cache` continua do root: comandos executados como root leem o que ele guarda. Os
-workers mantêm a própria árvore de cache — templates compilados e caches de arquivo padrão — em
-`storage/cache-<uid>` (`0700`), que o servidor cria e entrega a `bootgly` numa inicialização como
+Rode esse comando uma vez dentro do container contra o caminho exibido (`docker run --rm
+--entrypoint chown … -R bootgly: /bootgly/projects/<Name>/storage/sessions`, ou
+`/bootgly/storage/sessions` para o storage de nível do kit), e inicie de novo. A imagem do kit já
+traz `storage/sessions` pertencendo a `bootgly`; um volume de storage criado a partir de uma
+imagem mais antiga não tem esse diretório. A partir da 1.3.0, o entrypoint da imagem do kit cria
+`/bootgly/storage/sessions` para `bootgly` num início como root, antes de o servidor rodar (veja
+[Um volume que a plataforma monta como root](#um-volume-que-a-plataforma-monta-como-root)); numa
+raiz de storage que o entrypoint deixa como está — como o `projects/<Name>/storage` de um projeto
+montado ou um diretório criado por você no host —, o servidor o cria na primeira inicialização
+como root. O `storage/cache` de nível do kit continua do root: comandos executados como root leem
+o que ele guarda. Os workers mantêm a própria árvore de cache — templates compilados e caches de
+arquivo padrão — em `cache-<uid>` (`0700`) dentro da raiz de storage ativa
+(`projects/<Name>/storage/cache-<uid>` para um projeto montado, ou `storage/cache-<uid>` para
+execuções de nível do kit), que o servidor cria e entrega a `bootgly` numa inicialização como
 root, com as mesmas regras (quando não consegue, avisa, e os workers usam um diretório temporário
 privado em vez de impedir a subida). Com um `storage/` criado por você no host, nem o root nem
 `bootgly` podem confiar na árvore, então os dois guardam seus caches num diretório `bootgly-<uid>/`
 privado no diretório temporário do container.
 
-Os uploads de arquivos multipart ficam em `storage/temp/files/downloaded`, escritos pelos workers
-como `bootgly`. Numa inicialização como root, o servidor prepara esse diretório com as mesmas
+Os uploads de arquivos multipart ficam em `temp/files/downloaded` dentro da raiz de storage ativa
+(`projects/<Name>/storage/temp/files/downloaded` para um projeto montado, ou
+`storage/temp/files/downloaded` para execuções de nível do kit), escritos pelos workers como
+`bootgly`. Numa inicialização como root, o servidor prepara esse diretório com as mesmas
 regras: cria os `temp/` e `temp/files/` ausentes como do root (`0755`) e entrega `downloaded/` a
 `bootgly` (`0700`). Um diretório deixado por uma execução cujos workers ficaram como root —
 `downloaded/` do root, ou um `temp/` ou `temp/files/` do root em que `bootgly` não consegue entrar —
@@ -294,9 +309,13 @@ docker run --rm -p 8082:8082 \
   bootgly/bootgly.kit project Demo/HTTP_Server_CLI start -f
 ```
 
-O entrypoint prepara esse diretório do mesmo jeito — depois que o framework o aceita —, e
-logs, PIDs, sessões, locks e cache passam a viver lá. A variável é do framework, não da imagem: todo comando `bootgly` a lê, num
-container ou num host.
+O entrypoint prepara esse diretório do mesmo jeito — depois que o framework o aceita —, e o
+estado de **nível do kit** (`pids/`, estado da CLI desmontada e storage de
+`Context::bind($slug)` puro em `storage/projects/<scope>/`) passa a viver lá. Projetos montados
+sempre persistem seu próprio estado de runtime (`logs/`, `sessions/`, `locks/`, `queues/`,
+`schedule/`, `cache[-<uid>]/`, `temp/`, `files/`, `security/`) em
+`/bootgly/projects/<Name>/storage` e ignoram `BOOTGLY_STORAGE_DIR`. A variável é do framework, não
+da imagem: todo comando `bootgly` a lê, num container ou num host.
 
 O diretório é validado no boot, antes de qualquer outra coisa rodar. Ele precisa ser:
 
@@ -463,20 +482,27 @@ ambiente na execução: um config lê o ambiente do processo antes de qualquer a
 
 ### Monte o volume de storage
 
-Sessões, logs, locks e filas precisam sobreviver a um redeploy, então `storage/` é o único
-volume:
+Projetos montados persistem sessões, logs, locks, filas, estado de agendamento, arquivos, caches e
+segredos TLS/JWT em `/bootgly/projects/<Name>/storage` (ignorando `BOOTGLY_STORAGE_DIR`), então
+monte um volume ali para cada projeto cujo estado precisa sobreviver a um redeploy. Monte também
+`/bootgly/storage` para o estado de nível do kit (`pids/`, estado da CLI desmontada e storage de
+`Context::bind($slug)` puro):
 
 ```bash
 docker run -d --name my-app -p 8080:8080 \
-  -v my-app-storage:/bootgly/storage \
+  -v my-app-storage:/bootgly/projects/MyApp/storage \
+  -v bootgly-storage:/bootgly/storage \
   my-app
 ```
 
-Numa plataforma, monte o volume dela em `/bootgly/storage` — ele chega vazio e com dono root,
-e o entrypoint o prepara (veja [Um volume que a plataforma monta como
-root](#um-volume-que-a-plataforma-monta-como-root)). Monte o volume de verdade ali, nunca um
-link para ele: o framework recusa um diretório de storage que seja link simbólico. Se a
-plataforma só monta em outro lugar, aponte `BOOTGLY_STORAGE_DIR` para esse caminho.
+Numa plataforma, monte o volume persistente do projeto em `/bootgly/projects/MyApp/storage` e o
+volume de nível do kit em `/bootgly/storage` — um `/bootgly/storage` vazio e com dono root é
+preparado pelo entrypoint (veja [Um volume que a plataforma monta como
+root](#um-volume-que-a-plataforma-monta-como-root)). Monte os volumes de verdade ali, nunca links
+para eles: o framework recusa um diretório de storage que seja link simbólico. Se a plataforma só
+monta o storage de nível do kit em outro lugar, aponte `BOOTGLY_STORAGE_DIR` para esse caminho
+(ele move apenas `pids/`, estado da CLI desmontada e storage de `Context::bind($slug)` puro —
+nunca `/bootgly/projects/MyApp/storage`).
 
 ### Rode as migrations antes do deploy
 

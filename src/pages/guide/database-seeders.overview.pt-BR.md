@@ -109,7 +109,7 @@ transação abrir, então um seeder pode ler o banco para decidir o que escrever
 transação e não desfeita quando uma query retornada falha. Os seeders rodam em ordem de nome de
 arquivo, e o primeiro que falha para a execução: os seeders anteriores continuam aplicados.
 
-Um lock local de seeders, `storage/locks/seeders/<name>.lock` (a `/` do nome de um projeto
+Um lock local de seeders, `projects/<Name>/storage/locks/seeders/<name>.lock` (a `/` do nome de um projeto
 aninhado vira `~`), mais um lock advisory do dialeto no PostgreSQL e no MySQL impedem execuções
 sobrepostas: um segundo `seed run` falha na hora com `Seeder lock is already active.` ou
 `Seeder advisory lock is already active.` em vez de esperar, e um lock deixado por um processo

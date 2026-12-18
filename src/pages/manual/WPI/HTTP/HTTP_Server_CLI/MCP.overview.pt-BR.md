@@ -111,10 +111,15 @@ curl -i -X DELETE http://localhost:8080/mcp -H 'Mcp-Session-Id: 4f0c5b8e2d7a91c3
   que um cliente abre e nunca usa saem do armazenamento em um minuto.
 
 As sessões ficam num **[Cache](/guide/cache/overview/)** da ABI. Por padrão é um segmento de
-memória compartilhada de 1 MiB só delas no host (o driver `shared`, com chaves prefixadas por `mcp:`) —
-nunca o segmento que outros caches, como o RateLimit, compartilham —, então uma sessão aberta
-num worker é retomada em qualquer outro worker do mesmo host. Quando os workers estão
-espalhados por vários hosts, dê ao transporte um Cache que todos eles alcancem:
+memória compartilhada de 1 MiB só delas no host (o driver `shared`, segmento derivado de
+`Bootgly\ABI\Context::identify()` — com fallback para `BOOTGLY_WORKING_DIR` / `__DIR__` — e do
+UID efetivo, com chaves prefixadas via `Context::qualify('mcp:')` para que projetos montados usem
+`<scope>:mcp:`) — nunca o segmento que outros caches, como o RateLimit, compartilham, e nunca
+compartilhado entre projetos irmãos ou usuários de runtime distintos —, então uma sessão aberta
+num worker é retomada em qualquer outro worker do mesmo host e projeto. O segmento interno de
+controle de varredura (`Stamps`) também é isolado pelo contexto do projeto e pelo UID efetivo
+(além do driver, segmento e prefixo do store de sessões). Quando os workers estão espalhados por
+vários hosts, dê ao transporte um Cache que todos eles alcancem:
 
 ```php
 use Bootgly\ABI\Resources\Cache;
@@ -600,8 +605,9 @@ public function __construct (
 
 Cria o transporte para um núcleo de servidor. `$origins` são os origins de navegador autorizados
 a chamar (`scheme://host[:port]`, normalizados em minúsculas e sem barra final); `$Cache` é o
-armazenamento de sessões (por padrão, um Cache `shared` num segmento de 1 MiB só dele, com
-chaves prefixadas por `mcp:`); `$TTL`, os segundos que uma sessão sobrevive sem request (um stream de
+armazenamento de sessões (por padrão, um Cache `shared` num segmento de 1 MiB só dele derivado de
+`Context::identify()` e do UID efetivo, com chaves prefixadas via `Context::qualify('mcp:')`; o
+segmento interno de controle de varredura é isolado pelo mesmo contexto do projeto e UID efetivo); `$TTL`, os segundos que uma sessão sobrevive sem request (um stream de
 escuta aberto conta como um; cada renovação concede pelo menos 15 com os streams `GET` habilitados;
 uma sessão ainda não retomada dura no máximo 60); `$body`, o maior corpo de request em
 bytes; `$streams`, quantos streams de escuta uma sessão pode manter abertos (`0` desabilita o

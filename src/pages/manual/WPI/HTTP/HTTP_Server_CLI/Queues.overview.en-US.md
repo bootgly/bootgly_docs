@@ -50,6 +50,14 @@ yield $Router->route('/email/:to', function (Request $Request, Response $Respons
 The handler (`SendEmail`) implements `Bootgly\ACI\Queues\Handler` and runs later in the worker —
 not in this request. The payload must be serializable (scalars/arrays), never a Closure.
 
+`Bootgly\WPI\Queues::dispatch()` and `Bootgly\WPI\Services\Mail::dispatch()` fail loudly by throwing
+`RuntimeException` if the backing queue driver returns `false` when enqueueing the job (`push(): bool`
+stays unchanged and still returns a boolean). On the default `file` driver, `File::prepare()` also
+throws `RuntimeException` when the queue directory cannot be created (for example, under an
+unwritable parent directory or a file obstacle), and `Context::prepare()` refusals include the
+diagnostic reason. Catch `RuntimeException` in handlers that should map enqueue failures to HTTP
+`503`.
+
 ## Inspect a queue from a route
 
 ```php
@@ -64,8 +72,8 @@ yield $Router->route('/queue', function (Request $Request, Response $Response) {
 
 The worker is a **separate process** from the server. Address your project by name so the CLI
 **mounts** the project environment (`BOOTGLY_PROJECT`, `Bootgly\ABI\Context`, configs, Composer
-autoloader, and per-project queue isolation under `storage/projects/<scope>/queues/` or
-`<scope>:queue:<name>` on Redis) without starting the HTTP server:
+autoloader, and per-project queue isolation under `projects/<Name>/storage/queues/` (ignoring
+`BOOTGLY_STORAGE_DIR`) or `<scope>:queue:<name>` on Redis) without starting the HTTP server:
 
 ```bash
 bootgly project App queue run emails                    # drains the 'emails' queue until SIGTERM/SIGINT
@@ -87,9 +95,9 @@ return ['driver' => 'file'];               // must match what the server enqueue
 ```
 
 Run several workers (even across hosts on Redis) for more throughput — each job is claimed
-atomically, so it is never processed twice. Note that strict FIFO ordering is guaranteed per queue
-with a **single worker** (including bursts within the same second), whereas multiple concurrent
-workers process jobs in parallel without global ordering.
+atomically, so it is never processed twice. Note that strict FIFO ordering holds per queue only with
+a **single worker** (`--workers=1`, no retries or requeues, including bursts within the same second);
+multiple concurrent workers claim jobs atomically without guaranteeing completion order.
 
 Standalone or kit-root queues outside a project still work with `bootgly queue run emails`.
 

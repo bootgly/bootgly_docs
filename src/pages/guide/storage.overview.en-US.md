@@ -15,13 +15,20 @@ chunks, so even a multi-gigabyte file never lands whole in PHP memory.
 > `BOOTGLY_STORAGE_DIR` environment variable — validated at boot, see
 > **[Move the storage directory](/guide/docker/overview/#move-the-storage-directory)** — or
 > pre-define the constant in a launcher of your own. Inside a mounted project (`Bootgly\ABI\Context`),
-> the default **local** disk is isolated under `storage/projects/<scope>/files`
-> (`Context::locate('files')`, falling back to `BOOTGLY_STORAGE_DIR` when unmounted). HTTP uploads
-> stream into `Context::upload()` — `storage/projects/<scope>/temp/files/downloaded/` when mounted,
+> the default **local** disk is **always** isolated under `projects/<Name>/storage/files`
+> (`Context::locate('files')`, ignoring `BOOTGLY_STORAGE_DIR` even in read-only containers; falling
+> back to `BOOTGLY_STORAGE_DIR` only when unmounted). HTTP uploads stream into `Context::upload()` —
+> `projects/<Name>/storage/temp/files/downloaded/` when mounted (ignoring `BOOTGLY_STORAGE_DIR`),
 > or `BOOTGLY_UPLOADS_DIR` (`BOOTGLY_STORAGE_DIR . 'temp/files/downloaded/'`) when unmounted: each
 > server sweeps only its own staging directory at start, so booting one project never removes
 > another project's in-flight uploads (`BOOTGLY_UPLOADS_DIR` follows `BOOTGLY_STORAGE_DIR` and
-> cannot be pre-defined — boot throws a `LogicException`). Keep your own files on a disk, never there.
+> cannot be pre-defined — boot throws a `LogicException`). Add `/storage/` to each project's
+> `.gitignore` so runtime files are never committed, and keep your own files on a disk, never in
+> upload staging. On shared group-writable ancestors, set the sticky bit (`chmod +t <dir>`, mode
+> `1775`) — validation refuses non-sticky group-writable ancestors. Permissive default POSIX ACLs
+> (`setfacl -d`) override `umask(0077)` during file creation — which is why Bootgly explicitly clamps
+> sensitive newly created files to `0600` — so any default ACL placed on shared directories must
+> explicitly avoid granting read or write access to unrelated users or groups.
 
 ## Store and fetch files
 
@@ -32,7 +39,7 @@ already have — an upload, an open file, the request or response body:
 ```php
 use Bootgly\ABI\Resources\Storage;
 
-$Storage = new Storage();   // default 'local' disk (storage/projects/<scope>/files when mounted, else storage/)
+$Storage = new Storage();   // default 'local' disk (projects/<Name>/storage/files when mounted, else storage/)
 
 // store the raw request body without buffering it in memory
 $Storage->write('uploads/avatar.png', fopen('php://input', 'r'));
@@ -488,8 +495,9 @@ per Fiber).
   (`$Storage->Drivers->register('name', MyDriver::class)`) and the per-disk driver cache.
   Built-in drivers are `local`, `memory` and `s3`.
 - **ABI component** — storage is an ABI resource, so the Local driver is blocking. Bootgly's
-  internal runtime paths (sessions, PIDs, cache, schedule state) use the `BOOTGLY_STORAGE_DIR`
-  constant directly rather than this facade, keeping hot, lock-based paths overhead-free.
+  internal runtime paths resolve through `Bootgly\ABI\Context::locate()` (`projects/<Name>/storage/`
+  for mounted projects, ignoring `BOOTGLY_STORAGE_DIR`, and `BOOTGLY_STORAGE_DIR` for global `pids/`
+  and unmounted processes) rather than this facade, keeping hot, lock-based paths overhead-free.
 
 ## Next references
 

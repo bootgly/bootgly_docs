@@ -412,7 +412,7 @@ The router drops a trailing slash, so `/admin` and `/admin/` both reach the pref
 
 ## Logs
 
-`start()` registers a global file sink: exception reports and opted-in loggers persist to `logs/<channel>.log` under the storage directory in every mode — `storage/logs/` by default, or under the path `BOOTGLY_STORAGE_DIR` moves it to (see [Move the storage directory](/guide/docker/overview/#move-the-storage-directory)). In **Daemon** mode the workers detach from the terminal — the log file is where errors land — and this sink takes the place of the default one the server would otherwise install at that path, so no record is persisted twice.
+`start()` registers a global file sink: exception reports and opted-in loggers persist to `Context::locate('logs/{channel}.log')` in every mode — `projects/<Name>/storage/logs/{channel}.log` when a project is mounted (always ignoring `BOOTGLY_STORAGE_DIR`), falling back to `BOOTGLY_STORAGE_DIR . 'logs/{channel}.log'` when `Context::locate()` returns an empty string (for example when unmounted; see [Move the storage directory](/guide/docker/overview/#move-the-storage-directory)). In **Daemon** mode the workers detach from the terminal — the log file is where errors land — and this sink takes the place of the default one the server would otherwise install at that path, so no record is persisted twice.
 
 ---
 

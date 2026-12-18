@@ -17,14 +17,22 @@ memória do PHP.
 > montado), defina a variável de ambiente `BOOTGLY_STORAGE_DIR` — validada no boot, veja
 > **[Mover o diretório de storage](/guide/docker/overview/#mover-o-diretório-de-storage)** —
 > ou pré-defina a constante num launcher seu. Dentro de um projeto montado (`Bootgly\ABI\Context`),
-> o disk **local** padrão é isolado em `storage/projects/<scope>/files`
-> (`Context::locate('files')`, caindo para `BOOTGLY_STORAGE_DIR` fora de projeto). Os uploads HTTP
-> são gravados em `Context::upload()` — `storage/projects/<scope>/temp/files/downloaded/` quando
-> montado, ou `BOOTGLY_UPLOADS_DIR` (`BOOTGLY_STORAGE_DIR . 'temp/files/downloaded/'`) fora de
-> projeto: cada servidor limpa apenas o próprio diretório de staging ao iniciar, de modo que subir
-> um projeto nunca remove uploads em andamento de outro (`BOOTGLY_UPLOADS_DIR` acompanha
-> `BOOTGLY_STORAGE_DIR` e não pode ser pré-definida — o boot lança uma `LogicException`). Guarde
-> seus próprios arquivos em um disk, nunca ali.
+> o disk **local** padrão é **sempre** isolado em `projects/<Name>/storage/files`
+> (`Context::locate('files')`, ignorando `BOOTGLY_STORAGE_DIR` mesmo em containers somente leitura;
+> caindo para `BOOTGLY_STORAGE_DIR` apenas fora de projeto). Os uploads HTTP são gravados em
+> `Context::upload()` — `projects/<Name>/storage/temp/files/downloaded/` quando montado (ignorando
+> `BOOTGLY_STORAGE_DIR`), ou `BOOTGLY_UPLOADS_DIR` (`BOOTGLY_STORAGE_DIR . 'temp/files/downloaded/'`)
+> fora de projeto: cada servidor limpa apenas o próprio diretório de staging ao iniciar, de modo que
+> subir um projeto nunca remove uploads em andamento de outro (`BOOTGLY_UPLOADS_DIR` acompanha
+> `BOOTGLY_STORAGE_DIR` e não pode ser pré-definida — o boot lança uma `LogicException`). Adicione
+> `/storage/` ao `.gitignore` de cada projeto para nunca versionar arquivos de runtime, e guarde seus
+> próprios arquivos em um disk, nunca no staging de uploads. Em ancestrais compartilhados graváveis
+> pelo grupo, defina o sticky bit (`chmod +t <dir>`, modo `1775`) — a validação recusa ancestrais
+> graváveis pelo grupo sem sticky bit. POSIX ACLs padrão permissivas (`setfacl -d`) sobrescrevem o
+> `umask(0077)` durante a criação de arquivos — razão pela qual o Bootgly restringe explicitamente
+> arquivos sensíveis recém-criados a `0600` — portanto, qualquer ACL padrão aplicada a diretórios
+> compartilhados deve evitar explicitamente conceder acesso de leitura ou escrita a usuários ou
+> grupos não relacionados.
 
 ## Armazenar e buscar arquivos
 
@@ -35,7 +43,7 @@ você já tem em mãos — um upload, um arquivo aberto, o corpo da requisição
 ```php
 use Bootgly\ABI\Resources\Storage;
 
-$Storage = new Storage();   // disk 'local' padrão (storage/projects/<scope>/files quando montado, senão storage/)
+$Storage = new Storage();   // disk 'local' padrão (projects/<Name>/storage/files quando montado, senão storage/)
 
 // armazena o corpo bruto da requisição sem bufferizá-lo na memória
 $Storage->write('uploads/avatar.png', fopen('php://input', 'r'));
@@ -496,9 +504,10 @@ retorno (ou o `Failure` do S3, guardado por Fiber).
   (`$Storage->Drivers->register('name', MyDriver::class)`) e o cache de drivers por disk. Os
   drivers embutidos são `local`, `memory` e `s3`.
 - **Componente ABI** — storage é um recurso da ABI, então o driver Local é bloqueante. Os
-  caminhos internos de runtime do Bootgly (sessões, PIDs, cache, estado do schedule) usam a
-  constante `BOOTGLY_STORAGE_DIR` diretamente, e não este facade, mantendo caminhos quentes e
-  baseados em lock sem overhead.
+  caminhos internos de runtime do Bootgly são resolvidos via `Bootgly\ABI\Context::locate()`
+  (`projects/<Name>/storage/` para projetos montados, ignorando `BOOTGLY_STORAGE_DIR`, e
+  `BOOTGLY_STORAGE_DIR` para `pids/` global e processos desmontados), e não por este facade,
+  mantendo caminhos quentes e baseados em lock sem overhead.
 
 ## Próximas referências
 

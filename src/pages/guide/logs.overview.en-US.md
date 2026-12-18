@@ -1,8 +1,9 @@
 # Logs CLI
 
 "How do I see the server log **right now**?" has one answer in Bootgly: `bootgly logs`. It reads
-everything the sinks persisted under `storage/logs/` and every per-project
-`storage/projects/<scope>/logs/` — the backlog — and, with `-f`,
+everything the sinks persisted under `storage/logs/`, each project's
+`projects/<Name>/storage/logs/` (and legacy `storage/projects/<scope>/logs/`) — the backlog — and,
+with `-f`,
 follows running instances **live**, from any terminal, in any server mode. Daemon included: no
 `journalctl`, no `tail`, no SSH gymnastics.
 
@@ -96,7 +97,7 @@ bootgly logs [-f|--follow] [--project=<Name>] [--framework] [--instance=<id>]
              [--channel=<c>] [--level=<l>] [--since=<t>] [--json]
 ```
 
-Kit scope: the `storage/logs/` and per-project `storage/projects/*/logs/` backlog, plus every live instance's tap with `-f`.
+Kit scope: the `storage/logs/`, per-project `projects/<Name>/storage/logs/`, and legacy `storage/projects/*/logs/` backlog, plus every live instance's tap with `-f`.
 `--project` and `--framework` filter by record provenance and are mutually exclusive.
 `--instance` filters by the record's `instance` field — the bound port (servers) or master PID
 (console) — on the backlog and live alike; lines written before the field existed carry no
@@ -129,8 +130,11 @@ Bootgly\ACI\Logs\Backlog->__construct (string $directory, bool $rotations = true
 
 The persisted-log reader behind the command. `scan()` discovers `.log` files in `$directory`, its
 immediate non-symlink subdirectories (`<dir>/<project>/*.log`), any explicit `$directories`, and —
-when `$directory` is the kit's `storage/logs/` — every non-symlink `storage/projects/*/logs/`
-subtree (rotations oldest-first; symbolic links are never followed). `read(float $since = 0.0)`
+when `$directory` is the kit's `storage/logs/` — both legacy non-symlink `storage/projects/*/logs/`
+and project-local `projects/<rel>/storage/logs/` subtrees under `BOOTGLY_WORKING_DIR` and
+`BOOTGLY_ROOT_DIR` (bounded to depth 4, skipping symlinks, `.git`, `vendor`, `node_modules`, and
+never descending into `storage/` beyond `storage/logs/`). Rotations are returned oldest-first;
+symbolic links are never followed. `read(float $since = 0.0)`
 merges every file ascending by timestamp, and `following()` yields NDJSON appended after the call
 — surviving rotation and new files.
 
@@ -138,8 +142,8 @@ merges every file ascending by timestamp, and `following()` yields NDJSON append
 Bootgly\ACI\Process\States::scan (string $id): array
 ```
 
-Instance discovery across both `storage/projects/<scope>/pids/` and legacy `storage/pids/` by
-encoded id — with `States::locate()` and `States::authenticate()`, the same verified addressing
+Instance discovery across global `storage/pids/` first and legacy `storage/projects/<scope>/pids/`
+by encoded id — with `States::locate()` and `States::authenticate()`, the same verified addressing
 `project stop/restart` uses.
 
 ```php

@@ -50,6 +50,14 @@ yield $Router->route('/email/:to', function (Request $Request, Response $Respons
 O handler (`SendEmail`) implementa `Bootgly\ACI\Queues\Handler` e roda depois, no worker — não
 nesta requisição. O payload precisa ser serializável (escalares/arrays), nunca uma Closure.
 
+`Bootgly\WPI\Queues::dispatch()` e `Bootgly\WPI\Services\Mail::dispatch()` falham de forma explícita
+lançando `RuntimeException` se o driver de fila retornar `false` ao enfileirar o job (`push(): bool`
+permanece inalterado e continua retornando booleano). No driver `file` padrão, `File::prepare()`
+também lança `RuntimeException` quando o diretório da fila não pode ser criado (por exemplo, sob um
+diretório pai sem escrita ou um obstáculo de arquivo), e recusas de `Context::prepare()` incluem o
+motivo diagnóstico. Capture `RuntimeException` em handlers que devam mapear falhas de enfileiramento
+para HTTP `503`.
+
 ## Inspecione uma fila a partir de uma rota
 
 ```php
@@ -64,8 +72,8 @@ yield $Router->route('/queue', function (Request $Request, Response $Response) {
 
 O worker é um processo **separado** do servidor. Enderece o projeto pelo nome para que a CLI
 **monte** o ambiente do projeto (`BOOTGLY_PROJECT`, `Bootgly\ABI\Context`, configs, autoloader do
-Composer e isolamento de fila por projeto em `storage/projects/<scope>/queues/` ou
-`<scope>:queue:<name>` no Redis) sem iniciar o servidor HTTP:
+Composer e isolamento de fila por projeto em `projects/<Name>/storage/queues/` (ignorando
+`BOOTGLY_STORAGE_DIR`) ou `<scope>:queue:<name>` no Redis) sem iniciar o servidor HTTP:
 
 ```bash
 bootgly project App queue run emails                    # drena a fila 'emails' até SIGTERM/SIGINT
@@ -88,8 +96,9 @@ return ['driver' => 'file'];               // precisa bater com o que o servidor
 
 Rode vários workers (até em hosts diferentes com Redis) para mais throughput — cada job é
 reivindicado de forma atômica, então nunca é processado duas vezes. Note que a ordenação FIFO
-estrita é garantida por fila com um **único worker** (inclusive em rajadas dentro do mesmo
-segundo), enquanto múltiplos workers concorrentes processam jobs em paralelo sem ordenação global.
+estrita vale por fila apenas com um **único worker** (`--workers=1`, sem retries nem reenfileiramentos,
+inclusive em rajadas dentro do mesmo segundo); múltiplos workers concorrentes reivindicam jobs de
+forma atômica sem garantir ordem de conclusão.
 
 Filas standalone ou na raiz do kit fora de um projeto continuam funcionando com `bootgly queue run emails`.
 
