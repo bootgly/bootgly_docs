@@ -163,6 +163,7 @@ graph LR
   project --> seed["seed"]
   project --> logs["logs"]
   project --> schedule["schedule"]
+  project --> queue["queue"]
   project --> startup["startup"]
   project --> unstartup["unstartup"]
   project --> status["status"]
@@ -350,9 +351,10 @@ php bootgly project Demo/HTTP_Server_CLI logs --since=15m --level=warning --json
 ### `project schedule`
 
 Roda os jobs cron-style de um projeto (o seu `schedule.php`) — o comando **monta** o
-ambiente do projeto (configs, catálogos, autoloader, procedência de logs) sem rodar sua
-entrada de boot, então o servidor de um projeto WPI nunca sobe. O worker registra uma
-instância qualificada por PID, então `show`/`stop`/`logs` o endereçam. Veja o
+ambiente do projeto (configs, catálogos, autoloader, procedência de logs, storage de runtime
+isolado do projeto) sem rodar sua entrada de boot, então o servidor de um projeto WPI nunca sobe.
+O worker registra uma instância qualificada por PID, então `show`/`stop`/`logs` o endereçam, e
+recarrega `schedule.php` ao vivo via `SIGUSR2`/`SIGHUP` (`systemctl reload`). Veja o
 **[guia do Scheduler](/guide/scheduler/overview/)**:
 
 ```bash :toolbar="true";
@@ -360,17 +362,76 @@ php bootgly project App schedule run    # minute-aligned worker loop (SIGTERM st
 php bootgly project App schedule list   # registered jobs and their next run
 ```
 
+### `project queue`
+
+Executa ou inspeciona os workers de fila em segundo plano de um projeto (o seu `queues.php`) —
+assim como `project schedule`, o comando **monta** o ambiente do projeto (`ABI\Context`, configs,
+catálogos, autoloader, procedência de logs) sem rodar sua entrada de boot, então o servidor de um
+projeto WPI nunca sobe. O worker `run` registra uma instância qualificada por PID (`show`/`stop`/`logs`
+o endereçam) e aceita `--workers=`, `--memory=`, `--stop-when-empty`, `--drain=` e `--sleep=`.
+Veja o **[guia de Filas](/guide/queues/overview/)**:
+
+```bash :toolbar="true";
+php bootgly project App queue run                   # consome a fila default
+php bootgly project App queue run emails --workers=4
+php bootgly project App queue list                  # imprime as filas conhecidas e contagens prontas
+```
+
+### Storage de runtime por projeto
+
+Quando um projeto é montado (`project start`, `project schedule`, `project queue`, `project migrate`,
+…), o Bootgly vincula o escopo codificado dele (`Projects::encode()` — `/` codificado como `~`, ex.:
+`App~API`) em `Bootgly\ABI\Context`. Cada subsistema de runtime isola automaticamente seus arquivos
+e chaves sob `storage/projects/<scope>/`:
+
+```
+storage/projects/<scope>/
+├── pids/                    ← estado de processo (<scope>.<instância>.json, .logs.sock)
+├── sessions/                ← registros File/Cache de sessão, .secret e .cache.key
+├── queues/                  ← fila File <name>/{ready,reserved,failed}/
+├── schedule/                ← state.json, state.json.bak, state.json.lock, locks de jobs
+├── cache/                   ← cache File padrão e templates compilados (CLI / mesmo usuário)
+├── cache-<euid>/            ← cache File e templates compilados por usuário (workers rebaixados)
+├── temp/files/downloaded/   ← staging de uploads HTTP multipart (Context::upload())
+├── observability/           ← snapshots de métricas Prometheus por worker
+├── logs/                    ← sink de arquivo padrão no modo Daemon ({channel}.log)
+├── security/
+│   ├── jwt/                 ← .secret HMAC do JWT\Vault
+│   └── tls/                 ← chaves de conta ACME e certificados do Auto-TLS
+├── files/                   ← disco local padrão do Storage
+└── systemd/                 ← staging de units do `project startup` fora de root (0700)
+```
+
+Como cada projeto possui sua própria subárvore, **múltiplos projetos — inclusive rodando sob
+usuários Linux de runtime distintos — coexistem sem conflito em um único kit**, sem disputas por
+posse de diretórios, caches, sessões, uploads, filas, estado de agendamento ou segmentos SysV.
+Implantações com ACL POSIX de grupo compartilhado (como `/var/www`) exigem o **sticky bit (`1775` /
+`chmod +t`)** nos diretórios pais do kit pertencentes ao root (`storage/` e `storage/projects/`),
+mantendo `Process\State`, `Session`, `Cache`, `Demotable` e o staging do `ProjectCommand` alinhados,
+enquanto verificações estritas de dono e ausência de escrita para grupo/outros permanecem aplicadas
+em `storage/projects/<scope>/` e no seu `pids/` (links simbólicos e diretórios graváveis por
+grupo/outros sem sticky bit são sempre recusados). Servidores iniciados como root que rebaixam
+privilégios para um `user`/`group` de runtime provisionam suavemente os diretórios por projeto
+`files/`, `queues/`, `schedule/` e `security/jwt/` junto de `sessions/`, `temp/files/downloaded/`,
+`cache-<uid>/`, `logs/` e `observability/`. Fora de root, `project startup` faz staging dos units
+em `storage/projects/<scope>/systemd/` quando os ancestrais não podem ser substituídos e recua para
+um diretório `0700` verificado em `/tmp/bootgly-<euid>/` caso algum ancestral do kit possa ser
+substituído.
+
+Scripts e testes executados fora de um projeto montado continuam usando os caminhos de topo em
+`storage/` (`storage/pids/`, `storage/sessions/`, `storage/queues/`, …).
+
 ### Estado de processo (arquivos PID)
 
-Quando um projeto inicia, ele salva o estado do processo (PID do master, PIDs dos workers, tipo, etc.) em um arquivo JSON sob `storage/pids/`. O arquivo é nomeado pelo caminho canônico do projeto, com `/` codificado como `~` para que folhas aninhadas nunca colidam, mais um **qualificador de instância**: a porta bound para servidores, o PID do processo para projetos TUI e clients WPI. Executar `Demo/HTTP_Server_CLI` na porta 8082 cria `storage/pids/Demo~HTTP_Server_CLI.8082.json`. Um **projeto só de Console** iniciado com `project start` também registra uma instância, qualificada pelo PID do master — assim `show`, `stop` e `logs` conseguem endereçá-lo. Instâncias de servidor publicam ainda um irmão `.logs.sock`: o socket do tap de logs ao vivo ao qual o `logs -f` se anexa. Instâncias de servidor e de Console também estampam esse qualificador em todo record que escrevem — o campo `instance` pelo qual o `logs --instance` filtra; records de clients não carregam nenhum.
+Quando um projeto montado inicia, ele salva o estado do processo (PID do master, PIDs dos workers, tipo, etc.) em um arquivo JSON sob `storage/projects/<scope>/pids/` (ou `storage/pids/` quando roda sem projeto montado). O arquivo é nomeado pelo caminho canônico codificado do projeto (`/` codificado como `~`), mais um **qualificador de instância**: a porta bound para servidores, o PID do processo para projetos TUI, workers de schedule/queue e clients WPI. Executar `Demo/HTTP_Server_CLI` na porta 8082 cria `storage/projects/Demo~HTTP_Server_CLI/pids/Demo~HTTP_Server_CLI.8082.json`. Um **projeto só de Console** iniciado com `project start` também registra uma instância, qualificada pelo PID do master — assim `show`, `stop` e `logs` conseguem endereçá-lo. Instâncias de servidor publicam ainda um irmão `.logs.sock`: o socket do tap de logs ao vivo ao qual o `logs -f` se anexa. Instâncias de servidor e de Console também estampam esse qualificador em todo record que escrevem — o campo `instance` pelo qual o `logs --instance` filtra; records de clients não carregam nenhum.
 
 Como clients qualificam por PID, qualquer número de processos client do mesmo projeto pode rodar ao mesmo tempo — incluindo geradores de carga com fork, onde cada filho forkado constrói sua própria instância de client.
 
-Os comandos `project stop`, `project show`, `project reload` e `project restart` descobrem automaticamente todas as instâncias de um dado caminho de projeto (arquivos legados sem qualificador, `<project>.json`, ainda são reconhecidos).
+Os comandos `project stop`, `project show`, `project reload`, `project restart` e `projects show` descobrem automaticamente todas as instâncias tanto em `storage/projects/<scope>/pids/` quanto no diretório legado `storage/pids/` (arquivos legados sem qualificador, `<project>.json`, ainda são reconhecidos).
 
 ### `project reload`
 
-Envia um sinal de hot-reload (SIGUSR2) a todas as instâncias em execução de um projeto, permitindo recarregar o código sem um restart completo — ou a uma única instância quando uma porta é passada:
+Envia um sinal de hot-reload (`SIGUSR2`) a todas as instâncias recarregáveis em execução de um projeto — servidores e workers do scheduler, sem sinalizar supervisores de fila —, permitindo recarregar código ou agendamentos sem um restart completo, ou a uma única instância quando um qualificador é passado:
 
 ```bash
 php bootgly project Demo/HTTP_Server_CLI reload
@@ -394,22 +455,29 @@ Instala o serviço do SO que sobe o projeto no boot — o `pm2 startup` de um pr
 php bootgly project Demo/HTTP_Server_CLI startup
 ```
 
-Rodado como a conta dona do kit, o comando deixa o unit em `storage/systemd/` (um diretório que só essa conta escreve) e imprime os comandos `sudo` exatos que o instalam, habilitam e iniciam — root só instala um arquivo que consegue ler, nunca roda o kit. Rodado como root (`sudo php bootgly … startup --now`, adequado num kit que o root possui), ele instala em `/etc/systemd/system`, recarrega o systemd e, com `--now`, habilita e inicia na hora, recusando-se a dizer "iniciado" a menos que o unit esteja ativo um instante depois. Uma instância que você iniciou à mão segura a porta e o registro de estado que o unit tomaria, então `--now` recusa até você pará-la.
+Rodado como uma conta não-root, o comando prepara os units em `storage/projects/<scope>/systemd/` (um diretório `0700` que só essa conta consegue entrar ou escrever — permitindo que usuários distintos no mesmo kit façam staging dos próprios projetos sem conflito; se ancestrais do kit puderem ser substituídos, ele recua para um diretório `0700` verificado em `/tmp/bootgly-<euid>/`) e imprime os comandos `sudo` exatos que os instalam, habilitam e iniciam — root só instala um arquivo que consegue ler, nunca roda o kit. Rodado como root (`sudo php bootgly … startup --now`, adequado num kit que o root possui), ele instala em `/etc/systemd/system`, recarrega o systemd e, com `--now`, habilita e inicia na hora, recusando-se a dizer "iniciado" a menos que o unit esteja ativo um instante depois. Uma instância que você iniciou à mão segura a porta e o registro de estado que o unit tomaria, então `--now` recusa até você pará-la.
 
-O unit roda `php bootgly project <Name> start -f` — em foreground, então o systemd segura o processo e o journal guarda a saída — a partir do diretório do kit, como `--user` (a conta que invocou, por padrão), reiniciando em falha. Um projeto WPI ganha o unit do servidor, `bootgly-<Name>.service` (`/` no caminho vira `-`, a caixa é mantida, qualquer outro caractere que um nome não carrega — inclusive `-` — é codificado em hex como `:XX`); um projeto que carrega um `schedule.php` ganha um segundo unit para o worker, `bootgly-<Name>.schedule.service`. Um projeto com banco (`configs/database/`) é ordenado depois de `postgresql`, `mysql`, `mysqld` e `mariadb` quando esses serviços existem. Todo unit é carimbado com o projeto e o kit a que pertence (`X-Bootgly-Project`, `X-Bootgly-Kit`), e `startup`, `unstartup` e `status` recusam tocar um unit carimbado por outro projeto ou por outro kit na mesma máquina. Os limites de taxa de start do unit são lidos pelo systemd 230 em diante; um gerenciador mais antigo mantém os próprios padrões. Um arquivo de projeto seu precisa mapear `-f` para `Modes::Foreground` como os embarcados fazem — o comando avisa quando não enxerga esse mapeamento.
+O comando compõe todos os units de que o projeto precisa, rodando a partir do diretório do kit como `--user` (a conta que invocou, por padrão), reiniciando em falha:
+
+- **Unit do servidor** (`bootgly-<Name>.service`, para projetos WPI) — executa `php bootgly project <Name> start -f` em foreground para que o systemd segure o processo e o journal guarde a saída, com `ExecReload=/bin/kill -USR2 $MAINPID` para hot reloads graciosos (`systemctl reload`);
+- **Unit do scheduler** (`bootgly-<Name>.schedule.service`, sempre que `<projeto>/schedule.php` existe) — executa `php bootgly project <Name> schedule run`, também com `ExecReload=/bin/kill -USR2 $MAINPID` para recarregar `schedule.php` ao vivo sem parar o worker;
+- **Unit de filas** (`bootgly-<Name>.queue.service`, sempre que `<projeto>/queues.php` existe) — executa `php bootgly project <Name> queue run` como serviço dedicado de worker em segundo plano.
+
+Nos nomes de unit, `/` vira `-`, a caixa é mantida e qualquer outro caractere que um nome não carrega (`-` incluso) é codificado em hex como `:XX`. A ordenação é derivada automaticamente: um projeto com `configs/database/` inicia `After=` `postgresql.service`, `mysql.service`, `mysqld.service` e `mariadb.service`; um projeto com `queues.php`, `configs/kv/` ou `configs/cache/` também inicia `After=` `redis.service`, `redis-server.service` e `valkey.service` quando esses serviços existem. Todo unit é carimbado com o projeto e o kit a que pertence (`X-Bootgly-Project`, `X-Bootgly-Kit`), e `startup`, `unstartup` e `status` recusam tocar um unit carimbado por outro projeto ou por outro kit na mesma máquina. Um arquivo de projeto seu precisa mapear `-f` para `Modes::Foreground` como os embarcados fazem — o comando avisa quando não enxerga esse mapeamento.
 
 - `--now` — habilita o unit e o inicia na hora (`systemctl enable --now`). Sem ela o unit é instalado e o systemd recarregado, e o comando imprime como habilitar;
 - `--user=<name>` — a conta com que o serviço roda. Portas abaixo de 1024 e Auto-TLS precisam de `--user=root`: o servidor então rebaixa a si mesmo para o `user`/`group` do próprio `Configs` do servidor.
 
-O unit que ele escreve:
+O unit do servidor que ele escreve (no systemd ≥ 254):
 
 ```ini
 [Unit]
 Description=Bootgly project Demo/HTTP_Server_CLI
 X-Bootgly-Project=Demo/HTTP_Server_CLI
 X-Bootgly-Kit=/srv/bootgly
-After=network-online.target postgresql.service mysql.service mysqld.service mariadb.service
+After=network-online.target postgresql.service mysql.service mysqld.service mariadb.service redis.service redis-server.service valkey.service
 Wants=network-online.target
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -419,6 +487,8 @@ ExecStart=/usr/bin/php /srv/bootgly/bootgly project Demo/HTTP_Server_CLI start -
 ExecReload=/bin/kill -USR2 $MAINPID
 Restart=on-failure
 RestartSec=5
+RestartSteps=5
+RestartMaxDelaySec=60
 KillMode=mixed
 TimeoutStopSec=30
 
@@ -426,9 +496,9 @@ TimeoutStopSec=30
 WantedBy=multi-user.target
 ```
 
-As linhas de taxa de start vêm depois de `Wants=` no unit real (`StartLimitIntervalSec=300`, `StartLimitBurst=10`): um serviço que morre repetidamente para de ser tentado depois de dez starts em cinco minutos, e `systemctl reset-failed` o rearma.
+`StartLimitIntervalSec=0` desativa o corte por rajada de reinícios do systemd para que uma indisponibilidade temporária de banco ou Redis maior que cerca de um minuto nunca trave o serviço permanentemente em `failed` (`start-limit-hit`). Em vez disso, os reinícios são cadenciados por `Restart=on-failure` e `RestartSec=5`, combinados no systemd ≥ 254 com backoff crescente (`RestartSteps=5`, `RestartMaxDelaySec=60`, autodetectado via `systemctl --version` e omitido em gerenciadores mais antigos para evitar avisos de chave desconhecida).
 
-Um serviço inicia sem nenhuma variável do seu shell. Quando o próprio `startup` iniciou com o diretório de storage movido pela variável de ambiente `BOOTGLY_STORAGE_DIR`, o unit a carrega — `Environment="BOOTGLY_STORAGE_DIR=/data/storage"`, logo antes de `ExecStart=` — e o serviço guarda o estado onde os comandos que você roda à mão o procuram. Rode `startup` de novo depois de mudar o valor: o unit mantém aquele com que foi escrito. A pasta onde o unit fica acompanha o diretório de storage — `<BOOTGLY_STORAGE_DIR>/systemd/` quando ele é movido — e os caminhos que o comando imprime são sempre absolutos. Rode `startup` como a conta com que o serviço roda e instale com os comandos `sudo` que ele imprime: o `sudo` descarta a variável, então `sudo php bootgly … startup` grava um unit sem ela, e um boot como root que recebe a variável recusa um diretório de storage que é de outra conta. Essa pasta precisa ser da própria conta, então num diretório de storage que o root possui o `startup` não consegue criá-la e se recusa a deixar o unit ali: crie-a para a conta antes (`sudo install -d -m 0700 -o deploy /data/storage/systemd`) ou, num kit que o root possui, informe a variável no próprio comando — `sudo env BOOTGLY_STORAGE_DIR=/data/storage php bootgly project <Name> startup` — e o root instala o unit ele mesmo.
+Um serviço inicia sem nenhuma variável do seu shell. Quando o próprio `startup` iniciou com o diretório de storage movido pela variável de ambiente `BOOTGLY_STORAGE_DIR`, o unit a carrega — `Environment="BOOTGLY_STORAGE_DIR=/data/storage"`, logo antes de `ExecStart=` — e o serviço guarda o estado onde os comandos que você roda à mão o procuram. Rode `startup` de novo depois de mudar o valor: o unit mantém aquele com que foi escrito. A pasta onde o unit fica acompanha o diretório de storage — `<BOOTGLY_STORAGE_DIR>/projects/<scope>/systemd/` quando ele é movido — e os caminhos que o comando imprime são sempre absolutos. Rode `startup` como a conta com que o serviço roda e instale com os comandos `sudo` que ele imprime: o `sudo` descarta a variável, então `sudo php bootgly … startup` grava um unit sem ela, e um boot como root que recebe a variável recusa um diretório de storage que é de outra conta. Essa pasta precisa ser da própria conta, então num diretório de storage que o root possui o `startup` não consegue criá-la e se recusa a deixar o unit ali: crie-a para a conta antes (`sudo install -d -m 0700 -o deploy /data/storage/projects/<scope>/systemd`) ou, num kit que o root possui, informe a variável no próprio comando — `sudo env BOOTGLY_STORAGE_DIR=/data/storage php bootgly project <Name> startup` — e o root instala o unit ele mesmo.
 
 ### `project unstartup`
 

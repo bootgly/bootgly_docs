@@ -74,8 +74,9 @@ roda quando **qualquer um** casa.
 ## Evite sobreposição — `lock()`
 
 Chame `lock()` para que uma execução lenta nunca sobreponha a próxima. O scheduler obtém um
-`flock` exclusivo não-bloqueante em `storage/schedule/<id>.lock` antes de despachar; se o
-lock estiver retido, a execução é pulada e um evento `Skipped` (`'overlap'`) é emitido:
+`flock` exclusivo não-bloqueante em `storage/projects/<scope>/schedule/<id>.lock` (ou
+`storage/schedule/<id>.lock` quando desmontado) antes de despachar; se o lock estiver retido,
+a execução é pulada e um evento `Skipped` (`'overlap'`) é emitido:
 
 ```php
 $Schedule->add('report', ReportJob::class)
@@ -94,8 +95,22 @@ $Job->recover(Catchups::Once);   // roda uma única recuperação, depois retoma
 ```
 
 O worker chama `Schedule->recover(time())` uma vez na inicialização. Os timestamps da última
-execução são persistidos por job em `storage/schedule/state.json`, então a política
-sobrevive a reinícios.
+execução são persistidos por job em `storage/projects/<scope>/schedule/state.json` quando
+montado (`storage/schedule/state.json` quando desmontado), para que dois projetos no mesmo kit
+usando o mesmo id de job (como `cleanup`) nunca compartilhem locks nem histórico de catch-up.
+
+**Estado atômico, protegido por lock e com recuperação de corrupção.** Construir `Schedule\State` é
+estritamente somente leitura (nenhum diretório `schedule/` nem arquivo de lock é criado até a
+primeira escrita). Ao gravar, `Schedule\State` cria o diretório de estado sob demanda, serializa
+escritas através de um `flock(LOCK_EX)` exclusivo em `state.json.lock`, relê `state.json` do disco
+como única fonte de verdade para que escritores concorrentes nunca sobrescrevam uns aos outros,
+persiste atomicamente via `ABI\IO\FS\File::replace()` e mantém um backup irmão `state.json.bak`.
+Falhas de diretório, lock ou escrita lançam `RuntimeException` em vez de falhar em silêncio. Se
+`state.json` estiver corrompido em disco, `State` recupera automaticamente a partir de
+`state.json.bak` (registrando um diagnóstico e preservando uma cópia `state.json.corrupt` na próxima
+atualização); quando não existe backup válido, ele registra o erro, preserva o arquivo corrompido e
+lança `RuntimeException` em vez de zerar silenciosamente as linhas de base de `Catchups::Once` para
+`[]`.
 
 ## Rode o worker
 
@@ -105,7 +120,7 @@ de boot, então o servidor de um projeto WPI nunca sobe:
 
 ```bash
 bootgly project App schedule run    # o loop do worker do projeto, alinhado ao minuto
-bootgly project App schedule list   # os jobs do projeto e a próxima execução
+bootgly project App schedule list   # somente leitura: lista os jobs e próximas execuções (sem criar schedule/ nem locks)
 ```
 
 O worker registra uma instância qualificada por PID no registry, então `bootgly project
@@ -126,6 +141,28 @@ minuto do relógio (zero polling com `sleep()`). Captura `SIGTERM`/`SIGINT`/`SIG
 desligamento gracioso imediato — o minuto em execução termina e o worker para de forma limpa.
 Cada job roda dentro de um `try/catch (\Throwable)`, então um job que falha nunca derruba o
 worker.
+
+### Recarga ao vivo sem reiniciar
+
+`schedule run` também captura `SIGUSR2` e `SIGHUP` para reler `schedule.php` ao vivo
+(invalidando caches de stat e OPcache antes):
+
+- Quando a recarga tem sucesso, o conjunto ativo de jobs de `Schedule` é substituído na hora,
+  sem downtime.
+- Quando `schedule.php` lança exceção ou deixa de retornar uma `Closure`, o erro é reportado
+  na saída e em `STDERR`, e o agendamento anterior continua rodando intacto.
+
+A unit systemd gerada por
+[`bootgly project <Name> startup`](/manual/Bootgly/essential/projects/overview/#project-startup)
+(`bootgly-<Project>.schedule.service`) inclui `ExecReload=/bin/kill -USR2 $MAINPID`, e
+`bootgly project <Name> reload` envia `SIGUSR2` aos servidores e workers do scheduler em execução
+(sem sinalizar supervisores de fila), portanto recarregar agendamentos editados em produção é um
+único comando:
+
+```bash
+bootgly project App reload
+sudo systemctl reload bootgly-App.schedule.service
+```
 
 ```text
 $ bootgly project App schedule list
@@ -179,16 +216,19 @@ Veja o guia **[Events](/guide/events/overview/)** para a API completa do barrame
   `advance(int $from): int` (próximo timestamp que casa).
 - **Enums** — `Schedule\Frequencies` (`Minutely`, `Hourly`, `Daily`, `Weekly`, `Monthly`)
   e `Schedule\Catchups` (`Skip`, `Once`).
-- **Lock & State** — `Schedule\Lock` (`flock` por job) e `Schedule\State` (mapa JSON da
-  última execução), ambos sob `storage/schedule/`. Orquestrados pelo motor, nunca pelo
-  `Job`.
-- **Camadas** — `Schedule` é um componente ACI que depende apenas do barramento de eventos
-  da ABI; o worker `ScheduleCommand` fica na camada CLI.
+- **Lock & State** — `Schedule\Lock` (`flock` por job) e `Schedule\State` (mapa JSON
+  atômico protegido por lock com recuperação de corrupção via `state.json.bak`), ambos
+  isolados em `storage/projects/<scope>/schedule/` quando montado (`storage/schedule/`
+  quando desmontado) por meio de `Bootgly\ABI\Context::locate('schedule/')`. Orquestrados
+  pelo motor, nunca pelo `Job`.
+- **Camadas** — `Schedule` é um componente ACI que depende apenas da camada ABI; o worker
+  `ScheduleCommand` fica na camada CLI e captura `SIGTERM`/`SIGINT`/`SIGQUIT` (parada
+  graciosa) além de `SIGUSR2`/`SIGHUP` (recarga ao vivo de `schedule.php`).
 - **Mount de projeto** — `Bootgly\API\Projects\Project->mount(): void` prepara o ambiente
-  do projeto (constante BOOTGLY_PROJECT, procedência de logs, configs, catálogos i18n,
-  autoload do Composer) sem rodar o closure de entrada do boot — o que `project <Name>
-  schedule` usa para um worker executar código do projeto sem subir servidor.
-  `boot()` = `mount()` + entrada.
+  do projeto (constante `BOOTGLY_PROJECT`, `Bootgly\ABI\Context`, procedência de logs,
+  configs, catálogos i18n, autoload do Composer) sem rodar o closure de entrada do boot — o
+  que `project <Name> schedule` usa para um worker executar código do projeto sem subir
+  servidor. `boot()` = `mount()` + entrada.
 
 ## Próximas referências
 

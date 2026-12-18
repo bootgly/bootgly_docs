@@ -184,8 +184,9 @@ them compiles as you wrote it. Since 1.0.13.
 ```php
 use Bootgly\ADI\Databases\SQL\Builder\Auxiliaries\Matches;
 
+// Literal prefix match (escapes !, % and _ with ! automatically):
 $Selection = $Users->select()
-   ->match(new Identifier('mail'), 'A%', Matches::Insensitive)
+   ->match(new Identifier('mail'), 'a', Matches::StartsWithInsensitive)
    ->order(Orders::Asc, new Identifier('id'));
 
 $Mapped = $Users->hydrate($Database->await($Users->fetch($Selection)));
@@ -193,9 +194,16 @@ $Mapped = $Users->hydrate($Database->await($Users->fetch($Selection)));
 array_column($Mapped->entities, 'name'); // ['Ada', 'Alan']
 ```
 
-`match()` adds a text predicate. `Matches::Like`, the default, and `Matches::Insensitive` take a
-`LIKE` pattern — `%` for any run of characters, `_` for one —, and `Matches::Text` runs the engine's
-full-text search. What each mode finds on each engine, and the setup `Text` needs, are on
+`match()` adds a text predicate. For user-supplied terms, prefer the six literal modes —
+`Matches::Contains`, `Matches::ContainsInsensitive`, `Matches::StartsWith`,
+`Matches::StartsWithInsensitive`, `Matches::EndsWith` and `Matches::EndsWithInsensitive` — which
+escape `!`, `%` and `_` with `!` automatically and emit `ESCAPE '!'` across PostgreSQL, MySQL and
+SQLite (leaving literal `\` intact regardless of MySQL `NO_BACKSLASH_ESCAPES` or PostgreSQL
+`standard_conforming_strings`, and using `LOWER(...) LIKE LOWER(...) ESCAPE '!'` on SQLite
+`*Insensitive` so matching stays case-insensitive even with `PRAGMA case_sensitive_like = ON`).
+`Matches::Like` (the default) and `Matches::Insensitive` accept a raw `LIKE` pattern (`%` for any
+run of characters, `_` for one), and `Matches::Text` runs the engine's full-text search. What each
+mode emits on each engine, and the setup `Text` needs, are on
 **[Text matching](/manual/ADI/Databases/SQL/Builder/Reading/overview/#text-matching)**. The value
 must be a string: anything else throws `SQL text match value must be a string.` from `fetch()`.
 

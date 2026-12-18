@@ -14,10 +14,14 @@ chunks, so even a multi-gigabyte file never lands whole in PHP memory.
 > is the `BOOTGLY_STORAGE_DIR` constant. To move it (e.g. to a mounted volume), set the
 > `BOOTGLY_STORAGE_DIR` environment variable — validated at boot, see
 > **[Move the storage directory](/guide/docker/overview/#move-the-storage-directory)** — or
-> pre-define the constant in a launcher of your own. The default **local** disk is rooted there. HTTP uploads stream into
-> `BOOTGLY_UPLOADS_DIR`, always `BOOTGLY_STORAGE_DIR . 'temp/files/downloaded/'`: the server owns
-> that folder and deletes its files at every start, so it follows the storage path and cannot be
-> pre-defined (boot throws a `LogicException`). Keep your own files on a disk, never there.
+> pre-define the constant in a launcher of your own. Inside a mounted project (`Bootgly\ABI\Context`),
+> the default **local** disk is isolated under `storage/projects/<scope>/files`
+> (`Context::locate('files')`, falling back to `BOOTGLY_STORAGE_DIR` when unmounted). HTTP uploads
+> stream into `Context::upload()` — `storage/projects/<scope>/temp/files/downloaded/` when mounted,
+> or `BOOTGLY_UPLOADS_DIR` (`BOOTGLY_STORAGE_DIR . 'temp/files/downloaded/'`) when unmounted: each
+> server sweeps only its own staging directory at start, so booting one project never removes
+> another project's in-flight uploads (`BOOTGLY_UPLOADS_DIR` follows `BOOTGLY_STORAGE_DIR` and
+> cannot be pre-defined — boot throws a `LogicException`). Keep your own files on a disk, never there.
 
 ## Store and fetch files
 
@@ -28,7 +32,7 @@ already have — an upload, an open file, the request or response body:
 ```php
 use Bootgly\ABI\Resources\Storage;
 
-$Storage = new Storage();   // default 'local' disk, rooted at storage/
+$Storage = new Storage();   // default 'local' disk (storage/projects/<scope>/files when mounted, else storage/)
 
 // store the raw request body without buffering it in memory
 $Storage->write('uploads/avatar.png', fopen('php://input', 'r'));

@@ -700,7 +700,8 @@ $Server->configure(
   metrics (`Telemetry`) unless the application booted them already. The registry is
   `Observability::$Instance` — instruments the application pushes there are exported as well.
 - **Workers merge through files.** Each worker writes its snapshot to
-  `storage/observability/<instance>/worker-<pid>.json` (`0600`, atomic) every 5 seconds and when it
+  `storage/projects/<scope>/observability/<instance>/worker-<pid>.json` when a project is mounted
+  (or `storage/observability/<instance>/worker-<pid>.json` when unmounted; `0600`, atomic) every 5 seconds and when it
   stops; the master creates that directory (`0700`) before forking, refuses to start when it is a
   link, belongs to another user or is open to others, and removes it at an orderly stop. A scrape
   merges the answering worker's live registry — written to its own file first, so the next scrape

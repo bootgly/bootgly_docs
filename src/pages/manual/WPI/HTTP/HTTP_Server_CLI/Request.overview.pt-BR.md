@@ -204,8 +204,10 @@ $Request->files; // Array ( [file_name] => file_attributes )
 `type` é o `Content-Type` da part como o cliente o enviou (sem os espaços das pontas) — uma
 dica, nunca uma prova: qualquer coisa pode se declarar `image/png`. Para aceitar um arquivo pelo que ele
 realmente é, valide-o com a [regra `MIME`](/manual/ADI/Validators/overview/#mime), que
-inspeciona os bytes. `tmp_name` fica em `BOOTGLY_UPLOADS_DIR` (`BOOTGLY_STORAGE_DIR .
-'temp/files/downloaded/'`), uma pasta que pertence ao servidor: persista o upload com `store()`
+inspeciona os bytes. `tmp_name` fica em `Context::upload()` — `storage/projects/<scope>/temp/files/downloaded/`
+quando um projeto está montado, ou `BOOTGLY_UPLOADS_DIR` (`BOOTGLY_STORAGE_DIR . 'temp/files/downloaded/'`)
+fora de projeto — uma pasta que pertence ao servidor daquele projeto (subir outro projeto limpa
+apenas o próprio diretório de staging): persista o upload com `store()`
 antes de a requisição terminar. Numa inicialização como root com um `user` de runtime, o servidor
 entrega essa pasta ao `user` antes do fork dos workers, ou diz por que não consegue (veja o
 [Rebaixamento de privilégios](/manual/WPI/TCP/TCP_Server_CLI/overview/#rebaixamento-de-privilégios)).
@@ -661,7 +663,12 @@ Request::$maxRanges = 0;
 
 `Session`: o objeto de sessão, inicializado sob demanda e persistido pelo handler configurado (baseado em cache, driver `file` por padrão).
 
-Por padrão os registros ficam em `storage/sessions/cache`, ao lado da chave de sessão (`storage/sessions/.cache.key`). Os dois diretórios são criados só para o dono (`0700`), e nenhum deles pode ser um link, gravável pelo grupo ou por todos, ou pertencer a outro usuário — seja a chave gerenciada ou um `secret` explícito —, então um processo que não é dono deles (o root, sobre o diretório que uma inicialização como root entregou ao usuário de runtime dos workers) recusa o armazenamento em vez de ler ou escrever por ele. Versões anteriores guardavam os registros em `storage/cache`: uma atualização começa com o armazenamento vazio, então cada visitante entra de novo uma vez, e as entradas `session:` antigas que ficam em `storage/cache` podem ser apagadas. Para manter os registros em outro lugar, informe um `path` próprio ao handler.
+Por padrão, projetos montados isolam seu armazenamento de sessões sob `storage/projects/<scope>/sessions/`
+(`Context::locate('sessions')`) — registros em `sessions/cache` ao lado da chave de sessão
+`sessions/.cache.key` (ou `sessions/.secret` no handler File), com o contexto HMAC e qualquer
+segmento SysV padrão derivados de `Context::identify()` para que projetos no mesmo kit nunca
+compartilhem chaves nem registros de sessão. Fora de um projeto montado os caminhos resolvem para
+`storage/sessions/cache` e `storage/sessions/.cache.key`. Os dois diretórios são criados só para o dono (`0700`), e nenhum deles pode ser um link, gravável pelo grupo ou por todos, ou pertencer a outro usuário — seja a chave gerenciada ou um `secret` explícito —, então um processo que não é dono deles (o root, sobre o diretório que uma inicialização como root entregou ao usuário de runtime dos workers) recusa o armazenamento em vez de ler ou escrever por ele. Versões anteriores guardavam os registros em `storage/cache`: uma atualização começa com o armazenamento vazio, então cada visitante entra de novo uma vez, e as entradas `session:` antigas que ficam em `storage/cache` podem ser apagadas. Para manter os registros em outro lugar, informe um `path` próprio ao handler.
 
 ```php
 $Request->Session; // Session object

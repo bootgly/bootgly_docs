@@ -186,7 +186,7 @@ Uma linha de log por requisição, num canal próprio — o access log que o pr�
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\AccessLog;
 
 new AccessLog(
-   channel: 'HTTP.Server.CLI.access', // Log channel → storage/logs/HTTP.Server.CLI.access.log (default)
+   channel: 'HTTP.Server.CLI.access', // Canal de log → storage/projects/<scope>/logs/HTTP.Server.CLI.access.log quando montado (padrão)
    header: 'X-Request-Id',            // Response header the request id is read back from; null = no id (default: 'X-Request-Id')
    query: false,                      // Keep the query string in the logged target (default: false)
    Formatter: null                    // fn (array $entry): string — your own line (default: the line below)
@@ -502,6 +502,23 @@ new RateLimit(
       $APIKeys->resolve($Request->Header->get('X-Api-Key'))
 );
 ```
+
+**Padrão single-host vs. frotas multi-host.** Sem um `Cache` explícito, o `RateLimit` cria um cache `shared` em memória compartilhada System V. Esse armazenamento coordena **todos os workers forked no mesmo host**, mas é **exclusivamente single-host**: atrás de um balanceador de carga ou distribuído em múltiplos servidores, cada host conta de forma independente — multiplicando os limites efetivos pelo número de hosts. Para frotas multi-host, injete um `Cache` Redis compartilhado com o mesmo `scope` e `prefix` explícitos:
+
+```php
+use Bootgly\ABI\Resources\Cache;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\RateLimit;
+
+$Redis = new Cache([
+   'driver' => 'redis',
+   'host' => 'redis.internal',
+   'prefix' => 'ratelimit:',
+]);
+
+new RateLimit(limit: 60, window: 60, scope: 'public-api', Cache: $Redis);
+```
+
+**Isolamento por projeto e validação fail-fast na inicialização.** Quando um projeto está montado (`Project::mount()`), o armazenamento `shared` padrão deriva automaticamente um segmento SysV distinto por projeto, diretório raiz de storage e UID efetivo (`Bootgly\ABI\Context::identify()`), e qualifica tanto o prefixo padrão de cache (`<scope>:ratelimit:`) quanto o hash do escopo da política por meio de `Context::qualify()`. Assim, múltiplos projetos e usuários Linux de execução distintos em um mesmo kit nunca colidem em segmentos SysV nem em cotas. Ao construir o middleware com o armazenamento `shared` padrão, processos não-root verificam o armazenamento SysV imediatamente via `probe()` para que extensões ausentes (`ext-sysvshm`, `ext-sysvsem`) ou divergências de dono/permissão/anexação SysV lancem `RuntimeException` na inicialização em vez de aparecerem como HTTP `500` na primeira requisição real; em servidores iniciados como root (um master root registrando middlewares globais antes de `fork()` e redução de privilégios), o construtor verifica `ext-sysvshm`/`ext-sysvsem` imediatamente enquanto adia a anexação SysV para `RateLimit::verify()`, que o `HTTP_Server_CLI` invoca automaticamente após o rebaixamento dos workers (ou diretamente na inicialização quando `user: null`) antes de atender tráfego real. Chame `$RateLimit->probe()` explicitamente sempre que quiser pré-validar um armazenamento `shared` injetado.
 
 > [!NOTE]
 > **Migração de namespace.** Atualizar contadores legados sem escopos de política inicia contadores novos uma vez. Durante um rolling deployment com versões mistas, workers antigos e novos não compartilham uma única cota; drene os workers antigos ou considere essa divisão temporária. Após a migração, use escopos explícitos sempre que a continuidade da cota precisar sobreviver a movimentos no código ou rolling releases.
@@ -838,7 +855,19 @@ Allowlist canônica e deduplicada de codecs permitidos (`['gzip', 'deflate']` po
 public function __construct (int $limit = 60, int $window = 60, bool $trustForwarded = false, int $ipv6Prefix = 64, int $globalLimit = 0, Algorithms $algorithm = Algorithms::Sliding, null|Closure $key = null, null|Clock|Closure $clock = null, null|Cache $Cache = null, null|string $scope = null, null|string $globalScope = null, null|Closure $Fallback = null)
 ```
 
-Cria uma política de limitação de taxa. `$limit` limita requisições por `$window` segundos (`1` até `intdiv(Cache::HORIZON, 2)`). `$trustForwarded` troca a chave IP padrão de `$Request->peer` para `$Request->address`; `$ipv6Prefix` mascara chaves IPv6; `$globalLimit` ativa um teto agregado entre workers; `$algorithm` escolhe `Algorithms::Sliding` ou `Algorithms::Fixed`; `$key` resolve uma chave de principal customizada; `$clock` injeta um `Clock` (closure está depreciada); `$Cache` injeta o backend dos contadores; `$scope` e `$globalScope` definem os namespaces da política. `$Fallback` é uma `Closure(Request, Response): object` opcional chamada nas recusas `429` por principal e globais depois de `X-RateLimit-*` e `Retry-After` serem carimbados e o status ser preparado para `429`; retornar uma resposta normaliza o status para `429`, e lançar uma exceção propaga mantendo esses headers intactos. Quando `$Fallback` é `null`, as recusas emitem `Vary: Accept` e respondem `application/problem+json` se `Accept` preferir JSON ou `'Too Many Requests'` caso contrário. Lança `InvalidArgumentException` em `$window` inválido ou escopo vazio/acima do limite.
+Cria uma política de limitação de taxa. `$limit` limita requisições por `$window` segundos (`1` até `intdiv(Cache::HORIZON, 2)`). `$trustForwarded` troca a chave IP padrão de `$Request->peer` para `$Request->address`; `$ipv6Prefix` mascara chaves IPv6; `$globalLimit` ativa um teto agregado entre workers; `$algorithm` escolhe `Algorithms::Sliding` ou `Algorithms::Fixed`; `$key` resolve uma chave de principal customizada; `$clock` injeta um `Clock` (closure está depreciada); `$Cache` injeta o backend dos contadores (usa por padrão o driver `shared` SysV single-host com derivação de segmento por projeto e prefixo `Context::qualify('ratelimit:')`); `$scope` e `$globalScope` definem os namespaces da política (qualificados por projeto via `Context::qualify()`). `$Fallback` é uma `Closure(Request, Response): object` opcional chamada nas recusas `429` por principal e globais depois de `X-RateLimit-*` e `Retry-After` serem carimbados e o status ser preparado para `429`; retornar uma resposta normaliza o status para `429`, e lançar uma exceção propaga mantendo esses headers intactos. Quando `$Fallback` é `null`, as recusas emitem `Vary: Accept` e respondem `application/problem+json` se `Accept` preferir JSON ou `'Too Many Requests'` caso contrário. Lança `InvalidArgumentException` em `$window` inválido ou escopo vazio/acima do limite, e `RuntimeException` quando o backend `shared` padrão não possui `ext-sysvshm`/`ext-sysvsem` ou falha na anexação imediata via `probe()` em processos não-root (em servidores iniciados como root, a anexação SysV é adiada para `RateLimit::verify()`).
+
+```php
+public static function verify (): void
+```
+
+Verifica toda instância padrão `shared` cuja anexação SysV foi adiada durante a construção sob UID `0`. O `HTTP_Server_CLI` a invoca automaticamente após o rebaixamento dos workers (ou diretamente na inicialização quando `user: null`) para que falhas de dono, permissão ou anexação SysV abortem a inicialização antes de atender tráfego real.
+
+```php
+public function probe (): void
+```
+
+Anexa e verifica antecipadamente o armazenamento dos contadores antes de atender requisições reais. Quando apoiado por `Cache\Drivers\Shared`, delega para `Shared::probe()` para que extensões ausentes e erros de dono/permissão/anexação SysV apareçam como `RuntimeException` na inicialização; no-op para outros drivers de cache.
 
 ```php
 public private(set) null|Closure $Fallback

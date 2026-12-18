@@ -95,7 +95,7 @@ estrangeiras junto com a tabela.
 | `BigInteger` | `BIGINT` | `BIGINT` | `INTEGER` |
 | `Boolean` | `BOOLEAN` | `BOOLEAN` (guardado como `tinyint(1)`) | `INTEGER` |
 | `Date` | `DATE` | `DATE` | `TEXT` |
-| `Decimal` | `NUMERIC(p, s)`, ou `NUMERIC` sem `size()` | `DECIMAL(p, s)`, ou `DECIMAL` sem `size()` | `NUMERIC` |
+| `Decimal` | `NUMERIC(p, s)` (`size()` obrigatório) | `DECIMAL(p, s)` (`size()` obrigatório) | `NUMERIC` |
 | `Float` | `DOUBLE PRECISION` | `DOUBLE` | `REAL` |
 | `Integer` | `INTEGER` | `INT` | `INTEGER` |
 | `Json` | `JSON` | `JSON` | `TEXT` |
@@ -109,10 +109,13 @@ estrangeiras junto com a tabela.
 
 - **`String`** tira o seu `n` do `limit()`, `255` sem ele. O SQLite ignora o tamanho: um valor
   maior é gravado inteiro.
-- **`Decimal`** tira `p` e `s` do `size()`. Sem eles, o `NUMERIC` do PostgreSQL guarda qualquer
-  número, mas o `DECIMAL` do MySQL é `DECIMAL(10,0)` — 12.75 é gravado como 13. O SQLite ignora o
-  tamanho e guarda um valor com fração como `REAL` de ponto flutuante (`0.1 + 0.2` volta como
-  `0.30000000000000004`): lá, guarde dinheiro em centavos inteiros.
+- **`Decimal`** tira `p` e `s` do `size()` e o **exige** tanto no PostgreSQL quanto no MySQL (em
+  `create()`, `add()` e `change()`): omitir `size()` (`precision <= 0`) ou passar `scale < 0` ou
+  `scale > precision` lança `InvalidArgumentException` na compilação, evitando o truncamento
+  silencioso `DECIMAL(10, 0)` do MySQL e mantendo migrations explícitas entre engines. O SQLite
+  compila `Decimal` para afinidade `NUMERIC` (ignorando `size()`) e armazena frações como `REAL` de
+  ponto flutuante IEEE-754 (`0.1 + 0.2` volta como `0.30000000000000004`): armazene unidades
+  menores em `Types::BigInteger` para aritmética monetária exata no SQLite.
 - **`Timestamp` e `Timestamptz`** diferem no PostgreSQL por padrão, e no MySQL quando você liga
   `datetime` (veja [Timestamps além de 2038 no MySQL](#timestamps-além-de-2038-no-mysql)). O
   `TIMESTAMP` do MySQL converte um valor do fuso da sessão para UTC e de volta, e vai de

@@ -804,7 +804,7 @@ Revoga a família de `$refresh` — um token ativo ou já consumido — até o t
 public function __construct (null|string|\Bootgly\ABI\Resources\Cache $storage = null, string $prefix = 'jwt_', null|string $secret = null)
 ```
 
-Cria o store de JWT num diretório (o driver `file`) ou num `Cache` pronto cujo driver é atômico. `$secret` (≥ 32 bytes) assina cada registro; sem ele, cada host deriva o seu em `{path}{prefix}.secret` — permitido só para os drivers locais ao host `file`, `memory` e `shared`. Lança `InvalidArgumentException` para um prefixo vazio ou com separador de diretório, um segredo curto, um driver não atômico (APCu), ou um backend injetado que outros hosts alcançam (`redis`, um driver customizado) sem segredo.
+Cria o store de JWT num diretório (o driver `file`) ou num `Cache` pronto cujo driver é atômico. Quando `$storage` é `null`, o diretório usa `Context::locate('security/jwt')` por padrão (`storage/projects/<scope>/security/jwt/` quando um projeto está montado, ou `storage/security/jwt/` fora de projeto); quando `$prefix` fica no padrão `'jwt_'`, ele é qualificado via `Context::qualify('jwt_')` (`<scope>:jwt_` quando montado) para que projetos compartilhando um backend Redis nunca colidam. `$secret` (≥ 32 bytes) assina cada registro; sem ele, cada host deriva o seu em `{path}{prefix}.secret` — permitido só para os drivers locais ao host `file`, `memory` e `shared`. Lança `InvalidArgumentException` para um prefixo vazio ou com separador de diretório, um segredo curto, um driver não atômico (APCu), ou um backend injetado que outros hosts alcançam (`redis`, um driver customizado) sem segredo.
 
 ### Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\Authentication
 

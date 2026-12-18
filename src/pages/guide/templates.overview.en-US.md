@@ -2,7 +2,8 @@
 
 Bootgly ships a native, dependency-free template engine at `Bootgly\ABI\Templates\Template`.
 Templates are plain text with `@`-directives; the engine compiles them once to raw PHP, caches
-the compiled file under `storage/cache/templates/` and recompiles automatically when the source
+the compiled file under `storage/projects/<scope>/cache/templates/` (or `storage/cache/templates/`
+when unmounted) and recompiles automatically when the source
 changes. Inheritance (`@extends`/`@section`/`@yield`), includes and components with slots,
 HTML-escaped output and template-accurate error reporting come built in.
 
@@ -178,10 +179,12 @@ Everything between `@!:` and `@!;` passes through byte-for-byte.
 
 ## Compilation cache
 
-Compiled templates live in `storage/cache/templates/` — or, for a process that cannot trust
-`storage/cache` (the demoted workers of a root launch), in its own
-`storage/cache-<uid>/templates/`, and in a private `bootgly-<uid>/<app>/templates/` in the system
-temporary directory when the storage tree itself belongs to another user or is group-writable.
+Compiled templates live in `storage/projects/<scope>/cache/templates/` when a project is mounted
+(`storage/cache/templates/` when unmounted) — or, for a process that cannot trust that directory
+(the demoted workers of a root launch), in its own `cache-<uid>/templates/`, and in a private
+`bootgly-<uid>/<app>/templates/` in the system temporary directory (emitting a loud warning once
+per rejected storage root via `Cache\Config::locate()`) when the storage tree itself belongs to
+another user or is group-writable.
 No identity ever runs a compiled file another one could write:
 
 - **File templates** are keyed by source path — editing the file overwrites the same cache

@@ -185,7 +185,9 @@ Onde os records de um logger opted-in caem, por modo do servidor:
 
 > [!NOTE]
 > **Daemon nunca é um buraco negro silencioso.** Quando um servidor daemoniza com `Logger::$Sinks`
-> ainda não definido, ele instala o sink padrão — `File(BOOTGLY_STORAGE_DIR . 'logs/{channel}.log')`
+> ainda não definido, ele instala o sink padrão — `File(Context::locate('logs/{channel}.log'))`
+> (`storage/projects/<scope>/logs/{channel}.log` quando um projeto está montado, ou
+> `storage/logs/{channel}.log` fora de projeto)
 > — e um NOTICE dizendo isso é o primeiro record que o `start()` escreve. Um projeto que registrou
 > seus próprios sinks nunca é tocado (semântica `??=`), e o padrão só vale até o `start()`: um sink
 > registrado nesse intervalo — o `App` da plataforma Web empilha o seu próprio sink `File`
@@ -526,7 +528,7 @@ padrão é só `Display::MESSAGE` — uma linha inline compacta, sem quebra fina
   construção — `'framework'` até o `Project::mount()` definir o id de pasta do projeto bootado);
   estático `$qualifier` (o qualificador de instância do processo, estampado em `$instance` na
   construção — `''` até o dono reivindicar uma instância: a porta para servidores, o PID do master
-  para Console/TUI); estático `import(array $data): self` reconstrói um record de uma linha JSON
+  para Console/TUI e workers de schedule/queue); estático `import(array $data): self` reconstrói um record de uma linha JSON
   decodificada (linha sem a chave `project` importa como `framework`; sem a chave `instance`, como `''`).
 - **Handler** — abstrato `Logs\Handler`: `handle(Record): bool`; públicos `$Level` (severidade
   mínima), `$Formatter`, `$Filters`. Concretos: `Handlers\Stream($stream = STDOUT, …)`,

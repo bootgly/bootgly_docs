@@ -186,8 +186,9 @@ como você a escreveu. Desde a 1.0.13.
 ```php
 use Bootgly\ADI\Databases\SQL\Builder\Auxiliaries\Matches;
 
+// Busca literal por prefixo (escapa !, % e _ com ! automaticamente):
 $Selection = $Users->select()
-   ->match(new Identifier('mail'), 'A%', Matches::Insensitive)
+   ->match(new Identifier('mail'), 'a', Matches::StartsWithInsensitive)
    ->order(Orders::Asc, new Identifier('id'));
 
 $Mapped = $Users->hydrate($Database->await($Users->fetch($Selection)));
@@ -195,10 +196,17 @@ $Mapped = $Users->hydrate($Database->await($Users->fetch($Selection)));
 array_column($Mapped->entities, 'name'); // ['Ada', 'Alan']
 ```
 
-O `match()` acrescenta um predicado de texto. `Matches::Like`, o padrão, e `Matches::Insensitive`
-recebem um padrão `LIKE` — `%` para qualquer sequência de caracteres, `_` para um —, e `Matches::Text`
-roda a busca full-text do engine. O que cada modo encontra em cada engine, e a preparação que o
-`Text` exige, estão em
+O `match()` acrescenta um predicado de texto. Para termos digitados pelo usuário, prefira os seis
+modos literais — `Matches::Contains`, `Matches::ContainsInsensitive`, `Matches::StartsWith`,
+`Matches::StartsWithInsensitive`, `Matches::EndsWith` e `Matches::EndsWithInsensitive` — que
+escapam `!`, `%` e `_` com `!` automaticamente e emitem `ESCAPE '!'` no PostgreSQL, MySQL e SQLite
+(preservando `\` literal independentemente de `NO_BACKSLASH_ESCAPES` no MySQL ou
+`standard_conforming_strings` no PostgreSQL, e usando `LOWER(...) LIKE LOWER(...) ESCAPE '!'` nos
+modos `*Insensitive` do SQLite para continuar insensível a maiúsculas mesmo com
+`PRAGMA case_sensitive_like = ON`).
+`Matches::Like` (o padrão) e `Matches::Insensitive` recebem um padrão `LIKE` cru (`%` para qualquer
+sequência de caracteres, `_` para um), e `Matches::Text` roda a busca full-text do engine. O que
+cada modo emite em cada engine, e a preparação que o `Text` exige, estão em
 **[Busca textual](/manual/ADI/Databases/SQL/Builder/Reading/overview/#busca-textual)**. O valor
 precisa ser uma string: qualquer outra coisa lança `SQL text match value must be a string.` a partir
 do `fetch()`.

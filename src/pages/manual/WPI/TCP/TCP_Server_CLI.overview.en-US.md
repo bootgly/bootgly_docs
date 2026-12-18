@@ -118,7 +118,7 @@ The constructor accepts a `Bootgly\API\Endpoints\Server\Modes` enum.
 
 | Mode | Description |
 |---|---|
-| `Modes::Daemon` | Forks the server to the background and keeps the master process alive without a UI. When `Logger::$Sinks` is unset, it installs the default file sink (`storage/logs/{channel}.log`) so a daemon is never logless; a sink registered before `start()` takes its place. |
+| `Modes::Daemon` | Forks the server to the background and keeps the master process alive without a UI. When `Logger::$Sinks` is unset, it installs the default file sink (`storage/projects/<scope>/logs/{channel}.log` when a project is mounted, or `storage/logs/{channel}.log` when unmounted) so a daemon is never logless; a sink registered before `start()` takes its place. |
 | `Modes::Interactive` | Runs a REPL-like CLI loop with commands such as `status`, `stop`, `pause` and `reload`. The prompt does not block supervision: workers are reforked and signals handled while you type (on libedit, an unfinished ESC, ^V or ^R holds timed reforks until the next key). Ctrl-D on an empty line stops the server; a non-terminal stdin (a pipe, `/dev/null`) is read line by line, and once it ends the master keeps supervising until it is stopped. |
 | `Modes::Monitor` | Displays a live status screen and performs hot-reload checks against the server application layer. |
 | `Modes::Test` | Uses a separate process-state instance intended for automated server testing. |
@@ -241,7 +241,7 @@ $Server->configure(
 
 Bootgly resolves the target UID/GID, initializes supplementary groups and then applies `setgid()` / `setuid()` in that order.
 
-The workers run as that user from their first request on, so what they write under the storage directory must already be theirs. Before forking, a root launch with a `user` prepares the storage directories the node's workers write — for `HTTP_Server_CLI`, `storage/sessions` (the session key and records, owner-only) and `storage/temp/files/downloaded` (the multipart uploads, `BOOTGLY_UPLOADS_DIR`, owner-only); for every node, the workers' own cache tree `storage/cache-<uid>` (compiled templates, default file caches), whose problems are only warned about — the workers then cache in a private temporary directory:
+The workers run as that user from their first request on, so what they write under the storage directory must already be theirs. Before forking, a root launch with a `user` prepares the storage directories the node's workers write — scoped under `storage/projects/<scope>/` when a project is mounted (so distinct projects in one kit can run under different runtime users without ownership clashes) or directly under `storage/` when unmounted. For `HTTP_Server_CLI`, those are `sessions` (the session key and records, owner-only) and `temp/files/downloaded` (the multipart uploads, `Context::upload()` / `BOOTGLY_UPLOADS_DIR`, owner-only); for every node, the workers' own cache tree `cache-<uid>` (compiled templates, default file caches), whose problems are only warned about — the workers then cache in a private temporary directory:
 
 | Found | What happens |
 | --- | --- |

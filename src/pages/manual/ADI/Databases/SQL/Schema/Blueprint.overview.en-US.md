@@ -222,9 +222,13 @@ The SQL each type compiles to, per engine, is in
 **[Column types per engine](/manual/ADI/Databases/SQL/Schema/Dialects/overview/#column-types-per-engine)**.
 Two of them behave differently from one engine to the next:
 
-- **Always give a `Decimal` its `size()`.** Without it, MySQL's `DECIMAL` keeps no digits after the
-  point — 12.75 is stored as 13. SQLite ignores the size and stores a fraction as a float, so keep
-  money in integer cents there.
+- **`Decimal` requires `->size(precision, scale)` on MySQL and PostgreSQL.** Both `create()`
+  (`add()`) and `alter()` (`add()` and `change()`) throw `InvalidArgumentException` when `size()` is
+  omitted (`precision <= 0`) or when `scale` is negative or exceeds `precision` — preventing MySQL's
+  silent `DECIMAL(10, 0)` rounding of fractional digits. SQLite maps `Decimal` to `NUMERIC` affinity
+  (ignoring `size()` and storing fractional values as IEEE-754 floating-point `REAL`), so store
+  monetary values as integer minor units in `Types::BigInteger` when exact arithmetic on SQLite is
+  required.
 - **`Timestamp` and `Timestamptz`**: on PostgreSQL, `TIMESTAMP` is a date and time with no zone and
   `TIMESTAMPTZ` is an instant. By default MySQL compiles both to `TIMESTAMP`, which it converts from
   the session time zone to UTC and back and which holds 1970 to 2038 only; set `'datetime' => true`
@@ -580,7 +584,9 @@ size (int $precision, int $scale = 0): self
 ```
 
 Sets the precision and scale of a `Decimal` column: `NUMERIC(p, s)` on PostgreSQL, `DECIMAL(p, s)`
-on MySQL. Other types, and SQLite, do not use them.
+on MySQL. Required on both MySQL and PostgreSQL — omitting `size()` (`$precision <= 0`) or passing
+`$scale < 0` or `$scale > $precision` throws `InvalidArgumentException` at compile time. Other
+types, and SQLite (`NUMERIC` affinity), do not use them.
 
 ```php
 generate (): self
@@ -707,7 +713,9 @@ Sets the `String` length and keeps the type change.
 size (int $precision, int $scale = 0): self
 ```
 
-Sets the `Decimal` precision and scale and keeps the type change.
+Sets the `Decimal` precision and scale and keeps the type change. Required on MySQL and PostgreSQL
+when changing a column's type to `Types::Decimal` (`$precision <= 0`, `$scale < 0`, or
+`$scale > $precision` throws `InvalidArgumentException`).
 
 ```php
 generate (): self

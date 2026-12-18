@@ -72,12 +72,32 @@ $Queues->fetch('emails')->enqueue(new Job(SendEmail::class, ['to' => '...']));
 
 ## Rode workers supervisionados
 
+Para um projeto, enderece-o pelo nome — o comando **monta** o ambiente do projeto
+(`BOOTGLY_PROJECT`, `Bootgly\ABI\Context`, configs, catálogos de i18n, autoloader do Composer) sem
+executar seu closure de boot, de modo que o servidor de um projeto WPI nunca é iniciado. Ele lê
+exclusivamente `<projeto>/queues.php` (sem vazamento do diretório atual nem da raiz do kit) e
+registra uma instância qualificada por PID acessível por `show`, `stop <PID>` e
+[`logs`](/guide/logs/overview/):
+
 ```bash
-bootgly queue run                                              # 1 worker supervisionado na fila 'default'
-bootgly queue run emails --workers=4 --memory=128M             # 4 workers, recicla limpo em 128M
-bootgly queue run emails --workers=4 --stop-when-empty         # drena e sai com 0 (batch / CI)
-bootgly queue run emails --drain=30 --sleep=0.1                # timeout de drain e intervalo ocioso
-bootgly queue list                                             # lista as filas conhecidas e contagens
+bootgly project App queue run                                      # 1 worker supervisionado na fila 'default'
+bootgly project App queue run emails --workers=4 --memory=128M     # 4 workers, recicla limpo em 128M
+bootgly project App queue run emails --workers=4 --stop-when-empty # drena e sai com 0 (batch / CI)
+bootgly project App queue run emails --drain=30 --sleep=0.1        # timeout de drain e intervalo ocioso
+bootgly project App queue list                                     # lista as filas conhecidas e contagens
+```
+
+Quando `<projeto>/queues.php` existe, [`bootgly project <Name> startup`](/manual/Bootgly/essential/projects/overview/#project-startup)
+gera automaticamente uma unit systemd dedicada `bootgly-<Project>.queue.service` junto às units de
+servidor e scheduler. `bootgly project <Name> reload` envia sinal apenas para servidores e workers
+do scheduler, sem sinalizar supervisores de fila — pare e inicie (ou reinicie) o worker de fila
+explicitamente ao publicar código novo de handlers.
+
+Filas standalone ou na raiz do kit continuam funcionando na forma direta:
+
+```bash
+bootgly queue run [queue] [--workers=N] [--memory=SIZE] [--stop-when-empty] [--drain=SECONDS] [--sleep=SECONDS]
+bootgly queue list
 ```
 
 `queue run` hospeda seus processos worker sob [`ACI\Process\Supervisor`](/guide/workers/overview/)
@@ -118,6 +138,7 @@ use Bootgly\ACI\Queues\Backoffs;
 
 return [
    'driver'     => 'file',                 // 'file' (padrão), 'redis' ou 'sync' (testes)
+   'durable'    => false,                  // Driver File: true aplica fsync nos arquivos de job e diretórios pai
    'attempts'   => 3,                      // tentativas antes de um job virar dead-letter
    'backoff'    => Backoffs::Exponential,  // Fixed | Linear | Exponential
    'base'       => 10,                     // base do backoff, em segundos
@@ -175,9 +196,73 @@ Queues::push($Job, 'emails');
 
 | Driver | Setup | Escopo | Melhor para |
 |---|---|---|---|
-| **File** (padrão) | nenhum | um host | sem config, host único; reivindicação por rename atômico em `storage/queues/<name>/` |
-| **Redis** | um servidor Redis | cross-host | muitos workers / hosts; reivindicação `ZADD`/`ZREM`, `O(log N)` por op, um round-trip |
+| **File** (padrão) | nenhum | um host | sem config, host único; reivindicação por rename atômico em `storage/projects/<scope>/queues/<name>/` (ou `storage/queues/<name>/` desmontado) |
+| **Redis** | um servidor Redis | cross-host | muitos workers / hosts; transições atômicas em Lua (`EVAL`) indexadas por token único `<seq>:<id>` em `<scope>:queue:<name>` |
 | **Sync** | nenhum | em processo | testes e verificação local; executa jobs sincronamente dentro de `enqueue()` sem disco nem Redis |
+
+### Isolamento por projeto
+
+Quando um projeto está montado (`Project::mount()`), o armazenamento de filas é isolado
+automaticamente por meio de `Bootgly\ABI\Context` — dois projetos no mesmo kit usando o mesmo nome
+de fila (ex.: `default`) nunca compartilham jobs:
+
+- **Driver File** — resolve o `path` padrão para `storage/projects/<scope>/queues/<name>/{ready,reserved,failed}/`
+  (`storage/queues/<name>/...` quando desmontado).
+- **Driver Redis** — qualifica o `prefix` padrão por meio de `Context::qualify()` (`<scope>:`),
+  produzindo as chaves `<scope>:queue:<name>` (além de `:reserved`, `:payloads`, `:seq` e `:failed`)
+  para que vários projetos compartilhem com segurança a mesma instância e banco lógico do Redis.
+
+### Garantias de ordenação FIFO
+
+Com um **único worker** em uma fila, tanto o driver File quanto o Redis garantem **ordenação FIFO
+estrita** — inclusive em rajadas de jobs enfileirados dentro do mesmo segundo:
+
+- **File** nomeia cada job como `<available-ts>-<16-hex-monotonic-seq>-<id>.job` (combinando
+  `hrtime(true)` com uma guarda monotônica local ao processo para que a ordem léxica da varredura
+  coincida com a ordem de enfileiramento; arquivos legados `<available-ts>-<id>.job` continuam
+  legíveis e reivindicáveis).
+- **Redis** gera uma sequência atômica por fila via `INCR <key>:seq`, armazena os payloads no hash
+  `<key>:payloads` indexado por um token único de reivindicação `<20-digit-seq>:<id>` e indexa as
+  entradas prontas e reservadas pelo mesmo token nos sorted sets. Jobs legados pré-v1.5.0 gravados
+  como payloads serializados diretamente nos sorted sets do Redis são detectados no `reserve()` e
+  atualizados atomicamente via Lua (`EVAL`) para tokens `<seq>:<id>` e entradas em `:payloads`.
+
+**Limites da ordenação:** FIFO estrito vale para um **único worker** consumindo jobs devidos.
+**Não há garantia de ordenação global** com múltiplos workers concorrentes (`--workers > 1` ou
+workers em múltiplos hosts, onde os jobs executam em paralelo) nem entre retentativas atrasadas e
+recuperações por *visibility timeout* (um job liberado ou recuperado recebe um novo timestamp de
+disponibilidade e um novo número de sequência).
+
+### Durabilidade e confiabilidade fail-loud
+
+- **Escritas crash-safe no File (`'durable' => true`)**: por padrão (`'durable' => false`), o
+  driver File escreve cada job de forma atômica (arquivo temporário + rename via
+  `FSFile->replace()`, garantindo que o worker veja o job inteiro ou não o veja) sem `fsync` para
+  maior vazão. Defina `'durable' => true` em `Queues\Config` para aplicar `fsync` tanto no arquivo
+  do job quanto no diretório pai a cada escrita, garantindo que jobs confirmados sobrevivam a
+  quedas de energia ou falhas de kernel. Para backlogs grandes ou frotas multi-host, prefira
+  **Redis** com persistência no servidor (AOF/RDB) — o driver File varre `ready/` (`O(N·log N)`) a
+  cada reserva.
+- **Transições atômicas em Lua no Redis e paridade com `ext-redis`**: toda transição de estado no
+  Redis (`enqueue`, `reserve`, atualização de jobs legados, `complete`, `release`, `bury`, `recover`
+  e quarentena de registros corrompidos) executa atomicamente dentro de um único script Lua (`EVAL`)
+  indexado pelo token único de reivindicação `<seq>:<id>` — nunca casando bytes do payload
+  serializado e impedindo que um worker obsoleto roube uma nova reserva. Tanto o transporte RESP
+  nativo quanto `ext-redis` expõem erros de servidor/transporte como `RuntimeException` (verificando
+  `rawCommand() === false` e `getLastError()`).
+- **Quarentena de registros corrompidos**: nenhum driver descarta silenciosamente nem recircula
+  infinitamente registros corrompidos. O driver File move arquivos `.job` indecodificáveis (em
+  `ready/` ou `reserved/`) para `failed/corrupt-<file>` e lança `RuntimeException`, e `reserve()`
+  distingue uma corrida perdida entre workers (`ENOENT`, ignorada) de erros de permissão ou sistema
+  de arquivos (lança `RuntimeException`). O driver Redis coloca atomicamente em quarentena payloads
+  indecodificáveis ou incompatíveis em `<key>:failed` e lança `RuntimeException` em vez de alternar
+  entre `ready` e `reserved`.
+- **Transições fail-loud no worker**: tanto no driver File quanto no Redis, `complete()`,
+  `release()` e `bury()` retornam booleanos reais — devolvendo `false` quando a reserva do job foi
+  perdida ou recuperada pelo *visibility timeout* (assim um worker obsoleto nunca duplica uma
+  entrada em dead-letter no `bury()`). `Worker::process()` verifica cada retorno booleano; qualquer
+  `false` ou exceção do driver emite `Events::Failed` com uma causa concreta em `RuntimeException` e
+  lança exceção — uma confirmação que falhou nunca emite `Events::Processed` silenciosamente.
 
 ### Teste sincronamente sem processo worker
 
@@ -202,16 +287,6 @@ $failed = $Driver->Failed['emails'] ?? [];       // jobs em dead-letter após es
 O driver `Sync` é registrado pelo mesmo seam `Drivers` (`'sync'`) e nunca propaga exceções
 de handler para fora de `enqueue()` — jobs esgotados vão para `$Driver->Failed` e são
 anunciados via `Events::Failed` com `$willRetry === false`.
-
-O driver File varre o diretório de prontos a cada reserve (`O(N·log N)`), o que serve para
-backlogs modestos; prefira **Redis** quando uma fila acumula um backlog grande ou os workers
-estão em hosts diferentes.
-
-O driver File escreve cada job de forma atômica (um worker vê o job inteiro ou não o vê) mas não
-o sincroniza com o disco: uma queda de energia ou uma falha do kernel pode perder os jobs escritos
-logo antes dela — inclusive um job liberado ou recuperado logo antes, que pode voltar como um
-arquivo vazio que a fila pula. Prefira **Redis** (com persistência) quando todo job precisa
-sobreviver à máquina.
 
 ## Eventos de ciclo de vida
 
@@ -248,21 +323,26 @@ Emitter::$Instance->listen(Events::Failed,    function (Emission $E) {
 ## Segurança
 
 O armazenamento de jobs é uma **fronteira de confiança**: só a sua aplicação deve conseguir
-escrever em `storage/queues/` ou no servidor Redis — proteja-os com permissões de sistema de
-arquivos e de rede. Como defesa em profundidade, os drivers desserializam os jobs armazenados com
-`allowed_classes` restrito a `Job` (assim um payload adulterado nunca dispara um gadget de
-object-injection), e o worker se recusa a instanciar um handler que não seja um `Queues\Handler`
-declarado.
+escrever em `storage/projects/<scope>/queues/` (ou `storage/queues/` quando desmontado) ou no
+servidor Redis — proteja-os com permissões de sistema de arquivos e de rede. Como defesa em
+profundidade, os drivers desserializam os jobs armazenados com `allowed_classes` restrito a `Job`
+(assim um payload adulterado nunca dispara um gadget de object-injection), e o worker se recusa a
+instanciar um handler que não seja um `Queues\Handler` declarado.
 
 Um dump de debug da configuração de filas mascara a senha do Redis, e o comando `AUTH` nunca
 aparece como argumento de stack trace. Veja [Redação](/manual/Bootgly/essential/debugging/overview/#redação).
 
 ## Referência
 
+- **Config** — `Queues\Config(array $config = [])`: `driver` (`'file'`), `prefix`
+  (`Context::qualify('')`), `path` (`Context::locate('queues')`), `durable` (`false`,
+  somente-leitura `public private(set) bool $durable`), `attempts` (`3`), `backoff`
+  (`Backoffs::Exponential`), `base` (`10`), `visibility` (`60`), opções de conexão Redis
+  (`host`, `port`, `password`, `database`, `timeout`, `secure`, `persistent`) e `Clock`.
 - **Gerenciador** — `Bootgly\ACI\Queues`: `fetch(string $name = 'default'): Queue`. Guarda o
   `Config` e o registro de `Drivers`.
-- **Queue** — `Queues\Queue`: `enqueue(Job)`, `reserve(): null|Job`, `complete(Job)`,
-  `release(Job, int $delay = 0)`, `bury(Job)`, `recover(): int`, `count(): int`, `clear()`.
+- **Queue** — `Queues\Queue`: `enqueue(Job)`, `reserve(): null|Job`, `complete(Job): bool`,
+  `release(Job, int $delay = 0): bool`, `bury(Job): bool`, `recover(): int`, `count(): int`, `clear()`.
 - **Job** — `Queues\Job(class-string $Handler, array $payload = [])`: somente-leitura `$Handler`,
   `$payload`, `$attempts`, `$available`, `$id`; `attempt()`, `postpone(int $timestamp)`.
 - **Handler** — `Queues\Handler`: `handle(Job $Job): void`.
@@ -270,7 +350,8 @@ aparece como argumento de stack trace. Veja [Redação](/manual/Bootgly/essentia
   `run(float $sleep = 0.1, float $recover = 10.0, int|string $memory = 0, bool $stopWhenEmpty = false, null|Watcher $Loop = null): int`
   (loop de consumo de longa duração sobre `ACI\Events\Watcher`, retornando `0` ou
   `Supervisor::RECYCLE`) e `stop(): void`. Conduzido sob `ACI\Process\Supervisor` pelo
-  `QueueCommand` (`bootgly queue run|list`).
+  `QueueCommand` (`bootgly queue run|list`) e pelo `ProjectCommand`
+  (`bootgly project <Name> queue run|list`).
 - **Drivers** — registro `Queues\Drivers` (`'file'`, `'redis'`, `'sync'`);
   `register(name, class)` pluga um driver custom. Todos implementam `Queues\Driver`.
 - **Enums** — `Queues\Backoffs` (`Fixed`, `Linear`, `Exponential`) e `Queues\Events`

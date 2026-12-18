@@ -183,7 +183,9 @@ Where an opted-in logger's records land, per server mode:
 
 > [!NOTE]
 > **Daemon is never a silent black hole.** When a server daemonizes with `Logger::$Sinks` still
-> unset, it installs the default sink — `File(BOOTGLY_STORAGE_DIR . 'logs/{channel}.log')` — and a
+> unset, it installs the default sink — `File(Context::locate('logs/{channel}.log'))`
+> (`storage/projects/<scope>/logs/{channel}.log` when a project is mounted, or
+> `storage/logs/{channel}.log` when unmounted) — and a
 > NOTICE saying so is the first record `start()` writes. A project that registered its own sinks is
 > never touched (`??=` semantics), and the default stands in only until `start()`: a sink registered
 > in between — the Web platform's `App` pushes its own `File` sink at that very path — takes its
@@ -520,7 +522,7 @@ default is `Display::MESSAGE` alone — a compact inline line with no trailing n
   construction — `'framework'` until `Project::mount()` sets the booted project's folder id);
   static `$qualifier` (the process-scoped instance qualifier stamped into `$instance` at
   construction — `''` until the owner claims an instance: the port for servers, the master PID
-  for console/TUI); static `import(array $data): self` rebuilds a record from a decoded JSON
+  for console/TUI, schedule and queue workers); static `import(array $data): self` rebuilds a record from a decoded JSON
   line (a line without a `project` key imports as `framework`; without an `instance` key, as `''`).
 - **Handler** — abstract `Logs\Handler`: `handle(Record): bool`; public `$Level` (min severity),
   `$Formatter`, `$Filters`. Concretes: `Handlers\Stream($stream = STDOUT, …)`,

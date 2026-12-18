@@ -116,10 +116,12 @@ O repositório traz esse cenário exato como suite opt-in: `BOOTGLY_ACME_E2E=1 b
 
 ## Armazenamento
 
-Tudo vive em `storage/security/tls/` (sobrescrevível via `path:`), PEM puro protegido por permissões de arquivo — inspecionável com `openssl x509` e portável para outras ferramentas:
+Por padrão, projetos montados isolam o estado ACME em `storage/projects/<scope>/security/tls/`
+(`Context::locate('security/tls/')`; ou `storage/security/tls/` fora de projeto, sobrescrevível
+via `path:`), PEM puro protegido por permissões de arquivo — inspecionável com `openssl x509` e portável para outras ferramentas:
 
 ```text
-storage/security/tls/
+storage/projects/<scope>/security/tls/   (ou storage/security/tls/ fora de projeto)
 ├── account/{ca-host}-{service}/    ← chave da conta (0600) + URL registrada —
 │                                      uma por SERVIÇO ACME (URL completa do directory)
 ├── certificates/{domain}-{id128}/  ← um store por identidade de configuração
@@ -158,7 +160,7 @@ public function __construct (
 )
 ```
 
-Valida toda a configuração na construção (`InvalidArgumentException` em qualquer valor inválido — configuração errada nunca chega à CA). `domains` é o conjunto SAN; `domains[0]` é o Common Name e nomeia o diretório do certificado. `directory` sobrescreve `staging`. `threshold` é o gatilho de renovação em dias restantes (1–89). `bits` dimensiona as chaves RSA de conta e certificado (≥ 2048). `agreement` é o aceite dos Termos de Serviço da RFC 8555 — configurar o Auto-TLS já o implica (modelo Caddy), então o default é `true` e passar `false` lança exceção. `port` é a porta de validação HTTP-01 em que a CA conecta. `verify` controla a verificação TLS do peer em direção ao directory ACME. `challenges` sobrescreve o diretório de tokens HTTP-01 — instâncias que compartilham uma porta de validação devem apontar para o mesmo spool. `options` são opções extras de contexto SSL mescladas no contexto do socket do servidor (opções explícitas vencem os valores gerenciados) — exceto as chaves seletoras de credencial `local_cert`, `local_pk`, `passphrase` e `SNI_server_certs`, que são gerenciadas pelo Auto-TLS e rejeitadas na construção: nenhuma opção aceita pode servir um certificado fora da geração validada e confirmada. `authorities` lista origens `https://` extras (sem path, query, credenciais ou fragment) confiáveis para endpoints ACME delegados pela CA — a origem do próprio directory já é confiável. `allowPrivate` é o opt-in explícito para alcançar uma CA privada ou de teste (cada origem ainda fixa o primeiro IP resolvido).
+Valida toda a configuração na construção (`InvalidArgumentException` em qualquer valor inválido — configuração errada nunca chega à CA). `domains` é o conjunto SAN; `domains[0]` é o Common Name e nomeia o diretório do certificado. `directory` sobrescreve `staging`. `path` sobrescreve o diretório base de armazenamento TLS (padrão `Context::locate('security/tls/')` — `storage/projects/<scope>/security/tls/` quando um projeto está montado, ou `storage/security/tls/` fora de projeto). `threshold` é o gatilho de renovação em dias restantes (1–89). `bits` dimensiona as chaves RSA de conta e certificado (≥ 2048). `agreement` é o aceite dos Termos de Serviço da RFC 8555 — configurar o Auto-TLS já o implica (modelo Caddy), então o default é `true` e passar `false` lança exceção. `port` é a porta de validação HTTP-01 em que a CA conecta. `verify` controla a verificação TLS do peer em direção ao directory ACME. `challenges` sobrescreve o diretório de tokens HTTP-01 — instâncias que compartilham uma porta de validação devem apontar para o mesmo spool. `options` são opções extras de contexto SSL mescladas no contexto do socket do servidor (opções explícitas vencem os valores gerenciados) — exceto as chaves seletoras de credencial `local_cert`, `local_pk`, `passphrase` e `SNI_server_certs`, que são gerenciadas pelo Auto-TLS e rejeitadas na construção: nenhuma opção aceita pode servir um certificado fora da geração validada e confirmada. `authorities` lista origens `https://` extras (sem path, query, credenciais ou fragment) confiáveis para endpoints ACME delegados pela CA — a origem do próprio directory já é confiável. `allowPrivate` é o opt-in explícito para alcançar uma CA privada ou de teste (cada origem ainda fixa o primeiro IP resolvido).
 
 ```php
 public function check (): bool

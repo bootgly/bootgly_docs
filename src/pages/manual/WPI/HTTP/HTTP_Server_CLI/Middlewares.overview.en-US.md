@@ -186,7 +186,7 @@ One log line per request, on its own channel — the access log the server itsel
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\AccessLog;
 
 new AccessLog(
-   channel: 'HTTP.Server.CLI.access', // Log channel → storage/logs/HTTP.Server.CLI.access.log (default)
+   channel: 'HTTP.Server.CLI.access', // Log channel → storage/projects/<scope>/logs/HTTP.Server.CLI.access.log when mounted (default)
    header: 'X-Request-Id',            // Response header the request id is read back from; null = no id (default: 'X-Request-Id')
    query: false,                      // Keep the query string in the logged target (default: false)
    Formatter: null                    // fn (array $entry): string — your own line (default: the line below)
@@ -501,6 +501,23 @@ new RateLimit(
       $APIKeys->resolve($Request->Header->get('X-Api-Key'))
 );
 ```
+
+**Single-host default vs. multi-host fleets.** Without an explicit `Cache`, `RateLimit` builds a `shared` System V shared-memory cache. That store coordinates **every forked worker on the same host**, but is **single-host only**: behind a load balancer or across multiple servers, each host counts independently — multiplying effective limits by the number of hosts. For multi-host fleets, inject a shared Redis `Cache` with the same explicit `scope` and `prefix`:
+
+```php
+use Bootgly\ABI\Resources\Cache;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\RateLimit;
+
+$Redis = new Cache([
+   'driver' => 'redis',
+   'host' => 'redis.internal',
+   'prefix' => 'ratelimit:',
+]);
+
+new RateLimit(limit: 60, window: 60, scope: 'public-api', Cache: $Redis);
+```
+
+**Per-project isolation & fail-fast startup.** When a project is mounted (`Project::mount()`), the default `shared` store automatically derives a distinct SysV segment per project, storage root, and effective UID (`Bootgly\ABI\Context::identify()`), and qualifies both its default cache prefix (`<scope>:ratelimit:`) and policy scope hash through `Context::qualify()`. Multiple projects and distinct Linux runtime users in one kit therefore never collide on SysV segments or quota buckets. On construction with the default `shared` store, non-root processes verify the SysV store eagerly via `probe()` so missing extensions (`ext-sysvshm`, `ext-sysvsem`) or SysV ownership/permission/attach mismatches throw `RuntimeException` at startup instead of surfacing as HTTP `500` on the first live request; for root-launched servers (a root master registering global middlewares before `fork()` and privilege drop), the constructor checks `ext-sysvshm`/`ext-sysvsem` immediately while deferring SysV attach to `RateLimit::verify()`, which `HTTP_Server_CLI` invokes automatically after worker demotion (or directly at startup when `user: null`) before serving live traffic. Call `$RateLimit->probe()` explicitly whenever you want to preflight an injected `shared` store.
 
 > [!NOTE]
 > **Namespace migration.** Upgrading from legacy counters without policy scopes starts fresh counters once. During a mixed-version rolling deployment, old and new workers do not share one quota; drain the old workers or otherwise account for that temporary split. After the migration, use explicit scopes wherever quota continuity must survive source movement or rolling releases.
@@ -836,7 +853,19 @@ Canonical deduplicated allowlist of content codings (`['gzip', 'deflate']` by de
 public function __construct (int $limit = 60, int $window = 60, bool $trustForwarded = false, int $ipv6Prefix = 64, int $globalLimit = 0, Algorithms $algorithm = Algorithms::Sliding, null|Closure $key = null, null|Clock|Closure $clock = null, null|Cache $Cache = null, null|string $scope = null, null|string $globalScope = null, null|Closure $Fallback = null)
 ```
 
-Creates a rate-limit policy. `$limit` caps requests per `$window` seconds (`1` to `intdiv(Cache::HORIZON, 2)`). `$trustForwarded` switches the default IP key from `$Request->peer` to `$Request->address`; `$ipv6Prefix` masks IPv6 keys; `$globalLimit` enables an aggregate cross-worker ceiling; `$algorithm` chooses `Algorithms::Sliding` or `Algorithms::Fixed`; `$key` resolves a custom principal string; `$clock` injects a `Clock` (a closure is deprecated); `$Cache` injects the counter store; `$scope` and `$globalScope` set the policy namespaces. `$Fallback` is an optional `Closure(Request, Response): object` invoked on per-principal and global `429` refusals after `X-RateLimit-*` and `Retry-After` are stamped and the status is primed to `429`; returning a response normalizes its status to `429`, and throwing propagates cleanly with those headers intact. When `$Fallback` is `null`, refusals emit `Vary: Accept` and answer `application/problem+json` if `Accept` prefers JSON or `'Too Many Requests'` otherwise. Throws `InvalidArgumentException` on an invalid `$window` or empty/oversized scope.
+Creates a rate-limit policy. `$limit` caps requests per `$window` seconds (`1` to `intdiv(Cache::HORIZON, 2)`). `$trustForwarded` switches the default IP key from `$Request->peer` to `$Request->address`; `$ipv6Prefix` masks IPv6 keys; `$globalLimit` enables an aggregate cross-worker ceiling; `$algorithm` chooses `Algorithms::Sliding` or `Algorithms::Fixed`; `$key` resolves a custom principal string; `$clock` injects a `Clock` (a closure is deprecated); `$Cache` injects the counter store (defaults to the single-host `shared` SysV driver with per-project segment derivation and `Context::qualify('ratelimit:')` prefix); `$scope` and `$globalScope` set the policy namespaces (qualified per project via `Context::qualify()`). `$Fallback` is an optional `Closure(Request, Response): object` invoked on per-principal and global `429` refusals after `X-RateLimit-*` and `Retry-After` are stamped and the status is primed to `429`; returning a response normalizes its status to `429`, and throwing propagates cleanly with those headers intact. When `$Fallback` is `null`, refusals emit `Vary: Accept` and answer `application/problem+json` if `Accept` prefers JSON or `'Too Many Requests'` otherwise. Throws `InvalidArgumentException` on an invalid `$window` or empty/oversized scope, and `RuntimeException` when the default `shared` store lacks `ext-sysvshm`/`ext-sysvsem` or fails its eager `probe()` attach on non-root processes (for root-launched servers, SysV attach is deferred to `RateLimit::verify()`).
+
+```php
+public static function verify (): void
+```
+
+Probes every default `shared` instance whose SysV attach was deferred while constructing under UID `0`. `HTTP_Server_CLI` invokes it automatically after worker demotion (or directly at startup when `user: null`) so SysV ownership, permission or attach errors abort startup before serving live traffic.
+
+```php
+public function probe (): void
+```
+
+Eagerly attaches and verifies the counter store before serving live requests. When backed by `Cache\Drivers\Shared`, delegates to `Shared::probe()` so missing extensions and SysV owner/permission/attach errors surface as `RuntimeException` at startup; no-op for other cache drivers.
 
 ```php
 public private(set) null|Closure $Fallback

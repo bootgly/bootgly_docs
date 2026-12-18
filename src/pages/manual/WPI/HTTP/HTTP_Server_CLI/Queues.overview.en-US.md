@@ -62,26 +62,36 @@ yield $Router->route('/queue', function (Request $Request, Response $Response) {
 
 ## Run the worker
 
-The worker is a **separate process** from the server:
+The worker is a **separate process** from the server. Address your project by name so the CLI
+**mounts** the project environment (`BOOTGLY_PROJECT`, `Bootgly\ABI\Context`, configs, Composer
+autoloader, and per-project queue isolation under `storage/projects/<scope>/queues/` or
+`<scope>:queue:<name>` on Redis) without starting the HTTP server:
 
 ```bash
-cd <your-project>
-bootgly queue run emails        # drains the 'emails' queue until SIGTERM/SIGINT
+bootgly project App queue run emails                    # drains the 'emails' queue until SIGTERM/SIGINT
+bootgly project App queue run emails --workers=4        # 4 supervised workers
+bootgly project App queue list                          # list this project's queues
 ```
 
-Because the worker does not boot the web project, it cannot autoload the project's handler
-classes. Put a `queues.php` in the project root that `require`s them and returns the queue config
-— `queue run` reads `queues.php` from the current directory:
+Put a `queues.php` in the project root that returns the queue config (and `require_once`s any
+non-Composer handler files) — `project <Name> queue run` reads `<project>/queues.php` exclusively,
+and [`bootgly project <Name> startup`](/manual/Bootgly/essential/projects/overview/#project-startup)
+automatically generates a dedicated `bootgly-<Project>.queue.service` systemd unit whenever
+`<project>/queues.php` exists:
 
 ```php
 // queues.php
-require_once __DIR__ . '/SendEmail.php';   // make the handler loadable in the worker
+require_once __DIR__ . '/SendEmail.php';   // make non-Composer handlers loadable in the worker
 
 return ['driver' => 'file'];               // must match what the server enqueues with
 ```
 
 Run several workers (even across hosts on Redis) for more throughput — each job is claimed
-atomically, so it is never processed twice.
+atomically, so it is never processed twice. Note that strict FIFO ordering is guaranteed per queue
+with a **single worker** (including bursts within the same second), whereas multiple concurrent
+workers process jobs in parallel without global ordering.
+
+Standalone or kit-root queues outside a project still work with `bootgly queue run emails`.
 
 ## Working example
 

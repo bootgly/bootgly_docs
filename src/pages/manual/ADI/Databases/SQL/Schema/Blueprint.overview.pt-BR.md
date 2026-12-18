@@ -226,9 +226,13 @@ em que cada tipo compila, por engine, está em
 **[Tipos de coluna por engine](/manual/ADI/Databases/SQL/Schema/Dialects/overview/#tipos-de-coluna-por-engine)**.
 Dois deles se comportam diferente de uma engine para outra:
 
-- **Sempre dê um `size()` ao `Decimal`.** Sem ele, o `DECIMAL` do MySQL não guarda casas depois da
-  vírgula — 12.75 é gravado como 13. O SQLite ignora o tamanho e guarda uma fração como float, então
-  lá guarde dinheiro em centavos inteiros.
+- **`Decimal` exige `->size(precision, scale)` no MySQL e no PostgreSQL.** Tanto `create()`
+  (`add()`) quanto `alter()` (`add()` e `change()`) lançam `InvalidArgumentException` quando
+  `size()` é omitido (`precision <= 0`) ou quando `scale` é negativo ou maior que `precision` —
+  evitando o arredondamento silencioso `DECIMAL(10, 0)` do MySQL. O SQLite mapeia `Decimal` para
+  afinidade `NUMERIC` (ignorando `size()` e armazenando frações como `REAL` de ponto flutuante
+  IEEE-754), então armazene valores monetários como unidades menores inteiras em `Types::BigInteger`
+  quando precisar de aritmética exata no SQLite.
 - **`Timestamp` e `Timestamptz`**: no PostgreSQL, `TIMESTAMP` é uma data e hora sem fuso e
   `TIMESTAMPTZ` é um instante. Por padrão o MySQL compila os dois como `TIMESTAMP`, que ele converte
   do fuso da sessão para UTC e de volta e que só vai de 1970 a 2038; ligue `'datetime' => true` na
@@ -585,7 +589,10 @@ size (int $precision, int $scale = 0): self
 ```
 
 Define a precisão e a escala de uma coluna `Decimal`: `NUMERIC(p, s)` no PostgreSQL,
-`DECIMAL(p, s)` no MySQL. Os outros tipos, e o SQLite, não os usam.
+`DECIMAL(p, s)` no MySQL. Obrigatório no MySQL e no PostgreSQL — omitir `size()`
+(`$precision <= 0`) ou passar `$scale < 0` ou `$scale > $precision` lança
+`InvalidArgumentException` na compilação. Os outros tipos, e o SQLite (afinidade `NUMERIC`), não
+os usam.
 
 ```php
 generate (): self
@@ -712,7 +719,9 @@ Define o tamanho de `String` e mantém a mudança de tipo.
 size (int $precision, int $scale = 0): self
 ```
 
-Define a precisão e a escala de `Decimal` e mantém a mudança de tipo.
+Define a precisão e a escala de `Decimal` e mantém a mudança de tipo. Obrigatório no MySQL e no
+PostgreSQL ao mudar o tipo de uma coluna para `Types::Decimal` (`$precision <= 0`, `$scale < 0` ou
+`$scale > $precision` lança `InvalidArgumentException`).
 
 ```php
 generate (): self

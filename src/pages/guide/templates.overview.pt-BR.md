@@ -2,7 +2,8 @@
 
 O Bootgly traz um motor de templates nativo e sem dependências em
 `Bootgly\ABI\Templates\Template`. Templates são texto puro com diretivas `@`; o motor compila
-uma única vez para PHP raw, guarda o compilado em `storage/cache/templates/` e recompila
+uma única vez para PHP raw, guarda o compilado em `storage/projects/<scope>/cache/templates/` (ou
+`storage/cache/templates/` fora de projeto) e recompila
 automaticamente quando o fonte muda. Herança (`@extends`/`@section`/`@yield`), includes e
 componentes com slots, output com escape HTML e erros apontando para a linha do template vêm
 de fábrica.
@@ -180,11 +181,13 @@ Tudo entre `@!:` e `@!;` passa byte a byte.
 
 ## Cache de compilação
 
-Templates compilados vivem em `storage/cache/templates/` — ou, para um processo que não pode
-confiar em `storage/cache` (os workers rebaixados de uma inicialização como root), em
-`storage/cache-<uid>/templates/`, a sua própria, e num `bootgly-<uid>/<app>/templates/` privado no
-diretório temporário do sistema quando a própria árvore de storage é de outro usuário ou gravável
-pelo grupo. Nenhuma identidade executa um arquivo compilado que outra poderia escrever:
+Templates compilados vivem em `storage/projects/<scope>/cache/templates/` quando um projeto está
+montado (`storage/cache/templates/` fora de projeto) — ou, para um processo que não pode confiar
+nesse diretório (os workers rebaixados de uma inicialização como root), no seu próprio
+`cache-<uid>/templates/`, e num `bootgly-<uid>/<app>/templates/` privado no diretório temporário
+do sistema (emitindo um aviso explícito uma vez por raiz de storage rejeitada via
+`Cache\Config::locate()`) quando a própria árvore de storage é de outro usuário ou gravável pelo
+grupo. Nenhuma identidade executa um arquivo compilado que outra poderia escrever:
 
 - **Templates de arquivo** são chaveados pelo caminho do fonte — editar o arquivo sobrescreve a
   mesma entrada de cache, e um mtime mais novo dispara a recompilação.

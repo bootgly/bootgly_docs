@@ -62,26 +62,36 @@ yield $Router->route('/queue', function (Request $Request, Response $Response) {
 
 ## Rode o worker
 
-O worker é um processo **separado** do servidor:
+O worker é um processo **separado** do servidor. Enderece o projeto pelo nome para que a CLI
+**monte** o ambiente do projeto (`BOOTGLY_PROJECT`, `Bootgly\ABI\Context`, configs, autoloader do
+Composer e isolamento de fila por projeto em `storage/projects/<scope>/queues/` ou
+`<scope>:queue:<name>` no Redis) sem iniciar o servidor HTTP:
 
 ```bash
-cd <seu-projeto>
-bootgly queue run emails        # drena a fila 'emails' até SIGTERM/SIGINT
+bootgly project App queue run emails                    # drena a fila 'emails' até SIGTERM/SIGINT
+bootgly project App queue run emails --workers=4        # 4 workers supervisionados
+bootgly project App queue list                          # lista as filas deste projeto
 ```
 
-Como o worker não boota o projeto web, ele não consegue autoload das classes de handler do
-projeto. Coloque um `queues.php` na raiz do projeto que dê `require` nelas e retorne a config da
-fila — `queue run` lê o `queues.php` do diretório atual:
+Coloque um `queues.php` na raiz do projeto retornando a configuração da fila (e dando
+`require_once` em handlers fora do Composer) — `project <Name> queue run` lê exclusivamente
+`<projeto>/queues.php`, e [`bootgly project <Name> startup`](/manual/Bootgly/essential/projects/overview/#project-startup)
+gera automaticamente uma unit systemd dedicada `bootgly-<Project>.queue.service` sempre que
+`<projeto>/queues.php` existir:
 
 ```php
 // queues.php
-require_once __DIR__ . '/SendEmail.php';   // torna o handler carregável no worker
+require_once __DIR__ . '/SendEmail.php';   // torna handlers fora do Composer carregáveis no worker
 
 return ['driver' => 'file'];               // precisa bater com o que o servidor enfileira
 ```
 
 Rode vários workers (até em hosts diferentes com Redis) para mais throughput — cada job é
-reivindicado de forma atômica, então nunca é processado duas vezes.
+reivindicado de forma atômica, então nunca é processado duas vezes. Note que a ordenação FIFO
+estrita é garantida por fila com um **único worker** (inclusive em rajadas dentro do mesmo
+segundo), enquanto múltiplos workers concorrentes processam jobs em paralelo sem ordenação global.
+
+Filas standalone ou na raiz do kit fora de um projeto continuam funcionando com `bootgly queue run emails`.
 
 ## Exemplo funcional
 

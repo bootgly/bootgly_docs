@@ -95,6 +95,8 @@ The parameters are `[1, 'Ada']` on all three. How each engine treats the conflic
 | [`Joins::Full`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#joins) | `FULL JOIN` | unsupported | `FULL JOIN` |
 | [`Matches::Like`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#text-matching) | `LIKE`, case-sensitive | `LIKE`, by collation | `LIKE`, case-insensitive for ASCII |
 | [`Matches::Insensitive`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#text-matching) | `ILIKE` | `LOWER(...) LIKE LOWER(...)` | `LIKE ... COLLATE NOCASE` |
+| [`Matches::Contains`, `StartsWith`, `EndsWith`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#text-matching) | `LIKE ... ESCAPE '!'` | `LIKE ... ESCAPE '!'` (by collation) | `LIKE ... ESCAPE '!'` (ASCII case-insensitive unless `PRAGMA case_sensitive_like = ON`) |
+| [`Matches::*Insensitive` (literal)](/manual/ADI/Databases/SQL/Builder/Reading/overview/#text-matching) | `ILIKE ... ESCAPE '!'` | `LOWER(...) LIKE LOWER(...) ESCAPE '!'` | `LOWER(...) LIKE LOWER(...) ESCAPE '!'` (safe even with `PRAGMA case_sensitive_like = ON`) |
 | [`Matches::Text`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#text-matching) | `to_tsvector(...) @@ plainto_tsquery(...)` | `MATCH (...) AGAINST (...)` | `MATCH` |
 | [`Nulls::First/Last`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#grouping-having-and-order) | native `NULLS` clause | boolean sort expression | native `NULLS` clause |
 
@@ -336,7 +338,7 @@ compiles to, where that SQL is fixed:
 | `Joins` | `Full` (`FULL JOIN`), `Inner` (`JOIN`), `Left` (`LEFT JOIN`), `Right` (`RIGHT JOIN`) |
 | `Junctions` | `And` (`AND`), `Or` (`OR`) |
 | `Locks` | `Share` (`FOR SHARE`), `Update` (`FOR UPDATE`) |
-| `Matches` | `Insensitive`, `Like`, `Text` — each dialect writes its own, see [Differences that matter](#differences-that-matter) |
+| `Matches` | `Contains`, `ContainsInsensitive`, `EndsWith`, `EndsWithInsensitive`, `Insensitive`, `Like`, `StartsWith`, `StartsWithInsensitive`, `Text` — each dialect writes its own, see [Differences that matter](#differences-that-matter) |
 | `Modes` | `Delete`, `Insert`, `Select`, `Update` |
 | `Nulls` | `First` (`NULLS FIRST`), `Last` (`NULLS LAST`) — MySQL writes an `IS NULL` sort instead |
 | `Operators` | `Between` (`BETWEEN … AND …`), `Equal` (`=`), `Greater` (`>`), `GreaterOrEqual` (`>=`), `In` (`IN (…)`), `IsFalse` (`IS FALSE`), `IsNotNull` (`IS NOT NULL`), `IsNull` (`IS NULL`), `IsTrue` (`IS TRUE`), `Less` (`<`), `LessOrEqual` (`<=`), `Unequal` (`<>`) |

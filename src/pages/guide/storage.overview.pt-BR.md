@@ -16,11 +16,15 @@ memória do PHP.
 > absoluto é a constante `BOOTGLY_STORAGE_DIR`. Para movê-la (por exemplo, para um volume
 > montado), defina a variável de ambiente `BOOTGLY_STORAGE_DIR` — validada no boot, veja
 > **[Mover o diretório de storage](/guide/docker/overview/#mover-o-diretório-de-storage)** —
-> ou pré-defina a constante num launcher seu. O disk **local** padrão é ancorado nela. Os
-> uploads HTTP são gravados em `BOOTGLY_UPLOADS_DIR`, sempre `BOOTGLY_STORAGE_DIR .
-> 'temp/files/downloaded/'`: o servidor é dono dessa pasta e apaga os arquivos dela a cada start,
-> então ela segue o caminho do storage e não pode ser pré-definida (o boot lança uma
-> `LogicException`). Guarde seus próprios arquivos em um disk, nunca ali.
+> ou pré-defina a constante num launcher seu. Dentro de um projeto montado (`Bootgly\ABI\Context`),
+> o disk **local** padrão é isolado em `storage/projects/<scope>/files`
+> (`Context::locate('files')`, caindo para `BOOTGLY_STORAGE_DIR` fora de projeto). Os uploads HTTP
+> são gravados em `Context::upload()` — `storage/projects/<scope>/temp/files/downloaded/` quando
+> montado, ou `BOOTGLY_UPLOADS_DIR` (`BOOTGLY_STORAGE_DIR . 'temp/files/downloaded/'`) fora de
+> projeto: cada servidor limpa apenas o próprio diretório de staging ao iniciar, de modo que subir
+> um projeto nunca remove uploads em andamento de outro (`BOOTGLY_UPLOADS_DIR` acompanha
+> `BOOTGLY_STORAGE_DIR` e não pode ser pré-definida — o boot lança uma `LogicException`). Guarde
+> seus próprios arquivos em um disk, nunca ali.
 
 ## Armazenar e buscar arquivos
 
@@ -31,7 +35,7 @@ você já tem em mãos — um upload, um arquivo aberto, o corpo da requisição
 ```php
 use Bootgly\ABI\Resources\Storage;
 
-$Storage = new Storage();   // disk 'local' padrão, ancorado em storage/
+$Storage = new Storage();   // disk 'local' padrão (storage/projects/<scope>/files quando montado, senão storage/)
 
 // armazena o corpo bruto da requisição sem bufferizá-lo na memória
 $Storage->write('uploads/avatar.png', fopen('php://input', 'r'));

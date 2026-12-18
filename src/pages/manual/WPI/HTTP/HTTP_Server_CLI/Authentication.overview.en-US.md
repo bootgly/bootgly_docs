@@ -797,7 +797,7 @@ Revokes the family of `$refresh` — an active or an already consumed token — 
 public function __construct (null|string|\Bootgly\ABI\Resources\Cache $storage = null, string $prefix = 'jwt_', null|string $secret = null)
 ```
 
-Creates the JWT store on a directory (the `file` driver) or on a prepared `Cache` whose driver is atomic. `$secret` (≥ 32 bytes) signs every record; without one, each host derives its own in `{path}{prefix}.secret` — allowed only for the host-local `file`, `memory` and `shared` drivers. Throws `InvalidArgumentException` for an empty prefix or one with a directory separator, a short secret, a non-atomic driver (APCu), or an injected backend other hosts can reach (`redis`, a custom driver) without a secret.
+Creates the JWT store on a directory (the `file` driver) or on a prepared `Cache` whose driver is atomic. When `$storage` is `null`, the directory defaults to `Context::locate('security/jwt')` (`storage/projects/<scope>/security/jwt/` when a project is mounted, or `storage/security/jwt/` when unmounted); when `$prefix` is left at its default `'jwt_'`, it is qualified via `Context::qualify('jwt_')` (`<scope>:jwt_` when mounted) so projects sharing a Redis backend never collide. `$secret` (≥ 32 bytes) signs every record; without one, each host derives its own in `{path}{prefix}.secret` — allowed only for the host-local `file`, `memory` and `shared` drivers. Throws `InvalidArgumentException` for an empty prefix or one with a directory separator, a short secret, a non-atomic driver (APCu), or an injected backend other hosts can reach (`redis`, a custom driver) without a secret.
 
 ### Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\Authentication
 

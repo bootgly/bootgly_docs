@@ -204,8 +204,10 @@ $Request->files; // Array ( [file_name] => file_attributes )
 `type` is the part's `Content-Type` as the client sent it (surrounding spaces trimmed) — a hint, never proof:
 anything can claim `image/png`. To accept a file by what it really is, validate it with the
 [`MIME` rule](/manual/ADI/Validators/overview/#mime), which sniffs the bytes.
-`tmp_name` lives in `BOOTGLY_UPLOADS_DIR` (`BOOTGLY_STORAGE_DIR . 'temp/files/downloaded/'`), a folder
-the server owns: persist an upload with `store()` before the request ends. On a root launch with a
+`tmp_name` lives in `Context::upload()` — `storage/projects/<scope>/temp/files/downloaded/` when a
+project is mounted, or `BOOTGLY_UPLOADS_DIR` (`BOOTGLY_STORAGE_DIR . 'temp/files/downloaded/'`) when
+unmounted — a folder owned by that project's server (booting another project only sweeps its own
+staging directory): persist an upload with `store()` before the request ends. On a root launch with a
 runtime `user`, the server hands that folder to the `user` before the workers fork, or says why it cannot (see [Privilege Dropping](/manual/WPI/TCP/TCP_Server_CLI/overview/#privilege-dropping)).
 
 Each part's header block is parsed by the multipart grammar (RFC 7578): the
@@ -655,7 +657,12 @@ Request::$maxRanges = 0;
 
 `Session`: the session object, lazy-initialized and persisted through the configured handler (cache-backed, `file` driver by default).
 
-By default the records live under `storage/sessions/cache`, beside the session key (`storage/sessions/.cache.key`). Both directories are created owner-only (`0700`), and neither may be a link, group- or world-writable, or owned by another user — whether the key is managed or an explicit `secret` — so a process that does not own them (root, over the directory a root launch handed to the workers' runtime user) refuses the store instead of reading or writing through it. Earlier releases kept the records in `storage/cache`: an upgrade starts from an empty store, so every visitor signs in again once, and the old `session:` entries left in `storage/cache` can be deleted. To keep the records elsewhere, give the handler its own `path`.
+By default, mounted projects isolate their session store under `storage/projects/<scope>/sessions/`
+(`Context::locate('sessions')`) — records in `sessions/cache` beside the session key
+`sessions/.cache.key` (or `sessions/.secret` for the File handler), with HMAC context and any
+default SysV segment derived from `Context::identify()` so projects in the same kit never share
+session keys or records. Outside a mounted project the paths resolve to `storage/sessions/cache` and
+`storage/sessions/.cache.key`. Both directories are created owner-only (`0700`), and neither may be a link, group- or world-writable, or owned by another user — whether the key is managed or an explicit `secret` — so a process that does not own them (root, over the directory a root launch handed to the workers' runtime user) refuses the store instead of reading or writing through it. Earlier releases kept the records in `storage/cache`: an upgrade starts from an empty store, so every visitor signs in again once, and the old `session:` entries left in `storage/cache` can be deleted. To keep the records elsewhere, give the handler its own `path`.
 
 ```php
 $Request->Session; // Session object

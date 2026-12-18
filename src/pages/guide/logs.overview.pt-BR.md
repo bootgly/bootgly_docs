@@ -1,7 +1,8 @@
 # CLI de Logs
 
 "Como vejo o log do servidor **agora**?" tem uma resposta no Bootgly: `bootgly logs`. Ele lê tudo
-que os sinks persistiram no `storage/logs/` compartilhado — o backlog — e, com `-f`, segue as
+que os sinks persistiram em `storage/logs/` e em cada diretório isolado de projeto
+`storage/projects/<scope>/logs/` — o backlog — e, com `-f`, segue as
 instâncias em execução **ao vivo**, de qualquer terminal, em qualquer modo de servidor. Daemon
 incluído: sem `journalctl`, sem `tail`, sem ginástica de SSH.
 
@@ -95,7 +96,7 @@ bootgly logs [-f|--follow] [--project=<Nome>] [--framework] [--instance=<id>]
              [--channel=<c>] [--level=<l>] [--since=<t>] [--json]
 ```
 
-Escopo do kit: o backlog do `storage/logs/` compartilhado, mais o tap de cada instância viva com
+Escopo do kit: o backlog de `storage/logs/` e dos diretórios `storage/projects/*/logs/`, mais o tap de cada instância viva com
 `-f`. `--project` e `--framework` filtram por procedência do record e são mutuamente exclusivos.
 `--instance` filtra pelo campo `instance` do record — a porta vinculada (servidores) ou o PID do
 master (Console) — no backlog e ao vivo igualmente; linhas escritas antes do campo existir não
@@ -123,20 +124,24 @@ recusa.
 | `--json` | saída de máquina: um record JSON por linha (implica a lane de stream) |
 
 ```php
-Bootgly\ACI\Logs\Backlog->__construct (string $directory, bool $rotations = true)
+Bootgly\ACI\Logs\Backlog->__construct (string $directory, bool $rotations = true, array $directories = [])
 ```
 
-O leitor de logs persistidos por trás do comando. `scan()` lista os arquivos de log (rotações
-primeiro, da mais antiga), `read(float $since = 0.0)` funde todos os arquivos em ordem crescente
-de timestamp, e `following()` produz o NDJSON anexado depois da chamada — sobrevivendo a rotação
-e a arquivos novos.
+O leitor de logs persistidos por trás do comando. `scan()` descobre arquivos `.log` em `$directory`,
+nos seus subdiretórios imediatos que não são links simbólicos (`<dir>/<project>/*.log`), em
+quaisquer `$directories` explícitos e — quando `$directory` é o `storage/logs/` do kit — em cada
+subárvore não-link `storage/projects/*/logs/` (rotações primeiro, da mais antiga; links simbólicos
+nunca são seguidos). `read(float $since = 0.0)` funde todos os arquivos em ordem crescente de
+timestamp, e `following()` produz o NDJSON anexado depois da chamada — sobrevivendo a rotação e a
+arquivos novos.
 
 ```php
 Bootgly\ACI\Process\States::scan (string $id): array
 ```
 
-Descoberta de instâncias em `storage/pids/` pelo id codificado — com `States::locate()` e
-`States::authenticate()`, o mesmo endereçamento verificado que `project stop/restart` usa.
+Descoberta de instâncias tanto em `storage/projects/<scope>/pids/` quanto no legado `storage/pids/`
+pelo id codificado — com `States::locate()` e `States::authenticate()`, o mesmo endereçamento
+verificado que `project stop/restart` usa.
 
 ```php
 Bootgly\CLI\UX\Components\Tail->run (Iterator $Source): void

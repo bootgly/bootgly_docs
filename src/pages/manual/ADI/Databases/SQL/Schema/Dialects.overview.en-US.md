@@ -94,7 +94,7 @@ foreign keys with the table.
 | `BigInteger` | `BIGINT` | `BIGINT` | `INTEGER` |
 | `Boolean` | `BOOLEAN` | `BOOLEAN` (stored as `tinyint(1)`) | `INTEGER` |
 | `Date` | `DATE` | `DATE` | `TEXT` |
-| `Decimal` | `NUMERIC(p, s)`, or `NUMERIC` without `size()` | `DECIMAL(p, s)`, or `DECIMAL` without `size()` | `NUMERIC` |
+| `Decimal` | `NUMERIC(p, s)` (`size()` required) | `DECIMAL(p, s)` (`size()` required) | `NUMERIC` |
 | `Float` | `DOUBLE PRECISION` | `DOUBLE` | `REAL` |
 | `Integer` | `INTEGER` | `INT` | `INTEGER` |
 | `Json` | `JSON` | `JSON` | `TEXT` |
@@ -108,10 +108,13 @@ foreign keys with the table.
 
 - **`String`** takes its `n` from `limit()`, `255` without it. SQLite ignores the length: a longer
   value is stored whole.
-- **`Decimal`** takes `p` and `s` from `size()`. Without them, PostgreSQL's `NUMERIC` holds any
-  number, but MySQL's `DECIMAL` is `DECIMAL(10,0)` — 12.75 is stored as 13. SQLite ignores the size
-  and stores a value with a fraction as a floating-point `REAL` (`0.1 + 0.2` reads back as
-  `0.30000000000000004`): keep money in integer cents there.
+- **`Decimal`** takes `p` and `s` from `size()` and **requires** it on both PostgreSQL and MySQL
+  (for `create()`, `add()`, and `change()`): omitting `size()` (`precision <= 0`) or passing
+  `scale < 0` or `scale > precision` throws `InvalidArgumentException` at compile time, preventing
+  MySQL's silent `DECIMAL(10, 0)` truncation and keeping cross-engine migrations explicit. SQLite
+  compiles `Decimal` to `NUMERIC` affinity (ignoring `size()`) and stores fractional values as
+  IEEE-754 floating-point `REAL` (`0.1 + 0.2` reads back as `0.30000000000000004`): store minor
+  units in `Types::BigInteger` for exact monetary arithmetic on SQLite.
 - **`Timestamp` and `Timestamptz`** differ on PostgreSQL by default, and on MySQL when you opt into
   `datetime` (see [Timestamps beyond 2038 on MySQL](#timestamps-beyond-2038-on-mysql)). MySQL's
   `TIMESTAMP` converts a value from the session time zone to UTC and back, and holds

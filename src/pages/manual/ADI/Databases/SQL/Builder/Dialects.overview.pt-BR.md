@@ -95,6 +95,8 @@ Os parâmetros são `[1, 'Ada']` nos três. Como cada engine trata as colunas de
 | [`Joins::Full`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#joins) | `FULL JOIN` | sem suporte | `FULL JOIN` |
 | [`Matches::Like`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#busca-textual) | `LIKE`, sensível a maiúsculas | `LIKE`, pela collation | `LIKE`, insensível a maiúsculas em ASCII |
 | [`Matches::Insensitive`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#busca-textual) | `ILIKE` | `LOWER(...) LIKE LOWER(...)` | `LIKE ... COLLATE NOCASE` |
+| [`Matches::Contains`, `StartsWith`, `EndsWith`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#busca-textual) | `LIKE ... ESCAPE '!'` | `LIKE ... ESCAPE '!'` (pela collation) | `LIKE ... ESCAPE '!'` (insensível em ASCII salvo com `PRAGMA case_sensitive_like = ON`) |
+| [`Matches::*Insensitive` (literais)](/manual/ADI/Databases/SQL/Builder/Reading/overview/#busca-textual) | `ILIKE ... ESCAPE '!'` | `LOWER(...) LIKE LOWER(...) ESCAPE '!'` | `LOWER(...) LIKE LOWER(...) ESCAPE '!'` (seguro mesmo com `PRAGMA case_sensitive_like = ON`) |
 | [`Matches::Text`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#busca-textual) | `to_tsvector(...) @@ plainto_tsquery(...)` | `MATCH (...) AGAINST (...)` | `MATCH` |
 | [`Nulls::First/Last`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#agrupamento-having-e-order) | cláusula `NULLS` nativa | expressão booleana de ordenação | cláusula `NULLS` nativa |
 
@@ -340,7 +342,7 @@ qual compila, quando esse SQL é fixo:
 | `Joins` | `Full` (`FULL JOIN`), `Inner` (`JOIN`), `Left` (`LEFT JOIN`), `Right` (`RIGHT JOIN`) |
 | `Junctions` | `And` (`AND`), `Or` (`OR`) |
 | `Locks` | `Share` (`FOR SHARE`), `Update` (`FOR UPDATE`) |
-| `Matches` | `Insensitive`, `Like`, `Text` — cada dialeto escreve o seu, veja [Diferenças que importam](#diferenças-que-importam) |
+| `Matches` | `Contains`, `ContainsInsensitive`, `EndsWith`, `EndsWithInsensitive`, `Insensitive`, `Like`, `StartsWith`, `StartsWithInsensitive`, `Text` — cada dialeto escreve o seu, veja [Diferenças que importam](#diferenças-que-importam) |
 | `Modes` | `Delete`, `Insert`, `Select`, `Update` |
 | `Nulls` | `First` (`NULLS FIRST`), `Last` (`NULLS LAST`) — o MySQL escreve uma ordenação por `IS NULL` no lugar |
 | `Operators` | `Between` (`BETWEEN … AND …`), `Equal` (`=`), `Greater` (`>`), `GreaterOrEqual` (`>=`), `In` (`IN (…)`), `IsFalse` (`IS FALSE`), `IsNotNull` (`IS NOT NULL`), `IsNull` (`IS NULL`), `IsTrue` (`IS TRUE`), `Less` (`<`), `LessOrEqual` (`<=`), `Unequal` (`<>`) |

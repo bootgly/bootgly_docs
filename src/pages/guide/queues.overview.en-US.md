@@ -70,12 +70,31 @@ $Queues->fetch('emails')->enqueue(new Job(SendEmail::class, ['to' => '...']));
 
 ## Run supervised workers
 
+For a project, address it by name — the command **mounts** the project environment
+(`BOOTGLY_PROJECT`, `Bootgly\ABI\Context`, configs, i18n catalogs, Composer autoloader) without
+running its boot entry, so a WPI project's server never starts. It reads `<project>/queues.php`
+exclusively (no bleed from the working directory or kit root) and enrolls a PID-qualified instance
+addressable by `show`, `stop <PID>` and [`logs`](/guide/logs/overview/):
+
 ```bash
-bootgly queue run                                              # 1 supervised worker on 'default'
-bootgly queue run emails --workers=4 --memory=128M             # 4 workers, recycle cleanly at 128M
-bootgly queue run emails --workers=4 --stop-when-empty         # drain and exit 0 (batch / CI)
-bootgly queue run emails --drain=30 --sleep=0.1                # custom drain timeout & idle poll
-bootgly queue list                                             # print known queues and ready counts
+bootgly project App queue run                                      # 1 supervised worker on 'default'
+bootgly project App queue run emails --workers=4 --memory=128M     # 4 workers, recycle cleanly at 128M
+bootgly project App queue run emails --workers=4 --stop-when-empty # drain and exit 0 (batch / CI)
+bootgly project App queue run emails --drain=30 --sleep=0.1        # custom drain timeout & idle poll
+bootgly project App queue list                                     # print known queues and ready counts
+```
+
+When `<project>/queues.php` exists, [`bootgly project <Name> startup`](/manual/Bootgly/essential/projects/overview/#project-startup)
+automatically generates a dedicated `bootgly-<Project>.queue.service` systemd unit alongside the
+server and schedule units. `bootgly project <Name> reload` targets servers and schedule workers
+only without signaling queue supervisors — stop and start (or restart) the queue worker explicitly
+to deploy updated handler code.
+
+Standalone or kit-root queues keep working with the bare form:
+
+```bash
+bootgly queue run [queue] [--workers=N] [--memory=SIZE] [--stop-when-empty] [--drain=SECONDS] [--sleep=SECONDS]
+bootgly queue list
 ```
 
 `queue run` hosts its worker processes under [`ACI\Process\Supervisor`](/guide/workers/overview/)
@@ -116,6 +135,7 @@ use Bootgly\ACI\Queues\Backoffs;
 
 return [
    'driver'     => 'file',                 // 'file' (default), 'redis', or 'sync' (tests)
+   'durable'    => false,                  // File driver: true fsyncs job files and parent directories on write
    'attempts'   => 3,                      // tries before a job is dead-lettered
    'backoff'    => Backoffs::Exponential,  // Fixed | Linear | Exponential
    'base'       => 10,                     // backoff base, in seconds
@@ -173,9 +193,70 @@ Queues::push($Job, 'emails');
 
 | Driver | Setup | Scope | Best for |
 |---|---|---|---|
-| **File** (default) | none | one host | zero-config, single host; atomic-rename claim under `storage/queues/<name>/` |
-| **Redis** | a Redis server | cross-host | many workers / hosts; `ZADD`/`ZREM` claim, `O(log N)` per op, one round-trip |
+| **File** (default) | none | one host | zero-config, single host; atomic-rename claim under `storage/projects/<scope>/queues/<name>/` (or `storage/queues/<name>/` unmounted) |
+| **Redis** | a Redis server | cross-host | many workers / hosts; atomic Lua (`EVAL`) transitions keyed by unique `<seq>:<id>` claim token under `<scope>:queue:<name>` |
 | **Sync** | none | in-process | tests and local verification; executes jobs synchronously inside `enqueue()` without disk or Redis |
+
+### Per-project isolation
+
+When a project is mounted (`Project::mount()`), queue storage is isolated automatically through
+`Bootgly\ABI\Context` — two projects in the same kit using the same queue name (e.g. `default`)
+never share jobs:
+
+- **File driver** — resolves its default `path` to `storage/projects/<scope>/queues/<name>/{ready,reserved,failed}/`
+  (`storage/queues/<name>/...` when unmounted).
+- **Redis driver** — qualifies its default `prefix` through `Context::qualify()` (`<scope>:`),
+  producing keys `<scope>:queue:<name>` (plus `:reserved`, `:payloads`, `:seq`, and `:failed`) so
+  multiple projects can safely share one Redis instance and logical database.
+
+### FIFO ordering guarantees
+
+With a **single worker** on a queue, both the File and Redis drivers guarantee **strict FIFO
+ordering** — including bursts of jobs enqueued within the same second:
+
+- **File** names each job `<available-ts>-<16-hex-monotonic-seq>-<id>.job` (combining `hrtime(true)`
+  with a process-local monotonic guard so lexical scan order matches enqueue order; legacy
+  `<available-ts>-<id>.job` files remain readable and claimable).
+- **Redis** mints an atomic per-queue sequence via `INCR <key>:seq`, stores payloads in the
+  `<key>:payloads` hash keyed by unique `<20-digit-seq>:<id>` claim token, and indexes due and
+  reserved entries by that same token in the ready and reserved sorted sets. Legacy pre-v1.5.0
+  Redis jobs stored directly as serialized payloads in the sorted sets are detected on `reserve()`
+  and upgraded atomically via Lua (`EVAL`) into `<seq>:<id>` tokens and `:payloads` entries.
+
+**Ordering boundaries:** strict FIFO applies to a **single worker** consuming due jobs. There is
+**no global ordering guarantee** when running multiple concurrent workers (`--workers > 1` or
+workers across multiple hosts, where jobs execute in parallel) or across delayed retries and
+visibility-timeout recoveries (a released or recovered job receives a new availability timestamp
+and a fresh sequence number).
+
+### Durability and fail-loud reliability
+
+- **Crash-durable File writes (`'durable' => true`)**: by default (`'durable' => false`), the File
+  driver writes each job atomically (temp file + rename via `FSFile->replace()` so a worker sees a
+  job whole or not at all) without `fsync` for higher throughput. Set `'durable' => true` in
+  `Queues\Config` to `fsync` both the job file and its parent directory on every write so committed
+  jobs survive power loss or kernel crashes. For large backlogs or multi-host fleets, prefer
+  **Redis** with server persistence (AOF/RDB) — the File driver scans `ready/` (`O(N·log N)`) per
+  reserve.
+- **Atomic Redis Lua transitions & `ext-redis` parity**: every Redis state transition (`enqueue`,
+  `reserve`, legacy job upgrade, `complete`, `release`, `bury`, `recover`, and corrupt-record
+  quarantine) executes atomically inside one Lua script (`EVAL`) keyed by unique per-claim
+  `<seq>:<id>` token — never matching serialized payload bytes and preventing stale-worker claim
+  theft. Both native RESP and `ext-redis` surface server/transport errors as `RuntimeException`
+  (checking `rawCommand() === false` and `getLastError()`).
+- **Corrupt-record quarantine**: neither driver silently drops or infinitely recycles corrupt
+  records. The File driver moves undecodable `.job` files (in `ready/` or `reserved/`) into
+  `failed/corrupt-<file>` and throws `RuntimeException`, and `reserve()` distinguishes a lost
+  multi-worker race (`ENOENT`, skipped) from permission/filesystem errors (throws
+  `RuntimeException`). The Redis driver atomically quarantines undecodable or mismatched payloads
+  into `<key>:failed` and throws `RuntimeException` instead of cycling them between `ready` and
+  `reserved`.
+- **Fail-loud worker transitions**: on both the File and Redis drivers, `complete()`, `release()`,
+  and `bury()` return real booleans — returning `false` when the job's reservation was already lost
+  or reclaimed by visibility-timeout recovery (so a stale worker never duplicates a dead-letter
+  entry on `bury()`). `Worker::process()` verifies every boolean return; any `false` return or
+  driver exception emits `Events::Failed` with a concrete `RuntimeException` cause and throws — a
+  failed acknowledgement never silently emits `Events::Processed`.
 
 ### Test synchronously without a worker process
 
@@ -200,14 +281,6 @@ $failed = $Driver->Failed['emails'] ?? [];       // dead-lettered jobs after exh
 The `Sync` driver is registered through the same `Drivers` registry seam (`'sync'`) and
 never propagates handler exceptions out of `enqueue()` — exhausted jobs are dead-lettered in
 `$Driver->Failed` and announced via `Events::Failed` with `$willRetry === false`.
-
-The File driver scans the ready directory per reserve (`O(N·log N)`), which is fine for modest
-backlogs; prefer **Redis** when a single queue holds a large backlog or workers span hosts.
-
-The File driver writes each job atomically (a worker sees a job whole or not at all) but does not
-sync it to the disk: a power loss or a kernel crash may lose the jobs written just before it — a
-job released or recovered just before it included, which may come back as an empty file the
-queue skips. Prefer **Redis** (with persistence) when every job must survive the machine.
 
 ## Lifecycle events
 
@@ -243,20 +316,26 @@ Emitter::$Instance->listen(Events::Failed,    function (Emission $E) {
 ## Security
 
 The job store is a **trust boundary**: only your app should be able to write to
-`storage/queues/` or the Redis instance — protect them with filesystem and network
-permissions. As defense in depth, the drivers deserialize stored jobs with `allowed_classes`
-restricted to `Job` (so a tampered payload can never trigger an object-injection gadget), and the
-worker refuses to instantiate a handler that is not a declared `Queues\Handler`.
+`storage/projects/<scope>/queues/` (or `storage/queues/` when unmounted) or the Redis instance —
+protect them with filesystem and network permissions. As defense in depth, the drivers deserialize
+stored jobs with `allowed_classes` restricted to `Job` (so a tampered payload can never trigger an
+object-injection gadget), and the worker refuses to instantiate a handler that is not a declared
+`Queues\Handler`.
 
 A debug dump of the queue configuration masks the Redis password, and the `AUTH` command
 never appears as a stack-trace argument. See [Redaction](/manual/Bootgly/essential/debugging/overview/#redaction).
 
 ## Reference
 
+- **Config** — `Queues\Config(array $config = [])`: `driver` (`'file'`), `prefix`
+  (`Context::qualify('')`), `path` (`Context::locate('queues')`), `durable` (`false`,
+  read-only `public private(set) bool $durable`), `attempts` (`3`), `backoff`
+  (`Backoffs::Exponential`), `base` (`10`), `visibility` (`60`), Redis connection options
+  (`host`, `port`, `password`, `database`, `timeout`, `secure`, `persistent`), and `Clock`.
 - **Manager** — `Bootgly\ACI\Queues`: `fetch(string $name = 'default'): Queue`. Holds the
   `Config` and the `Drivers` registry.
-- **Queue** — `Queues\Queue`: `enqueue(Job)`, `reserve(): null|Job`, `complete(Job)`,
-  `release(Job, int $delay = 0)`, `bury(Job)`, `recover(): int`, `count(): int`, `clear()`.
+- **Queue** — `Queues\Queue`: `enqueue(Job)`, `reserve(): null|Job`, `complete(Job): bool`,
+  `release(Job, int $delay = 0): bool`, `bury(Job): bool`, `recover(): int`, `count(): int`, `clear()`.
 - **Job** — `Queues\Job(class-string $Handler, array $payload = [])`: read-only `$Handler`,
   `$payload`, `$attempts`, `$available`, `$id`; `attempt()`, `postpone(int $timestamp)`.
 - **Handler** — `Queues\Handler`: `handle(Job $Job): void`.
@@ -264,7 +343,7 @@ never appears as a stack-trace argument. See [Redaction](/manual/Bootgly/essenti
   `run(float $sleep = 0.1, float $recover = 10.0, int|string $memory = 0, bool $stopWhenEmpty = false, null|Watcher $Loop = null): int`
   (long-running consume loop over `ACI\Events\Watcher`, returning `0` or `Supervisor::RECYCLE`),
   and `stop(): void`. Driven under `ACI\Process\Supervisor` by `QueueCommand`
-  (`bootgly queue run|list`).
+  (`bootgly queue run|list`) and `ProjectCommand` (`bootgly project <Name> queue run|list`).
 - **Drivers** — `Queues\Drivers` registry (`'file'`, `'redis'`, `'sync'`);
   `register(name, class)` plugs in a custom driver. All implement `Queues\Driver`.
 - **Enums** — `Queues\Backoffs` (`Fixed`, `Linear`, `Exponential`) and `Queues\Events`

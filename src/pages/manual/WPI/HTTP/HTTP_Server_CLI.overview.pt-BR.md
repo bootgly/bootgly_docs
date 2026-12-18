@@ -719,7 +719,8 @@ $Server->configure(
   HTTP (`Telemetry`), a menos que a aplicação já as tenha ligado. O registro é
   `Observability::$Instance` — instrumentos que a aplicação empurra nele também são exportados.
 - **Os workers se mesclam por arquivos.** Cada worker grava o seu snapshot em
-  `storage/observability/<instância>/worker-<pid>.json` (`0600`, atômico) a cada 5 segundos e quando
+  `storage/projects/<scope>/observability/<instância>/worker-<pid>.json` quando um projeto está montado
+  (ou `storage/observability/<instância>/worker-<pid>.json` fora de projeto; `0600`, atômico) a cada 5 segundos e quando
   para; o master cria esse diretório (`0700`) antes do fork, se recusa a iniciar quando ele é um link,
   pertence a outro usuário ou está aberto a outros, e o remove numa parada ordenada. Um scrape mescla
   o registro ao vivo do worker que responde — gravado antes no próprio arquivo, então o próximo

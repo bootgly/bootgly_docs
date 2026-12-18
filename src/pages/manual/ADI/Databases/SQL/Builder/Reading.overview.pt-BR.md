@@ -250,9 +250,57 @@ forma com o proxy em vez de passá-lo.
 
 ## Busca textual
 
+Para termos digitados pelo usuário, prefira os modos **literais** de `Matches` — eles escapam `!`,
+`%` e `_` com `!` automaticamente, envolvem o valor vinculado com `%` conforme o modo e emitem
+`ESCAPE '!'` em todas as engines para que `%`, `_`, `!` e `\` na entrada do usuário casem sempre
+de forma estritamente literal:
+
 ```php
 use Bootgly\ADI\Databases\SQL\Builder\Auxiliaries\Matches;
 
+$Query = $Database
+   ->table(Tables::Products)
+   ->select(Columns::Id)
+   ->match(Columns::Name, '50%_off', Matches::ContainsInsensitive)
+   ->compile();
+// Parâmetro vinculado: '%50!%!_off%'
+```
+
+```sql
+-- PostgreSQL
+SELECT "id" FROM "products" WHERE "name" ILIKE $1 ESCAPE '!'
+-- MySQL
+SELECT `id` FROM `products` WHERE LOWER(`name`) LIKE LOWER(?) ESCAPE '!'
+-- SQLite
+SELECT "id" FROM "products" WHERE LOWER("name") LIKE LOWER(?1) ESCAPE '!'
+```
+
+Seis modos literais cobrem busca por substring, prefixo e sufixo nas formas sensível e insensível
+a maiúsculas:
+
+| Modo | Padrão vinculado | PostgreSQL | MySQL | SQLite |
+| --- | --- | --- | --- | --- |
+| `Matches::Contains` | `%{escaped}%` | `LIKE $1 ESCAPE '!'` | `LIKE ? ESCAPE '!'` (pela collation) | `LIKE ?1 ESCAPE '!'` (insensível em ASCII salvo com `PRAGMA case_sensitive_like = ON`) |
+| `Matches::ContainsInsensitive` | `%{escaped}%` | `ILIKE $1 ESCAPE '!'` | `LOWER(...) LIKE LOWER(?) ESCAPE '!'` | `LOWER(...) LIKE LOWER(?1) ESCAPE '!'` |
+| `Matches::StartsWith` | `{escaped}%` | `LIKE $1 ESCAPE '!'` | `LIKE ? ESCAPE '!'` (pela collation) | `LIKE ?1 ESCAPE '!'` |
+| `Matches::StartsWithInsensitive` | `{escaped}%` | `ILIKE $1 ESCAPE '!'` | `LOWER(...) LIKE LOWER(?) ESCAPE '!'` | `LOWER(...) LIKE LOWER(?1) ESCAPE '!'` |
+| `Matches::EndsWith` | `%{escaped}` | `LIKE $1 ESCAPE '!'` | `LIKE ? ESCAPE '!'` (pela collation) | `LIKE ?1 ESCAPE '!'` |
+| `Matches::EndsWithInsensitive` | `%{escaped}` | `ILIKE $1 ESCAPE '!'` | `LOWER(...) LIKE LOWER(?) ESCAPE '!'` | `LOWER(...) LIKE LOWER(?1) ESCAPE '!'` |
+
+`ESCAPE '!'` preserva `\` literal e funciona de forma idêntica no MySQL (tanto com `sql_mode`
+padrão quanto com `NO_BACKSLASH_ESCAPES` / `ANSI`), no PostgreSQL (tanto com
+`standard_conforming_strings = on` quanto `off`) e no SQLite. Tanto o MySQL quanto o SQLite usam
+`LOWER(...) LIKE LOWER(...) ESCAPE '!'` em todos os modos literais `*Insensitive` para manter a
+insensibilidade a maiúsculas em collations `_cs`/`_bin` do MySQL e no SQLite mesmo quando
+`PRAGMA case_sensitive_like = ON` está ativo (cenário em que o SQLite ignora `COLLATE NOCASE` em
+`LIKE`). Recompilar o mesmo builder em outro dialeto (`compile($Dialect)`) nunca escapa o valor
+duas vezes.
+
+Quando você quiser passar intencionalmente um padrão `LIKE` cru com curingas (`%` para qualquer
+sequência de caracteres, `_` para um único caractere), use `Matches::Like` (o padrão) ou
+`Matches::Insensitive`:
+
+```php
 $Query = $Database
    ->table(Tables::Users)
    ->select(Columns::Id)
@@ -271,19 +319,16 @@ SELECT "id" FROM "users" WHERE "name" LIKE ?1 COLLATE NOCASE
 
 O `match()` adiciona um predicado textual ao `WHERE`, ligado como um `filter()`. O valor dele recebe
 bind como qualquer outro e precisa ser string — qualquer outra coisa lança
-`SQL text match value must be a string.` O que cada modo encontra depende da engine:
+`SQL text match value must be a string.` Nos modos de padrão cru, o que casa depende da engine:
 
 | Modo | PostgreSQL | MySQL | SQLite |
 | --- | --- | --- | --- |
 | `Matches::Like`, o padrão | diferencia maiúsculas | segue a collation da coluna: o padrão do MySQL 8, `utf8mb4_0900_ai_ci`, ignora maiúsculas e acentos | ignora maiúsculas só em letras ASCII |
 | `Matches::Insensitive` | ignora maiúsculas como a collation da coluna as define — só letras ASCII sob `C` | ignora maiúsculas, mesmo numa collation que as diferencia | ignora maiúsculas só em letras ASCII: `é%` não encontra `Élise` |
 
-Nos dois modos o valor é um padrão `LIKE`: `%` casa qualquer sequência de caracteres e `_` um
-caractere, e o `match()` faz bind do valor como veio, então um `%` ou `_` na entrada do usuário
-continua sendo curinga. PostgreSQL e MySQL casam um deles literalmente depois de uma barra
-invertida, por padrão — `'50\%%'` encontra `50% off`, mas não `50 dollars`. O SQLite não tem
-caractere de escape a menos que a instrução declare um, e o `match()` não declara nenhum, então lá
-`%` e `_` sempre agem como curingas.
+Em `Matches::Like` e `Matches::Insensitive`, o `match()` vincula o valor como veio, então `%` e `_`
+continuam sendo curingas e nenhuma cláusula `ESCAPE` é emitida. Use os seis modos literais acima
+sempre que o valor vier de entrada do usuário.
 
 O `Matches::Text` roda a busca full-text da engine:
 
@@ -692,8 +737,13 @@ predicado anterior e é ignorado no primeiro: deixe-o com `->or` e `->and`.
 match (BackedEnum|Stringable $Column, mixed $value, Matches $Match = Matches::Like, Junctions $Junction = Junctions::And): static
 ```
 
-Adiciona um predicado textual ao `WHERE`, compilado pelo dialeto conforme `$Match`. O valor recebe
-bind e precisa ser string; qualquer outra coisa lança `SQL text match value must be a string.`
+Adiciona um predicado textual ao `WHERE`, compilado pelo dialeto conforme `$Match`. Nos seis modos
+literais (`Contains`, `ContainsInsensitive`, `StartsWith`, `StartsWithInsensitive`, `EndsWith`,
+`EndsWithInsensitive`), escapa `!`, `%` e `_` com `!`, envolve com `%` e emite `ESCAPE '!'`
+(preservando `\` literal em `NO_BACKSLASH_ESCAPES` no MySQL e `standard_conforming_strings` no
+PostgreSQL, e usando `LOWER(...) LIKE LOWER(...) ESCAPE '!'` no SQLite `*Insensitive` mesmo com
+`PRAGMA case_sensitive_like = ON`); `Like`, `Insensitive` e `Text` vinculam `$value` literalmente.
+O valor precisa ser string; qualquer outra coisa lança `SQL text match value must be a string.`
 
 ```php
 join (BackedEnum|Stringable $Table, BackedEnum|Stringable $Left, Operators $Operator, BackedEnum|Stringable $Right, Joins $Join = Joins::Inner): static
@@ -790,7 +840,7 @@ SQL para o qual ele compila, está em
 | `Joins` | `Full`, `Inner`, `Left`, `Right` |
 | `Junctions` | `And`, `Or` |
 | `Locks` | `Share`, `Update` |
-| `Matches` | `Insensitive`, `Like`, `Text` |
+| `Matches` | `Contains`, `ContainsInsensitive`, `EndsWith`, `EndsWithInsensitive`, `Insensitive`, `Like`, `StartsWith`, `StartsWithInsensitive`, `Text` |
 | `Nulls` | `First`, `Last` |
 | `Operators` | `Between`, `Equal`, `Greater`, `GreaterOrEqual`, `In`, `IsFalse`, `IsNotNull`, `IsNull`, `IsTrue`, `Less`, `LessOrEqual`, `Unequal` |
 | `Orders` | `Asc`, `Desc` |

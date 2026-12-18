@@ -118,7 +118,7 @@ O construtor recebe um enum `Bootgly\API\Endpoints\Server\Modes`.
 
 | Modo | Descrição |
 |---|---|
-| `Modes::Daemon` | Faz fork para segundo plano e mantém o processo master vivo sem interface. Quando `Logger::$Sinks` não está definido, instala o sink de arquivo padrão (`storage/logs/{channel}.log`) para um daemon nunca ficar sem log; um sink registrado antes do `start()` toma o lugar dele. |
+| `Modes::Daemon` | Faz fork para segundo plano e mantém o processo master vivo sem interface. Quando `Logger::$Sinks` não está definido, instala o sink de arquivo padrão (`storage/projects/<scope>/logs/{channel}.log` quando um projeto está montado, ou `storage/logs/{channel}.log` fora de projeto) para um daemon nunca ficar sem log; um sink registrado antes do `start()` toma o lugar dele. |
 | `Modes::Interactive` | Executa um loop CLI estilo REPL com comandos como `status`, `stop`, `pause` e `reload`. O prompt não bloqueia a supervisão: workers são recriados e sinais são tratados enquanto você digita (no libedit, um ESC, ^V ou ^R inacabado segura as recriações agendadas até a próxima tecla). Ctrl-D numa linha vazia para o servidor; uma entrada que não é um terminal (um pipe, `/dev/null`) é lida linha a linha e, quando termina, o master segue supervisionando até ser parado. |
 | `Modes::Monitor` | Exibe uma tela de status em tempo real e faz hot-reload da camada de aplicação. |
 | `Modes::Test` | Usa uma instância separada de estado de processo voltada para testes automatizados do servidor. |
@@ -241,7 +241,7 @@ $Server->configure(
 
 O Bootgly resolve o UID/GID de destino, inicializa grupos suplementares e então aplica `setgid()` / `setuid()` nessa ordem.
 
-Os workers rodam como esse usuário desde a primeira requisição, então o que eles escrevem no diretório de storage já precisa ser deles. Antes do fork, uma inicialização como root com `user` prepara os diretórios de storage que os workers do nó escrevem — no `HTTP_Server_CLI`, `storage/sessions` (a chave e os registros de sessão, só para o dono) e `storage/temp/files/downloaded` (os uploads multipart, `BOOTGLY_UPLOADS_DIR`, só para o dono); em todo nó, a árvore de cache própria dos workers, `storage/cache-<uid>` (templates compilados, caches de arquivo padrão), cujos problemas só geram aviso — os workers passam a usar um diretório temporário privado:
+Os workers rodam como esse usuário desde a primeira requisição, então o que eles escrevem no diretório de storage já precisa ser deles. Antes do fork, uma inicialização como root com `user` prepara os diretórios de storage que os workers do nó escrevem — isolados sob `storage/projects/<scope>/` quando um projeto está montado (permitindo que projetos distintos no mesmo kit rodem sob usuários de runtime diferentes sem conflito de posse) ou diretamente sob `storage/` fora de projeto. No `HTTP_Server_CLI`, são `sessions` (a chave e os registros de sessão, só para o dono) e `temp/files/downloaded` (os uploads multipart, `Context::upload()` / `BOOTGLY_UPLOADS_DIR`, só para o dono); em todo nó, a árvore de cache própria dos workers, `cache-<uid>` (templates compilados, caches de arquivo padrão), cujos problemas só geram aviso — os workers passam a usar um diretório temporário privado:
 
 | Encontrado | O que acontece |
 | --- | --- |
