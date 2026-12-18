@@ -2635,6 +2635,41 @@ export default {
       }
     }
   },
+  '/API/Security': {
+    config: null,
+    data: {
+      '*': {
+        title: 'Security'
+      }
+    }
+  },
+  '/API/Security/OAuth': {
+    config: {
+      icon: 'key',
+      status: 'new',
+      version: 'v1.5.0',
+      meta: {
+        description: {
+          'en-US': 'Transport-independent OAuth 2.1 client for API and MCP authorization: discovery from 401 (RFC 9728, RFC 8414), dynamic client registration (RFC 7591), authorization code with mandatory PKCE S256, RFC 8707 resource indicators, RFC 9207 iss checks, refresh, 403 step-up, external token store contract, and MCP_Client_CLI token hook integration.',
+          'pt-BR': 'Cliente OAuth 2.1 independente de transporte para autorização de API e MCP: descoberta a partir de 401 (RFC 9728, RFC 8414), registro dinâmico de cliente (RFC 7591), authorization code com PKCE S256 obrigatório, indicadores de recurso RFC 8707, verificação de iss RFC 9207, refresh, step-up em 403, contrato externo de store de tokens e integração com o hook de token do MCP_Client_CLI.'
+        }
+      },
+      menu: {
+        subheader: '.API.Security'
+      },
+      subpages: {
+        showcase: false
+      }
+    },
+    data: {
+      'en-US': {
+        title: 'OAuth 2.1 client'
+      },
+      'pt-BR': {
+        title: 'Cliente OAuth 2.1'
+      }
+    }
+  },
 
   // ADI
   '/ADI': {
