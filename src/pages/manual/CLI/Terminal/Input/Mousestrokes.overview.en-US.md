@@ -1,6 +1,6 @@
 # Mousestrokes
 
-When [Mouse Reporting](/manual/CLI/Terminal/Reporting/Mouse/overview) is enabled, the terminal encodes every mouse event as an SGR escape sequence on the input stream:
+When [Mouse Reporting](/manual/CLI/Terminal/Reporting/Mouse/overview/) is enabled, the terminal encodes every mouse event as an SGR escape sequence on the input stream:
 
 ```text
 \e[<{action};{column};{row}{state}
@@ -44,7 +44,7 @@ $Action = Mousestrokes::tryFrom('35'); // Mousestrokes::NONE_CLICK_WITH_MOVEMENT
 
 ## See it live
 
-The [Mouse Reporting showcase](/manual/CLI/Terminal/Reporting/Mouse/showcase) decodes these sequences in real time on PHP 8.4 WebAssembly — every case name below appears on screen as you move, click and scroll.
+The [Mouse Reporting showcase](/manual/CLI/Terminal/Reporting/Mouse/showcase/) decodes these sequences in real time on PHP 8.4 WebAssembly — every case name below appears on screen as you move, click and scroll.
 
 ## Reference
 

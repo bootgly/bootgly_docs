@@ -1,3 +1,7 @@
+---
+desc: Demo interativa em PHP WebAssembly do componente Scrollarea da CLI do Bootgly — faixa de conteúdo rolável com buffer no terminal.
+---
+
 # Scrollarea
 
 A demo oficial do Scrollarea roda ao vivo abaixo — código real do framework em PHP 8.4 WebAssembly, no seu navegador. Use o botão de source no terminal para ler o arquivo PHP exato em execução.
@@ -12,4 +16,4 @@ Sessenta linhas são alimentadas em uma banda de 12 linhas fixada abaixo do cabe
 
 Em saída não interativa (pipes, CI) o mesmo código escreve as linhas de forma plana.
 
-O componente está documentado no [overview do Scrollarea](/manual/CLI/UI/Components/Scrollarea/overview).
+O componente está documentado no [overview do Scrollarea](/manual/CLI/UI/Components/Scrollarea/overview/).

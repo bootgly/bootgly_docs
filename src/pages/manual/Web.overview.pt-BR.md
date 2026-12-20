@@ -1,10 +1,10 @@
 # Plataforma Web
 
-A plataforma Web (`bootgly/bootgly-web`) é a **camada web opinativa** do Bootgly sobre a interface WPI: um shell de aplicação para projetos MVC ([App](/manual/Web/App)) e um conjunto de convenções REST ([API](/manual/Web/API)).
+A plataforma Web (`bootgly/bootgly-web`) é a **camada web opinativa** do Bootgly sobre a interface WPI: um shell de aplicação para projetos MVC ([App](/manual/Web/App/overview/)) e um conjunto de convenções REST ([API](/manual/Web/API/overview/)).
 
 O WPI em si permanece deliberadamente de baixo nível — a plataforma é onde as opiniões vivem: controllers, resource routing, erros problem+json, assets estáticos e convenções de views. Tudo o que ela conecta continua sendo WPI puro por baixo.
 
-Ela é distribuída como um git submodule do starter kit, que a acompanha ao lado da plataforma Console: um kit novo configura todas as plataformas sem perguntar nada (veja [Primeiros passos](/guide/getting-started)), e uma execução posterior do wizard de projetos configura só as plataformas que o `--platform=` nomeia — `--platform=web` traz esta de volta a um kit de onde ela foi removida. Para construir um primeiro app e uma API REST passo a passo, siga o guia [Plataforma Web](/guide/web-platform); este manual cobre cada peça em profundidade.
+Ela é distribuída como um git submodule do starter kit, que a acompanha ao lado da plataforma Console: um kit novo configura todas as plataformas sem perguntar nada (veja [Primeiros passos](/guide/getting-started/overview/)), e uma execução posterior do wizard de projetos configura só as plataformas que o `--platform=` nomeia — `--platform=web` traz esta de volta a um kit de onde ela foi removida. Para construir um primeiro app e uma API REST passo a passo, siga o guia [Plataforma Web](/guide/web-platform/overview/); este manual cobre cada peça em profundidade.
 
 ## Instalando a plataforma
 
@@ -56,7 +56,7 @@ return [
 ];
 ```
 
-E dê a ele uma assinatura `.Project.php` cuja closure `boot` executa o [shell App](/manual/Web/App):
+E dê a ele uma assinatura `.Project.php` cuja closure `boot` executa o [shell App](/manual/Web/App/overview/):
 
 ```php
 use Bootgly\API\Endpoints\Server\Modes;

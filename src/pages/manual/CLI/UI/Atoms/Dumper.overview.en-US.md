@@ -2,7 +2,7 @@
 
 The `Dumper` component renders any PHP value as colorized, structured terminal output — the Rich Pretty / symfony var-dumper equivalent, with zero third-party dependencies. Scalars render as typed literals, arrays as counted trees, and objects expand through reflection with visibility sigils — safely: property get hooks are never triggered, and true cycles are guarded with a `*RECURSION*` mark.
 
-It is a **UI Atom** — a primitive with no dependency on other components. The same ABI engine powers the framework's `dump()`/`dd()` globals and the assertion-failure output of `bootgly test`. A live demo is available in the [showcase](/manual/CLI/UI/Atoms/Dumper/showcase).
+It is a **UI Atom** — a primitive with no dependency on other components. The same ABI engine powers the framework's `dump()`/`dd()` globals and the assertion-failure output of `bootgly test`. A live demo is available in the [showcase](/manual/CLI/UI/Atoms/Dumper/showcase/).
 
 ## Instance
 

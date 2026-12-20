@@ -2,7 +2,7 @@
 
 O componente `Textarea` edita texto multilinha no terminal: Enter quebra linhas, setas navegam (com wrap nas bordas das linhas), e **Ctrl+D submete**. A janela de linhas visíveis desliza com o cursor. Em entrada não interativa (pipes, CI) lê linhas do stdin até EOF — estilo heredoc, determinístico.
 
-Uma demo ao vivo está disponível no [showcase](/manual/CLI/UI/Components/Textarea/showcase).
+Uma demo ao vivo está disponível no [showcase](/manual/CLI/UI/Components/Textarea/showcase/).
 
 ## Instância
 
@@ -42,7 +42,7 @@ Durante a edição, todo o vocabulário de edição de linha funciona na linha a
 | `Enter` | quebra a linha no cursor |
 | **`Ctrl+D`** | **submete** |
 
-O estado de edição vive em `Textarea->Lines`, um buffer [Lines](/manual/CLI/Terminal/Input/Lines/overview) que guarda uma [Line](/manual/CLI/Terminal/Input/Line/overview) por linha. As propriedades `lines`, `row` e `column` são views somente leitura sobre esse buffer, então o conteúdo editado pode ser inspecionado a qualquer momento:
+O estado de edição vive em `Textarea->Lines`, um buffer [Lines](/manual/CLI/Terminal/Input/Lines/overview/) que guarda uma [Line](/manual/CLI/Terminal/Input/Line/overview/) por linha. As propriedades `lines`, `row` e `column` são views somente leitura sobre esse buffer, então o conteúdo editado pode ser inspecionado a qualquer momento:
 
 ```php
 $Textarea->ask();
@@ -80,7 +80,7 @@ Config. Linhas visíveis — a janela desliza com o cursor; um indicador esmaeci
 public private(set) Lines $Lines
 ```
 
-Data (somente leitura). O buffer multilinha ([Lines](/manual/CLI/Terminal/Input/Lines/overview)) — uma [Line](/manual/CLI/Terminal/Input/Line/overview) por linha — que guarda todo o estado de edição.
+Data (somente leitura). O buffer multilinha ([Lines](/manual/CLI/Terminal/Input/Lines/overview/)) — uma [Line](/manual/CLI/Terminal/Input/Line/overview/) por linha — que guarda todo o estado de edição.
 
 ```php
 public array $lines { get; }

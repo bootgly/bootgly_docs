@@ -75,10 +75,10 @@ $Alert->message = str_repeat('Uma mensagem de validação bem longa. ', 10);
 $Alert->render();
 ```
 
-Um alerta quebrado transbordaria para uma segunda linha, e isso quebra tanto os repaints em bloco de que os componentes ao redor dependem quanto a contagem de linhas de qualquer [Region](/manual/CLI/Terminal/Output/Region/overview) que o hospede — uma região conta as linhas que emite pelas quebras de linha que passam por ela, e uma linha quebrada é uma que ela nunca vê.
+Um alerta quebrado transbordaria para uma segunda linha, e isso quebra tanto os repaints em bloco de que os componentes ao redor dependem quanto a contagem de linhas de qualquer [Region](/manual/CLI/Terminal/Output/Region/overview/) que o hospede — uma região conta as linhas que emite pelas quebras de linha que passam por ela, e uma linha quebrada é uma que ela nunca vê.
 
 O corte depende de `Terminal::$width` ser conhecida; quando não é (saída em pipe, por exemplo), a mensagem é escrita inteira.
 
 ## Veja ao vivo
 
-O demo oficial de Alert roda no [showcase ao vivo](/manual/CLI/UI/Components/Alert/showcase) — código real do framework em PHP 8.4 WebAssembly, no seu navegador, direto desta página.
+O demo oficial de Alert roda no [showcase ao vivo](/manual/CLI/UI/Components/Alert/showcase/) — código real do framework em PHP 8.4 WebAssembly, no seu navegador, direto desta página.

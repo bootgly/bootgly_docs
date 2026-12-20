@@ -2,7 +2,7 @@
 
 The `Spinner` component renders an indeterminate activity indicator — animated frames beside a description — while your code works. It is tick-driven: the working loop calls `spin()` and the component throttles the repaints; no process forking, no signals. On non-interactive output (pipes, CI) it renders the description once and the resolution line at the end — logs stay clean.
 
-For determinate work (a known total), use [Progress](/manual/CLI/UI/Components/Progress/overview) instead. A live demo is available in the [showcase](/manual/CLI/UI/Components/Spinner/showcase).
+For determinate work (a known total), use [Progress](/manual/CLI/UI/Components/Progress/overview/) instead. A live demo is available in the [showcase](/manual/CLI/UI/Components/Spinner/showcase/).
 
 ## Instance
 
@@ -90,7 +90,7 @@ $Spinner->rotation = 10.0;
 
 ## Text effects
 
-`effect` animates the description with a [Text](/manual/CLI/UI/Atoms/Text) effect: `Effects::Shimmer` slides a bright wave over the dimmed text (assistant style) and `Effects::Fade` breathes dim → plain → bold:
+`effect` animates the description with a [Text](/manual/CLI/UI/Atoms/Text/overview/) effect: `Effects::Shimmer` slides a bright wave over the dimmed text (assistant style) and `Effects::Fade` breathes dim → plain → bold:
 
 ```php
 use Bootgly\CLI\UI\Atoms\Text\Effects;

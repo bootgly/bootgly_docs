@@ -1,3 +1,7 @@
+---
+desc: Demo interativa em PHP WebAssembly do componente Tabs da CLI do Bootgly — dashboard em abas estilo btop alternando entre painéis.
+---
+
 # Tabs
 
 A demo oficial do Tabs roda ao vivo abaixo — código real do framework em PHP 8.4 WebAssembly, no seu navegador. Use o botão de código-fonte no terminal para ler o arquivo PHP exato sendo executado.
@@ -12,4 +16,4 @@ Três frames de aba compartilham um retângulo: um tail de log alimentado a cada
 
 Em saída não interativa (pipes, CI) o mesmo código renderiza o retângulo ativo uma vez.
 
-O componente está documentado no [overview do Tabs](/manual/CLI/UI/Base/Tabs/overview).
+O componente está documentado no [overview do Tabs](/manual/CLI/UI/Base/Tabs/overview/).

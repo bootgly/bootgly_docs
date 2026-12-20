@@ -2,7 +2,7 @@
 
 O componente `Scrollbar` renderiza a barra vertical: um thumb deslizando sobre um trilho, derivado dos três números de view que todo host rolável possui — `total` de linhas de conteúdo, `height` de linhas visíveis e o índice `first` visível. O band do `Scrollarea` e a janela do `Listbox` montam sobre este Atom, e qualquer componente com uma view janelada também pode.
 
-É um **UI Atom** — uma primitiva sem dependência de outros componentes. Um demo ao vivo está disponível no [showcase](/manual/CLI/UI/Atoms/Scrollbar/showcase).
+É um **UI Atom** — uma primitiva sem dependência de outros componentes. Um demo ao vivo está disponível no [showcase](/manual/CLI/UI/Atoms/Scrollbar/showcase/).
 
 ## Instância
 

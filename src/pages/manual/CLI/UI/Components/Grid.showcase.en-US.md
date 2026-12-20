@@ -1,3 +1,7 @@
+---
+desc: Live PHP WebAssembly demo of the Bootgly CLI Grid component — weighted 2x2 terminal dashboard layout inspired by btop.
+---
+
 # Grid
 
 The official Grid demo runs live below — real framework code on PHP 8.4 WebAssembly, in your browser. Use the source button on the terminal to read the exact PHP file being executed.
@@ -12,4 +16,4 @@ A weighted 2×2 layout filling the terminal: a CPU braille graph and a MEM meter
 
 On non-interactive output (pipes, CI) the same code writes one frame of each rectangle plainly.
 
-The component is documented in the [Grid overview](/manual/CLI/UI/Components/Grid/overview).
+The component is documented in the [Grid overview](/manual/CLI/UI/Components/Grid/overview/).

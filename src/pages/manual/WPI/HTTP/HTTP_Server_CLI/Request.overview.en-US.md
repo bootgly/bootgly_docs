@@ -383,7 +383,7 @@ $Request->claims; // ['sub' => 'user-1', 'scope' => 'demo:read']
 
 > A debug dump of the request (`var_dump`, `print_r`, `Dumper`) masks the Basic password, the Bearer token, the credential header fields, the raw header block and the cookies. Reading `$Request->password`, `$Request->token` or a header still returns the real value. See [Redaction](/manual/Bootgly/essential/debugging/overview/#redaction).
 
-See [Authentication](/manual/WPI/HTTP/HTTP_Server_CLI/Authentication/) for guard-based Basic, Bearer, JWT, and Session examples.
+See [Authentication](/manual/WPI/HTTP/HTTP_Server_CLI/Authentication/overview/) for guard-based Basic, Bearer, JWT, and Session examples.
 
 ## HTTP Content Negotiation
 
@@ -707,7 +707,7 @@ Bootgly validates request data with composable rule objects before your handler 
 
 - [`Bootgly\ADI\Validation`](/manual/ADI/Validation/overview/) — the standalone engine: runs a set of rules against an array of input data, accumulating errors per field. It lives in the ADI layer, so the same rules validate CLI input, jobs and seeders.
 - [`Bootgly\ADI\Validators\*`](/manual/ADI/Validators/overview/) — built-in rule classes (`Required`, `Boolean`, `Integer`, `Minimum`, `Maximum`, `In`, `Email`, `URL`, `Date`, `Confirmed`, `Regex`, `Size`, `MIME`, `Extension`).
-- `Validator` middleware — applies validation to one Request source and fails fast (default `422 Unprocessable Entity`) if invalid. See [Middlewares → Validator](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/#validator).
+- `Validator` middleware — applies validation to one Request source and fails fast (default `422 Unprocessable Entity`) if invalid. See [Middlewares → Validator](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/overview/#validator).
 
 ### Standalone Validation
 
@@ -783,7 +783,7 @@ yield $Router->route('/users', function (Request $Request, Response $Response) {
 ]);
 ```
 
-See [Middlewares → Validator](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/#validator) for the full middleware reference (status code, JSON errors, fallback closure).
+See [Middlewares → Validator](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/overview/#validator) for the full middleware reference (status code, JSON errors, fallback closure).
 
 ### End-to-End Example
 
@@ -883,7 +883,7 @@ yield $Router->route('/validation/custom', function (Request $Request, Response 
 ]);
 ```
 
-In the upload route, `BodyParser` gets a `maxSize` above the `Size` limit, because the multipart body also carries the boundaries and part headers. With its default of 1 MiB, it would answer `413` to any upload over 1 MiB before `Size` could run — see [Middlewares → BodyParser](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/#bodyparser).
+In the upload route, `BodyParser` gets a `maxSize` above the `Size` limit, because the multipart body also carries the boundaries and part headers. With its default of 1 MiB, it would answer `413` to any upload over 1 MiB before `Size` could run — see [Middlewares → BodyParser](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/overview/#bodyparser).
 
 ## Reference
 

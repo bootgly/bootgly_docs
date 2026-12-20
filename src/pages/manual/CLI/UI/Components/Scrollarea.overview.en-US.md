@@ -1,8 +1,8 @@
 # Scrollarea Component
 
-The `Scrollarea` component buffers content into a fixed screen band with its own scrolling — independent from the native terminal scrollback. Fed lines are wrapped into visual rows and kept in a bounded buffer; the band follows the newest rows while stuck to the bottom, holds the position while scrolled up, and renders a scrollbar on its right edge. It is the content engine behind the [Prompt](/manual/CLI/UX/Components/Prompt/overview) REPL band. On non-interactive output (pipes, CI) it degrades to plain writes.
+The `Scrollarea` component buffers content into a fixed screen band with its own scrolling — independent from the native terminal scrollback. Fed lines are wrapped into visual rows and kept in a bounded buffer; the band follows the newest rows while stuck to the bottom, holds the position while scrolled up, and renders a scrollbar on its right edge. It is the content engine behind the [Prompt](/manual/CLI/UX/Components/Prompt/overview/) REPL band. On non-interactive output (pipes, CI) it degrades to plain writes.
 
-A live demo is available in the [showcase](/manual/CLI/UI/Components/Scrollarea/showcase).
+A live demo is available in the [showcase](/manual/CLI/UI/Components/Scrollarea/showcase/).
 
 ## Instance
 
@@ -39,13 +39,13 @@ $Scrollarea->scroll(+11);  // one page down
 $Scrollarea->stick();      // follow the newest rows again
 ```
 
-The component is render-only: wire the keys in your own read loop (the [Prompt](/manual/CLI/UX/Components/Prompt/overview) does this with `PgUp`/`PgDn` and the mouse).
+The component is render-only: wire the keys in your own read loop (the [Prompt](/manual/CLI/UX/Components/Prompt/overview/) does this with `PgUp`/`PgDn` and the mouse).
 
 ## Scrollbar
 
 When the buffer overflows the band, the right edge column renders a track (`│`) with a thumb (`█`) proportional to the visible slice — the content wraps one column earlier to reserve it. Disable it with `$Scrollarea->scrollbar = false;`.
 
-The bar is the [Scrollbar Atom](/manual/CLI/UI/Atoms/Scrollbar/overview), exposed as `$Scrollarea->Scrollbar` — restyle its glyphs and paints through it:
+The bar is the [Scrollbar Atom](/manual/CLI/UI/Atoms/Scrollbar/overview/), exposed as `$Scrollarea->Scrollbar` — restyle its glyphs and paints through it:
 
 ```php
 $Scrollarea->Scrollbar->thumb = '┃';
@@ -66,7 +66,7 @@ match ($Scrollarea->hit($column, $line)) {
 $Scrollarea->hover($Scrollarea->hit($column, $line) === 'thumb');
 ```
 
-The [Prompt](/manual/CLI/UX/Components/Prompt/overview) wires all of it (wheel, hover, click and drag) out of the box; the showcase demo drives it standalone.
+The [Prompt](/manual/CLI/UX/Components/Prompt/overview/) wires all of it (wheel, hover, click and drag) out of the box; the showcase demo drives it standalone.
 
 ## Non-interactive output
 
@@ -134,7 +134,7 @@ Metadata (read-only). Whether the pointer is over the thumb (highlighted render)
 public private(set) Scrollbar $Scrollbar
 ```
 
-Metadata (read-only reference). The right-edge [Scrollbar Atom](/manual/CLI/UI/Atoms/Scrollbar/overview) — restyle its glyphs and paints through it.
+Metadata (read-only reference). The right-edge [Scrollbar Atom](/manual/CLI/UI/Atoms/Scrollbar/overview/) — restyle its glyphs and paints through it.
 
 ### feed()
 

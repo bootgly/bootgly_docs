@@ -176,4 +176,4 @@ while ($working) {
 $Progress->finish(); // força todas as trilhas a 100%
 ```
 
-A linha por trilha é templada pela propriedade `track` (tokens `@description;`, `@bar;`, `@percent;`, `@current;`, `@total;`). Sem Bars de trilha, o template single-bar clássico renderiza — código existente permanece intocado. Uma demo multi-bar ao vivo está no [showcase](/manual/CLI/UI/Components/Progress/showcase).
+A linha por trilha é templada pela propriedade `track` (tokens `@description;`, `@bar;`, `@percent;`, `@current;`, `@total;`). Sem Bars de trilha, o template single-bar clássico renderiza — código existente permanece intocado. Uma demo multi-bar ao vivo está no [showcase](/manual/CLI/UI/Components/Progress/showcase/).

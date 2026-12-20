@@ -147,7 +147,7 @@ Middlewares wrap the command like an onion: the first piped middleware is the ou
 
 ## See it live
 
-The `bootgly demo` command — the one powering the [CLI showcase](/manual/CLI/showcase) — is a regular `Command` subclass exactly like the ones above.
+The `bootgly demo` command — the one powering the [CLI showcase](/manual/CLI/showcase/) — is a regular `Command` subclass exactly like the ones above.
 
 ## Reference
 

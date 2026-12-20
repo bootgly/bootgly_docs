@@ -2,7 +2,7 @@
 
 O componente `Button` renderiza uma pill pressionável de uma linha: um ícone/emoji, um label, ou ambos — com background opcional, uma pintura de hover que acende o background quando o ponteiro passa, e um trigger de press totalmente genérico (uma Closure) que pode acionar qualquer outro componente: abrir um Dialog, alimentar um Prompt, encerrar um loop, qualquer coisa.
 
-É um **UI Atom** — uma primitiva sem dependência de outros componentes. Um demo ao vivo está disponível no [showcase](/manual/CLI/UI/Atoms/Button/showcase).
+É um **UI Atom** — uma primitiva sem dependência de outros componentes. Um demo ao vivo está disponível no [showcase](/manual/CLI/UI/Atoms/Button/showcase/).
 
 ## Instância
 

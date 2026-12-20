@@ -1,12 +1,12 @@
 # Lines
 
-`Lines` is the multiline editor engine: one [Line](/manual/CLI/Terminal/Input/Line/overview) per row, plus the index of the row being edited. Like `Line` it is **pure state** — no stream I/O, no windowing, no rendering decisions. You own the read loop, you decide which key submits, and you render the rows.
+`Lines` is the multiline editor engine: one [Line](/manual/CLI/Terminal/Input/Line/overview/) per row, plus the index of the row being edited. Like `Line` it is **pure state** — no stream I/O, no windowing, no rendering decisions. You own the read loop, you decide which key submits, and you render the rows.
 
-It is what backs the [Textarea](/manual/CLI/UI/Components/Textarea/overview) and the multiline input of the [Prompt](/manual/CLI/UX/Components/Prompt/overview).
+It is what backs the [Textarea](/manual/CLI/UI/Components/Textarea/overview/) and the multiline input of the [Prompt](/manual/CLI/UX/Components/Prompt/overview/).
 
 ## Editing across rows
 
-Create it, hand it whatever [`listen()`](/manual/CLI/Terminal/Input/overview) returns, and read the value back:
+Create it, hand it whatever [`listen()`](/manual/CLI/Terminal/Input/overview/) returns, and read the value back:
 
 ```php
 use const Bootgly\CLI;

@@ -2,7 +2,7 @@
 
 O componente `Figlet` renderiza texto como glifos grandes em block-drawing — banners, splashes de versão, scores, clocks. Os glifos vêm de uma **fonte figlet nomeada**: a fonte builtin `shadow` traz A-Z e 0-9 (absorvida do componente `Header` aposentado, que ele substitui). Caracteres sem glifo renderizam como espaços — a arte nunca quebra com input do usuário.
 
-É um **UI Atom** — uma primitiva sem dependência de outros componentes. O próprio banner do CLI `bootgly` é este Atom. Uma demo ao vivo está disponível no [showcase](/manual/CLI/UI/Atoms/Figlet/showcase).
+É um **UI Atom** — uma primitiva sem dependência de outros componentes. O próprio banner do CLI `bootgly` é este Atom. Uma demo ao vivo está disponível no [showcase](/manual/CLI/UI/Atoms/Figlet/showcase/).
 
 ## Instância
 

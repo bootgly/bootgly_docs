@@ -1,3 +1,7 @@
+---
+desc: Live PHP WebAssembly demos of Bootgly CLI Charts — bar, sparkline and series charts rendered with Unicode blocks in the terminal.
+---
+
 # Charts
 
 The official Charts demo runs live below — real framework code on PHP 8.4 WebAssembly, in your browser. Use the source button on the terminal to read the exact PHP file being executed.
@@ -10,4 +14,4 @@ Each tab runs one chart type: a 15-point gradient sparkline; a benchmark-style s
 Sparkline, Bars and Meter are pure string renders — identical on terminals, pipes and CI logs (`bootgly test benchmark` prints the Bars plot after the marks table). The Graph streams live: `feed()` slides the history and repaints throttled.
 </d-block-terminal>
 
-The component is documented in the [Charts overview](/manual/CLI/UI/Components/Charts/overview).
+The component is documented in the [Charts overview](/manual/CLI/UI/Components/Charts/overview/).

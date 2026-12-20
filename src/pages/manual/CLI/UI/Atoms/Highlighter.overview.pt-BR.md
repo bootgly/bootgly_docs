@@ -2,7 +2,7 @@
 
 O componente `Highlighter` pinta código PHP com cores de sintaxe no terminal, usando o tokenizer nativo do framework (`token_get_all`, via o `Tokens\Highlighter` do ABI) — zero dependências de terceiros. Renderiza um gutter opcional de números de linha, marca uma linha e janela o excerpt ao redor dela (o mesmo visual da saída de erro do framework), e degrada para texto plano sem escapes em saída não-interativa.
 
-É um **UI Atom** — uma primitiva sem dependência de outros componentes. Os blocos cercados `php` do Markdown usam o mesmo engine do ABI por baixo. Uma demo ao vivo está disponível no [showcase](/manual/CLI/UI/Atoms/Highlighter/showcase).
+É um **UI Atom** — uma primitiva sem dependência de outros componentes. Os blocos cercados `php` do Markdown usam o mesmo engine do ABI por baixo. Uma demo ao vivo está disponível no [showcase](/manual/CLI/UI/Atoms/Highlighter/showcase/).
 
 ## Instância
 

@@ -1,3 +1,7 @@
+---
+desc: Live PHP WebAssembly demo of the Bootgly CLI Differ atom — inline and unified terminal diff rendering with colorized changes.
+---
+
 # Differ
 
 The official Differ demo runs live below — real framework code on PHP 8.4 WebAssembly, in your browser. Use the source button on the terminal to read the exact PHP file being executed.
@@ -12,4 +16,4 @@ Two texts compared with the native LCS engine: removed lines red, added lines gr
 
 On non-interactive output (pipes, CI) the same render keeps its structure with zero escape codes.
 
-The component is documented in the [Differ overview](/manual/CLI/UI/Atoms/Differ/overview).
+The component is documented in the [Differ overview](/manual/CLI/UI/Atoms/Differ/overview/).

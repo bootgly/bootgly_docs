@@ -1,8 +1,8 @@
 # Prompt Component
 
-The `Prompt` component fixes an input line at the bottom of the terminal while content scrolls above it — like Claude Code, Codex or OpenCode. By default the content area is a buffered [Scrollarea](/manual/CLI/UI/Components/Scrollarea/overview) band: the mouse wheel and `PgUp`/`PgDn` scroll it, the right-edge scrollbar accepts hover, click and drag, and **`Ctrl+T` toggles the selection mode** — it releases the mouse so native text selection and copying work, and resumes it on the next toggle. Alternatively, `buffered = false` switches to the native flow: content joins the terminal scrollback and everything mouse-related stays native, with no internal scrollbar. `prompting()` yields each submitted line, with `↑`/`↓` history recall and `Shift+Enter` multiline input (the frame grows one row per break). Any symbol (`/`, `@`, `!`, …) can open a context menu over the input — completions with descriptions, argument hints, per-trigger frame styling and absorbed modes — and `pick()` opens a bottom sheet over the whole footer, Claude Code-style. The frame also re-anchors itself on terminal resizes. On non-interactive input (pipes, CI) it degrades to a plain stdin line loop — the consumer code stays identical.
+The `Prompt` component fixes an input line at the bottom of the terminal while content scrolls above it — like Claude Code, Codex or OpenCode. By default the content area is a buffered [Scrollarea](/manual/CLI/UI/Components/Scrollarea/overview/) band: the mouse wheel and `PgUp`/`PgDn` scroll it, the right-edge scrollbar accepts hover, click and drag, and **`Ctrl+T` toggles the selection mode** — it releases the mouse so native text selection and copying work, and resumes it on the next toggle. Alternatively, `buffered = false` switches to the native flow: content joins the terminal scrollback and everything mouse-related stays native, with no internal scrollbar. `prompting()` yields each submitted line, with `↑`/`↓` history recall and `Shift+Enter` multiline input (the frame grows one row per break). Any symbol (`/`, `@`, `!`, …) can open a context menu over the input — completions with descriptions, argument hints, per-trigger frame styling and absorbed modes — and `pick()` opens a bottom sheet over the whole footer, Claude Code-style. The frame also re-anchors itself on terminal resizes. On non-interactive input (pipes, CI) it degrades to a plain stdin line loop — the consumer code stays identical.
 
-A live demo is available in the [showcase](/manual/CLI/UX/Components/Prompt/showcase).
+A live demo is available in the [showcase](/manual/CLI/UX/Components/Prompt/showcase/).
 
 ## Instance
 
@@ -62,7 +62,7 @@ Empty `top`/`bottom` slots skip their text line — the frame shrinks and the co
 
 ## Scrolling the content
 
-**Buffered band (default).** The content area is a [Scrollarea](/manual/CLI/UI/Components/Scrollarea/overview) band (1000 visual rows by default; long lines wrap): `PgUp`/`PgDn` page it, the **mouse wheel** scrolls three rows per notch and the right-edge scrollbar is interactive — the thumb highlights on hover and can be clicked and dragged (a track click jumps the view). While scrolled up, new feeds hold the position; submitting a line (or reaching the last row) sticks the view back to the bottom. The input frame never moves.
+**Buffered band (default).** The content area is a [Scrollarea](/manual/CLI/UI/Components/Scrollarea/overview/) band (1000 visual rows by default; long lines wrap): `PgUp`/`PgDn` page it, the **mouse wheel** scrolls three rows per notch and the right-edge scrollbar is interactive — the thumb highlights on hover and can be clicked and dragged (a track click jumps the view). While scrolled up, new feeds hold the position; submitting a line (or reaching the last row) sticks the view back to the bottom. The input frame never moves.
 
 **Selection mode (`Ctrl+T`).** Mouse reporting is global by terminal design — while it is on, native text selection pauses. `Ctrl+T` toggles the selection mode: the mouse is released (a notice shows on the bottom border), so selecting and copying work natively — move, click and drag freely; typing keeps working and `PgUp`/`PgDn` still scroll the band. `Ctrl+T` again resumes the mouse (wheel + scrollbar). `Shift` also bypasses the reporting at any time; set `$Prompt->mouse = false;` to keep the mouse fully native for the whole session.
 
@@ -110,7 +110,7 @@ $Prompt->triggers = [
 ];
 ```
 
-When the token under the cursor starts with a registered symbol, a full-width panel opens flush over the input frame — a [Listbox](/manual/CLI/UI/Base/Listbox/overview) inside a [Flyout](/manual/CLI/UI/Base/Flyout/overview) box — filtering static options by prefix (a Closure filters by itself) and lighting the typed token up inside each match. One rule covers both worlds: `/command` works at the input start and `@mention` works mid-sentence.
+When the token under the cursor starts with a registered symbol, a full-width panel opens flush over the input frame — a [Listbox](/manual/CLI/UI/Base/Listbox/overview/) inside a [Flyout](/manual/CLI/UI/Base/Flyout/overview/) box — filtering static options by prefix (a Closure filters by itself) and lighting the typed token up inside each match. One rule covers both worlds: `/command` works at the input start and `@mention` works mid-sentence.
 
 ```text
 ┌──────────────────────────────────────────────────┐
@@ -173,7 +173,7 @@ Enter:send  Shift+Enter:break  Tab:complete  Esc:close
 
 ## Bottom sheet
 
-`pick()` opens a bottom sheet: the [Flyout](/manual/CLI/UI/Base/Flyout/overview) anchored to the terminal footer, **replacing the whole input frame** (input, borders and shortcuts stay covered) while a Listbox browses options inside it — with the dim hint riding on the very last row, Claude Code-style. Options take the trigger shape, so a trigger's own commands browse directly. Call it between `prompting()` yields — a `/help` handler, typically:
+`pick()` opens a bottom sheet: the [Flyout](/manual/CLI/UI/Base/Flyout/overview/) anchored to the terminal footer, **replacing the whole input frame** (input, borders and shortcuts stay covered) while a Listbox browses options inside it — with the dim hint riding on the very last row, Claude Code-style. Options take the trigger shape, so a trigger's own commands browse directly. Call it between `prompting()` yields — a `/help` handler, typically:
 
 ```php
 foreach ($Prompt->prompting() as $line) {
@@ -322,7 +322,7 @@ Config. The shortcut-key paint (markup token) — the action stays dim. Default:
 public private(set) Lines $Lines
 ```
 
-Data. The multiline input buffer ([Lines](/manual/CLI/Terminal/Input/Lines/overview)) — one [Line](/manual/CLI/Terminal/Input/Line/overview) per row, plus the active row index and a virtual cursor that walks the whole buffer.
+Data. The multiline input buffer ([Lines](/manual/CLI/Terminal/Input/Lines/overview/)) — one [Line](/manual/CLI/Terminal/Input/Line/overview/) per row, plus the active row index and a virtual cursor that walks the whole buffer.
 
 ```php
 public private(set) Scrollarea $Scrollarea
@@ -334,13 +334,13 @@ Data. The buffered content band above the frame — its `capacity` and `scrollba
 public private(set) Flyout $Flyout
 ```
 
-Data. The [Flyout](/manual/CLI/UI/Base/Flyout/overview) boxing the trigger menus and the bottom sheet — bordered, full-width, dim background by default; restyle it here.
+Data. The [Flyout](/manual/CLI/UI/Base/Flyout/overview/) boxing the trigger menus and the bottom sheet — bordered, full-width, dim background by default; restyle it here.
 
 ```php
 public private(set) Listbox $Listbox
 ```
 
-Data. The [Listbox](/manual/CLI/UI/Base/Listbox/overview) inside the trigger menus — viewport of 5, cyan tint, scrollbar and circular navigation by default; its `blink`, `viewport` and paints are reachable here. The bottom sheet browses a clone of it, so the visual config carries over.
+Data. The [Listbox](/manual/CLI/UI/Base/Listbox/overview/) inside the trigger menus — viewport of 5, cyan tint, scrollbar and circular navigation by default; its `blink`, `viewport` and paints are reachable here. The bottom sheet browses a clone of it, so the visual config carries over.
 
 ```php
 public private(set) array $entries

@@ -78,7 +78,7 @@ $App->configure(new Configs(
 
 Um worker que atinge o seu limite responde a requisição em mãos e termina o que está em andamento, enquanto o master cria o substituto por fork na hora — o slot nunca fica sem worker. O `maxMemory` aceita bytes ou um tamanho como `'512M'`, e precisa ficar entre a memória com que um worker sobe e o `memory_limit` do PHP: senão o `start()` se recusa a subir, então aumente o `memory_limit` no `php.ini` antes. Um valor negativo, um `jitter` fora de `0`–`1` ou um tamanho que não é interpretável lança `InvalidArgumentException` no `new Configs`.
 
-Mais dois limites do worker viajam do mesmo jeito: o `headroom` (`32` por padrão) mantém essa quantidade de entradas do selector de cada worker livre para as esperas do próprio worker por banco, KV e cliente HTTP, e o `maxWorkerPendingBytes` (64 MiB por padrão) é o orçamento de memória que corpos de requisição inacabados, o cache de rotas e a saída pendente compartilham em cada worker. A semântica completa deles está na página do HTTP Server: [Reciclagem de workers](/manual/WPI/HTTP/HTTP_Server_CLI/#reciclagem-de-workers), [Limites de conexão](/manual/WPI/HTTP/HTTP_Server_CLI/#limites-de-conexão) e [Orçamento de memória](/manual/WPI/HTTP/HTTP_Server_CLI/#orçamento-de-memória).
+Mais dois limites do worker viajam do mesmo jeito: o `headroom` (`32` por padrão) mantém essa quantidade de entradas do selector de cada worker livre para as esperas do próprio worker por banco, KV e cliente HTTP, e o `maxWorkerPendingBytes` (64 MiB por padrão) é o orçamento de memória que corpos de requisição inacabados, o cache de rotas e a saída pendente compartilham em cada worker. A semântica completa deles está na página do HTTP Server: [Reciclagem de workers](/manual/WPI/HTTP/HTTP_Server_CLI/overview/#reciclagem-de-workers), [Limites de conexão](/manual/WPI/HTTP/HTTP_Server_CLI/overview/#limites-de-conexão) e [Orçamento de memória](/manual/WPI/HTTP/HTTP_Server_CLI/overview/#orçamento-de-memória).
 
 ## Controllers
 
@@ -182,7 +182,7 @@ Essas regras valem a cada requisição: o arquivo é lido pelo único handle que
 
 O único dot-diretório público é o `.well-known/` ([RFC 8615](https://www.rfc-editor.org/rfc/rfc8615)), só como primeiro segmento: `/statics/.well-known/security.txt` e `/statics/.well-known/assetlinks.json` são servidos, enquanto um dotfile abaixo dele (`/.well-known/.env`) e um `a/.well-known/` aninhado continuam recusados. Outras sobras do lado do servidor — includes `.inc`, cópias `.bak`, arquivos de swap de editor — são servidas como qualquer outra extensão desconhecida: mantê-las fora da pasta pública é decisão de quem faz o deploy.
 
-O `Statics` guarda em cache em memória os assets elegíveis (até `maxFileSize`, 512 KiB por padrão) num cache LRU limitado por worker (`maxMemory`, 16 MiB por padrão) e lê arquivos maiores sob demanda — certo para stylesheets, scripts, imagens e fontes, errado para vídeo ou downloads de vários megabytes (use `Response->upload()` ou um CDN). Adicione `middlewares: [new ETag, new Compression]` para revalidação com `304` e gzip; a seção [Arquivos Estáticos](/manual/WPI/HTTP/HTTP_Server_CLI/#arquivos-estáticos) do manual do HTTP Server CLI percorre a configuração e as trocas em produção.
+O `Statics` guarda em cache em memória os assets elegíveis (até `maxFileSize`, 512 KiB por padrão) num cache LRU limitado por worker (`maxMemory`, 16 MiB por padrão) e lê arquivos maiores sob demanda — certo para stylesheets, scripts, imagens e fontes, errado para vídeo ou downloads de vários megabytes (use `Response->upload()` ou um CDN). Adicione `middlewares: [new ETag, new Compression]` para revalidação com `304` e gzip; a seção [Arquivos Estáticos](/manual/WPI/HTTP/HTTP_Server_CLI/overview/#arquivos-estáticos) do manual do HTTP Server CLI percorre a configuração e as trocas em produção.
 
 ### Assets pré-comprimidos
 
@@ -505,7 +505,7 @@ Estende `HTTP_Server_CLI\Configs` e carrega todas as opções dele — o orçame
 | `secure` | `null\|array` | `null` | Opções de stream context SSL/TLS; troca o scheme para `https://`. Mutuamente exclusivo com `AutoTLS`. |
 | `user` | `null\|string` | `null` | Nome de usuário POSIX para rebaixar o processo após o bind. |
 | `group` | `null\|string` | `null` | Nome de grupo POSIX para rebaixar o processo após o bind. |
-| `AutoTLS` | `null\|AutoTLS` | `null` | HTTPS automático via Let's Encrypt (ACME). Mutuamente exclusivo com `secure`. Veja o guia [Auto-TLS](/guide/auto-tls). |
+| `AutoTLS` | `null\|AutoTLS` | `null` | HTTPS automático via Let's Encrypt (ACME). Mutuamente exclusivo com `secure`. Veja o guia [Auto-TLS](/guide/auto-tls/overview/). |
 | `protocols` | `null\|Protocols` | `null` (= `Protocols::Auto`) | Modo de protocolo HTTP servido (`Protocols::Auto`, `Protocols::HTTP1` ou `Protocols::HTTP2`). |
 | `enableHTTP2` | `null\|bool` | `null` | Deprecado (`1.5.0`, removido na `2.0.0`): use `protocols`. `false` mapeia para `Protocols::HTTP1`; passar os dois lança `InvalidArgumentException`. |
 | `health` | `null\|string` | `'/health'` | Endpoint embutido de health-check, respondido antes de qualquer middleware. `null` desabilita. |
@@ -518,14 +518,14 @@ Estende `HTTP_Server_CLI\Configs` e carrega todas as opções dele — o orçame
 | `jitter` | `float` | `0.1` | Dispersão do limite próprio de cada worker em torno de `maxRequests` (`0.1` = ±10%), para que os workers não reciclem juntos; de `0` a `1`. |
 | `maxMemory` | `int\|string` | `0` | Memória real (`memory_get_usage(true)`) acima da qual um worker recicla — bytes, ou um tamanho como `'512M'`. Precisa ficar entre a memória com que um worker sobe e o `memory_limit`, senão o `start()` se recusa a subir; `0` o mantém desligado. |
 | `collectors` | `bool` | `false` | Métricas de transporte e de atraso do event loop em cada worker; implícito em `metrics`. |
-| `metrics` | `null\|string` | `null` | Caminho do endpoint de métricas embutido (ex.: `'/metrics'`), respondido antes de qualquer middleware com as métricas de todos os workers em texto Prometheus, aos scrapers que `Access` permite. `null` o mantém desligado. Veja o manual do [servidor HTTP](/manual/WPI/HTTP/HTTP_Server_CLI/). |
+| `metrics` | `null\|string` | `null` | Caminho do endpoint de métricas embutido (ex.: `'/metrics'`), respondido antes de qualquer middleware com as métricas de todos os workers em texto Prometheus, aos scrapers que `Access` permite. `null` o mantém desligado. Veja o manual do [servidor HTTP](/manual/WPI/HTTP/HTTP_Server_CLI/overview/). |
 | `Access` | `null\|Access` | `null` (= loopback, sem token) | Quem pode fazer scrape de `metrics` — peers de socket e um token Bearer opcional. Só junto de `metrics`. |
-| `Listeners` | `list<Listener>` | `[]` | Listeners HTTP adicionais (`Bootgly\WPI\Nodes\HTTP_Server_CLI\Configs\Listener`) servidos sob o mesmo master e pool de workers (plano, TLS, `AutoTLS` e `Protocols` por listener). Veja [Múltiplos listeners](/manual/WPI/HTTP/HTTP_Server_CLI/#múltiplos-listeners). |
+| `Listeners` | `list<Listener>` | `[]` | Listeners HTTP adicionais (`Bootgly\WPI\Nodes\HTTP_Server_CLI\Configs\Listener`) servidos sob o mesmo master e pool de workers (plano, TLS, `AutoTLS` e `Protocols` por listener). Veja [Múltiplos listeners](/manual/WPI/HTTP/HTTP_Server_CLI/overview/#múltiplos-listeners). |
 | `Middlewares` | `null\|array<int,Middleware>` | `null` | Substitui a stack de middlewares padrão por inteiro; `null` a mantém. |
 | `Resources` | `null\|array<string,Closure>` | `null` | Response resources extras (nome => factory), mesclados com os Database/KV automáticos — entradas explícitas vencem. |
 | `deferredTimeout` | `null\|int\|float` | `null` (= default do servidor) | Segundos que uma resposta deferred pode levar antes de ser cancelada. |
 
-As opções do servidor são as mesmas do node — a semântica completa está na página do [HTTP Server](/manual/WPI/HTTP/HTTP_Server_CLI/).
+As opções do servidor são as mesmas do node — a semântica completa está na página do [HTTP Server](/manual/WPI/HTTP/HTTP_Server_CLI/overview/).
 
 ### Web\App\Controller
 

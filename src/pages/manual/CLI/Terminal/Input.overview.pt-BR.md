@@ -55,7 +55,7 @@ $Input->configure(blocking: false, canonical: false, echo: false);
 
 A propriedade é opt-in (padrão `false`) e deve ser definida **antes** de entrar em modo raw: é o `configure(canonical: false)` que escreve as sequências de habilitação, e a rede de restauração do terminal as desabilita novamente no shutdown — inclusive no `Ctrl+C`.
 
-Ativá-la nunca muda o que o código existente compara: o `listen()` normaliza todo report estendido de volta à sua tecla legada, então `Ctrl+A` continua chegando como `\x01` e `↑` continua chegando como `\e[A`. Apenas as combinações que não possuem byte legado mantêm a forma do kitty — `Keystrokes::SHIFT_ENTER` (`\e[13;2u`) e `Keystrokes::CTRL_ENTER` (`\e[13;5u`), do [Keystrokes](/manual/CLI/Terminal/Input/Keystrokes/overview).
+Ativá-la nunca muda o que o código existente compara: o `listen()` normaliza todo report estendido de volta à sua tecla legada, então `Ctrl+A` continua chegando como `\x01` e `↑` continua chegando como `\e[A`. Apenas as combinações que não possuem byte legado mantêm a forma do kitty — `Keystrokes::SHIFT_ENTER` (`\e[13;2u`) e `Keystrokes::CTRL_ENTER` (`\e[13;5u`), do [Keystrokes](/manual/CLI/Terminal/Input/Keystrokes/overview/).
 
 Ela permanece opt-in porque o suporte varia entre terminais e a negociação muda como o terminal codifica as teclas durante toda a sessão. Terminais que implementam um dos dois protocolos incluem kitty, ghostty, foot e WezTerm (`CSI u` do kitty) e xterm (`modifyOtherKeys`). Terminais que não implementam nenhum dos dois ignoram a negociação silenciosamente — ambas são sequências CSI de modo privado — então nenhuma consulta de capacidade é necessária.
 
@@ -75,7 +75,7 @@ O método `read()` é responsável por ler os dados digitados pelo usuário. Ele
 public function scan (): string|false
 ```
 
-O método `scan()` lê uma única linha do stream de entrada — os bytes são consumidos até um terminador de linha (`\n` ou `\r`) ou EOF. Ele retorna a linha sem o terminador, ou `false` em EOF imediato. Funciona em TTYs e pipes, o que o torna a primitiva de leitura de linha por trás de componentes interativos como o [Textbox](/manual/CLI/UI/Components/Textbox/overview) e o [Form](/manual/CLI/UX/Components/Form/overview).
+O método `scan()` lê uma única linha do stream de entrada — os bytes são consumidos até um terminador de linha (`\n` ou `\r`) ou EOF. Ele retorna a linha sem o terminador, ou `false` em EOF imediato. Funciona em TTYs e pipes, o que o torna a primitiva de leitura de linha por trás de componentes interativos como o [Textbox](/manual/CLI/UI/Components/Textbox/overview/) e o [Form](/manual/CLI/UX/Components/Form/overview/).
 
 O `scan()` também atua como a line discipline do stream: teclas de apagar (Backspace / Delete) editam o buffer e, em terminais emulados — onde `BOOTGLY_TTY=1` é forçado pelo ambiente mas o stream não é um TTY real, então nenhum kernel ecoa o que você digita — ele faz self-echo da entrada conforme digitada (caracteres UTF-8 inteiros, sequências de apagar e quebras de linha). TTYs reais continuam ecoando no kernel e pipes permanecem silenciosos; a propriedade `Input->echo` sobrescreve a detecção automática.
 

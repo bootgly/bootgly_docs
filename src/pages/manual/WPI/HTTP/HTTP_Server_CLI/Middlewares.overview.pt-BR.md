@@ -108,7 +108,7 @@ class Errors implements Recovering
 }
 ```
 
-Registre-o exatamente como qualquer outro middleware — global, de grupo ou de rota. Quando o trabalho deferred lança, os middlewares da rota são consultados em ordem, **do mais interno para o mais externo** (os de nível de rota antes das entradas do `intercept()` do grupo), e depois o pipeline global `SAPI::$Middlewares`, da última entrada para a primeira. A primeira `Response` devolvida é enviada como está; devolva `null` para declinar. Uma `Response` deferred sem requisição — a substituta desacoplada (detached stand-in) com que responde um resource mantido além do próprio job deferred (veja [Response Resources](/manual/WPI/HTTP/HTTP_Server_CLI/Response/Resources)) — não é resposta: devolvê-la também declina, assim como uma `Response` nova que a própria fronteira marcou como deferred (`$Response->deferred = true`; `defer()` numa Response sem request lança uma `LogicException`). Um `recover()` que lança entrega o **novo** `Throwable` às fronteiras mais externas, exatamente como um relançamento dentro de `process()` alcança o middleware que o envolve. Quando ninguém responde, a resposta de erro do próprio servidor é enviada. Um `Response\Timeout` também é oferecido: ele é um orçamento do servidor, não um erro da aplicação — é registrado como warning antes de qualquer fronteira ser consultada, seja qual for a resposta vencedora — decline para manter o `503`, ou responda com uma indisponibilidade explícita sua.
+Registre-o exatamente como qualquer outro middleware — global, de grupo ou de rota. Quando o trabalho deferred lança, os middlewares da rota são consultados em ordem, **do mais interno para o mais externo** (os de nível de rota antes das entradas do `intercept()` do grupo), e depois o pipeline global `SAPI::$Middlewares`, da última entrada para a primeira. A primeira `Response` devolvida é enviada como está; devolva `null` para declinar. Uma `Response` deferred sem requisição — a substituta desacoplada (detached stand-in) com que responde um resource mantido além do próprio job deferred (veja [Response Resources](/manual/WPI/HTTP/HTTP_Server_CLI/Response/Resources/overview/)) — não é resposta: devolvê-la também declina, assim como uma `Response` nova que a própria fronteira marcou como deferred (`$Response->deferred = true`; `defer()` numa Response sem request lança uma `LogicException`). Um `recover()` que lança entrega o **novo** `Throwable` às fronteiras mais externas, exatamente como um relançamento dentro de `process()` alcança o middleware que o envolve. Quando ninguém responde, a resposta de erro do próprio servidor é enviada. Um `Response\Timeout` também é oferecido: ele é um orçamento do servidor, não um erro da aplicação — é registrado como warning antes de qualquer fronteira ser consultada, seja qual for a resposta vencedora — decline para manter o `503`, ou responda com uma indisponibilidade explícita sua.
 
 O reporte segue a resposta. A entrada única `Throwables::notify()` do framework roda quando a resposta de erro built-in responde a um erro da aplicação — então uma fronteira que responde a um `Throwable` genérico também é dona do reporte, e precisa chamar `Throwables::notify()` ela mesma se quiser que o canal `exceptions`, o contador `exceptions_total` e os seus reporters vejam a falha. É a mesma regra que um `catch` síncrono em volta de `$next()` sempre seguiu (um `Response\Timeout` nunca é reportado, em nenhum dos casos: é um orçamento do servidor, registrado como warning). O `Web\API\Problems` built-in já faz isso em Production/Staging.
 
@@ -201,7 +201,7 @@ use Bootgly\API\Workables\Server as SAPI;
 SAPI::$Middlewares->pipe(new AccessLog, new TrustedProxy(proxies: [/* ... */]), new RequestId);
 ```
 
-Isso é cobertura total trocada pelo [cache de resposta de rotas](/manual/WPI/HTTP/HTTP_Server_CLI/Router): um pipeline global com qualquer middleware torna toda resposta não-cacheável e pula o replay, então rotas com `cache:` param de armazenar enquanto este middleware estiver instalado globalmente. `$Router->intercept(new AccessLog)` registra uma instância **de rota** — ela registra só as rotas declaradas depois dela e, como todo middleware de rota, torna essas rotas inelegíveis para o cache também.
+Isso é cobertura total trocada pelo [cache de resposta de rotas](/manual/WPI/HTTP/HTTP_Server_CLI/Router/overview/): um pipeline global com qualquer middleware torna toda resposta não-cacheável e pula o replay, então rotas com `cache:` param de armazenar enquanto este middleware estiver instalado globalmente. `$Router->intercept(new AccessLog)` registra uma instância **de rota** — ela registra só as rotas declaradas depois dela e, como todo middleware de rota, torna essas rotas inelegíveis para o cache também.
 
 Toda requisição então escreve uma linha, qualquer que seja o desfecho — e só uma:
 
@@ -269,7 +269,7 @@ $Bearer = new Authenticating(
 yield $Router->route('/private', $Handler, GET, middlewares: [new Authentication($Bearer)]);
 ```
 
-Veja a página [Authentication](/manual/WPI/HTTP/HTTP_Server_CLI/Authentication/) para Bearer, JWT, Basic, Session, challenges pertencentes ao middleware e rotas demo. Quando um guard precisa esperar por I/O — um token guardado no banco de dados —, passe `deferred: true`: os guards e o handler passam a rodar dentro de um deferral do request (veja *Guards que esperam por I/O* nessa página).
+Veja a página [Authentication](/manual/WPI/HTTP/HTTP_Server_CLI/Authentication/overview/) para Bearer, JWT, Basic, Session, challenges pertencentes ao middleware e rotas demo. Quando um guard precisa esperar por I/O — um token guardado no banco de dados —, passe `deferred: true`: os guards e o handler passam a rodar dentro de um deferral do request (veja *Guards que esperam por I/O* nessa página).
 
 **Fase:** Pré-processamento — rejeita requisições não autenticadas antes do handler executar.
 
@@ -289,7 +289,7 @@ $Authorizing = new Authorizing(new Scope('demo:read'));
 yield $Router->route('/private', $Handler, GET, middlewares: [new Authorization($Authorizing)]);
 ```
 
-Veja a página [Authorization](/manual/WPI/HTTP/HTTP_Server_CLI/Authorization/) para gates Scope, Role, Policy, respostas de negação e limite entre API/RBAC.
+Veja a página [Authorization](/manual/WPI/HTTP/HTTP_Server_CLI/Authorization/overview/) para gates Scope, Role, Policy, respostas de negação e limite entre API/RBAC.
 
 **Fase:** Pré-processamento — rejeita requisições não autorizadas antes do handler executar.
 
@@ -331,7 +331,7 @@ new CORS(
 );
 ```
 
-Registre o `CORS` antes de `Authentication`/`Authorization` para que os challenges `401`/`403` deles mantenham esses headers — veja [Protegendo um endpoint MCP](/manual/WPI/HTTP/HTTP_Server_CLI/Authentication/).
+Registre o `CORS` antes de `Authentication`/`Authorization` para que os challenges `401`/`403` deles mantenham esses headers — veja [Protegendo um endpoint MCP](/manual/WPI/HTTP/HTTP_Server_CLI/Authentication/overview/).
 
 **Recusas em `problem+json` e `Fallback`.** Quando uma `Origin` fora da allowlist é recusada (`403 Forbidden`), o `CORS` inspeciona o header `Accept` da requisição (RFC 9110 §12.5.1) e emite `Vary: Origin, Accept` (sem nenhum header `Access-Control-Allow-*` nem `Access-Control-Expose-Headers`). Clientes que preferem um intervalo específico de JSON (`application/problem+json`, `application/json` ou qualquer sufixo estruturado `+json`) recebem `Content-Type: application/problem+json` e um corpo RFC 9457:
 
@@ -651,7 +651,7 @@ Com `Sources::Headers`, as chaves das regras casam com os nomes dos headers de f
 
 Desde a 1.2.0 uma chave de regra é um caminho: um ponto separa segmentos (veja [Chaves com ponto](/manual/ADI/Validation/overview/#chaves-com-ponto)). Escape o ponto de um nome de cookie, header, query ou campo que tenha um — `'session\.token'`. Sem escape, o `Required` informa o nome como ausente, e uma regra opcional passa sem nunca conferir o valor que o seu handler depois lê.
 
-Consulte a seção [Validação de Requisição](/manual/WPI/HTTP/HTTP_Server_CLI/Request/#validação-de-requisição) para exemplos end-to-end. As regras são objetos do ADI: toda regra built-in está em [Validadores](/manual/ADI/Validators/overview/), como um conjunto de regras é executado — valores em branco, regras implícitas, mensagens — em [Validação](/manual/ADI/Validation/overview/), e como escrever uma regra sua em [Escreva uma regra customizada](/manual/ADI/Validation/overview/#escreva-uma-regra-customizada).
+Consulte a seção [Validação de Requisição](/manual/WPI/HTTP/HTTP_Server_CLI/Request/overview/#validação-de-requisição) para exemplos end-to-end. As regras são objetos do ADI: toda regra built-in está em [Validadores](/manual/ADI/Validators/overview/), como um conjunto de regras é executado — valores em branco, regras implícitas, mensagens — em [Validação](/manual/ADI/Validation/overview/), e como escrever uma regra sua em [Escreva uma regra customizada](/manual/ADI/Validation/overview/#escreva-uma-regra-customizada).
 
 **Fase:** Pré-processamento — valida a entrada antes do handler executar.
 

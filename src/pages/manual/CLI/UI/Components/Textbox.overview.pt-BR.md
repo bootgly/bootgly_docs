@@ -4,7 +4,7 @@ O componente `Textbox` é a entrada de texto de linha única da plataforma Conso
 
 Em terminais interativos, todos os modos editam dentro do mesmo input emoldurado. Em entrada não interativa (pipes, CI) ele lê uma linha simples do stdin, sem moldura — o código consumidor permanece idêntico nos dois casos.
 
-Exemplos em estilo de transcript estão disponíveis no [showcase](/manual/CLI/UI/Components/Textbox/showcase).
+Exemplos em estilo de transcript estão disponíveis no [showcase](/manual/CLI/UI/Components/Textbox/showcase/).
 
 ## Instância
 
@@ -34,7 +34,7 @@ Uma resposta vazia (apenas Enter) ou EOF retorna `'8080'`. O editor interativo r
 
 ## Validando respostas
 
-Atribua uma Closure a `Validator` — ela recebe a resposta candidata e retorna `true` para aceitá-la ou uma string de mensagem de erro para rejeitá-la. O erro é renderizado como um [Alert](/manual/CLI/UI/Components/Alert/overview) de tipo Failure e a pergunta é feita novamente:
+Atribua uma Closure a `Validator` — ela recebe a resposta candidata e retorna `true` para aceitá-la ou uma string de mensagem de erro para rejeitá-la. O erro é renderizado como um [Alert](/manual/CLI/UI/Components/Alert/overview/) de tipo Failure e a pergunta é feita novamente:
 
 ```php
 $Textbox->prompt = 'Server port';
@@ -114,7 +114,7 @@ $editor = $Textbox->ask(); // free text wins — the options only assist
 | `Esc` | fecha a lista de opções, mantendo o texto digitado |
 | `Enter` | submete |
 
-Qualquer outra tecla edita o buffer através do editor [Line](/manual/CLI/Terminal/Input/Line/overview) (`←`/`→`, `Home`/`End`, `Backspace`/`Delete`, `Ctrl+U`/`Ctrl+K`…), e qualquer edição re-consulta as opções com o novo texto — a mira anterior não significa mais nada depois disso, então a lista volta a mirar a primeira linha.
+Qualquer outra tecla edita o buffer através do editor [Line](/manual/CLI/Terminal/Input/Line/overview/) (`←`/`→`, `Home`/`End`, `Backspace`/`Delete`, `Ctrl+U`/`Ctrl+K`…), e qualquer edição re-consulta as opções com o novo texto — a mira anterior não significa mais nada depois disso, então a lista volta a mirar a primeira linha.
 
 A propriedade `viewport` limita quantas linhas de opção ficam visíveis (`5` por padrão); listas maiores janelam ao redor da mira e anunciam as bordas cortadas com marcadores `↑ N more` / `↓ N more`.
 
@@ -172,11 +172,11 @@ if ($confirmed === false) {
 }
 ```
 
-É assim que o wizard do `bootgly projects create` faz sua confirmação final — e como o controle `Confirm` do [Form](/manual/CLI/UX/Components/Form/overview) funciona.
+É assim que o wizard do `bootgly projects create` faz sua confirmação final — e como o controle `Confirm` do [Form](/manual/CLI/UX/Components/Form/overview/) funciona.
 
 ## A moldura interativa
 
-Em terminais interativos o input é sempre emoldurado: o `marker` é desenhado antes do prompt em todos os modos, e o `border` desenha uma régua acima e abaixo do input. O `hint` cavalga a régua de baixo, interrompendo-a como uma legenda, para ser lido logo abaixo daquilo que explica, e a lista de opções (um [Listbox](/manual/CLI/UI/Base/Listbox/overview)) cai abaixo dela:
+Em terminais interativos o input é sempre emoldurado: o `marker` é desenhado antes do prompt em todos os modos, e o `border` desenha uma régua acima e abaixo do input. O `hint` cavalga a régua de baixo, interrompendo-a como uma legenda, para ser lido logo abaixo daquilo que explica, e a lista de opções (um [Listbox](/manual/CLI/UI/Base/Listbox/overview/)) cai abaixo dela:
 
 ```php
 $Textbox->marker = '@#Cyan:❯@; '; // default
@@ -194,7 +194,7 @@ $Textbox->hint = '(type to filter, ↑/↓ aim, Enter confirm)';
    Tree
 ```
 
-Ambos aceitam markup e ambos aceitam `''` para desabilitar — um `marker` vazio remove o `❯`, um `border` vazio remove as duas réguas (o hint então renderiza como uma linha esmaecida logo abaixo do prompt). Dentro de um host que já emoldura seu conteúdo — um passo do [Wizard](/manual/CLI/UX/Components/Wizard/overview), por exemplo — defina `border = ''` para que dois contêineres não se aninhem.
+Ambos aceitam markup e ambos aceitam `''` para desabilitar — um `marker` vazio remove o `❯`, um `border` vazio remove as duas réguas (o hint então renderiza como uma linha esmaecida logo abaixo do prompt). Dentro de um host que já emoldura seu conteúdo — um passo do [Wizard](/manual/CLI/UX/Components/Wizard/overview/), por exemplo — defina `border = ''` para que dois contêineres não se aninhem.
 
 Assim que a resposta é submetida, a lista de opções é limpa e a moldura final mantém apenas o prompt e o valor capturado.
 

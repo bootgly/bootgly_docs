@@ -1,3 +1,7 @@
+---
+desc: Interactive PHP WebAssembly demo of Bootgly CLI Tabs — a btop-like tabbed terminal dashboard switching between framed views.
+---
+
 # Tabs
 
 The official Tabs demo runs live below — real framework code on PHP 8.4 WebAssembly, in your browser. Use the source button on the terminal to read the exact PHP file being executed.
@@ -12,4 +16,4 @@ Three tab frames share one rectangle: a log tail fed every tick, a live braille 
 
 On non-interactive output (pipes, CI) the same code renders the active rectangle once.
 
-The component is documented in the [Tabs overview](/manual/CLI/UI/Base/Tabs/overview).
+The component is documented in the [Tabs overview](/manual/CLI/UI/Base/Tabs/overview/).

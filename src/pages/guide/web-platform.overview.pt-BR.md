@@ -7,7 +7,7 @@ Construa aplicações web — sites MVC e APIs REST — com a plataforma Web opi
 
 ## Configure
 
-O [instalador canônico](/guide/getting-started) já a configura de imediato — toda plataforma vem instalada, sem nenhuma pergunta:
+O [instalador canônico](/guide/getting-started/overview/) já a configura de imediato — toda plataforma vem instalada, sem nenhuma pergunta:
 
 ```bash :toolbar="true";
 curl -fsSL https://bootgly.com/install | bash
@@ -142,8 +142,8 @@ Cada um é uma referência compacta: **Blog** para o ciclo MVC completo (models 
 
 ## Indo além
 
-- [Web](/manual/Web) — como a plataforma inicializa e como projetos se vinculam a ela.
-- [App](/manual/Web/App) — o shell MVC: App, Controller, Controllers, Statics, Views.
-- [Arquivos Estáticos](/manual/WPI/HTTP/HTTP_Server_CLI/#arquivos-estáticos) — servir assets e downloads, cache no navegador e quando um CDN deve ficar na frente.
-- [API](/manual/Web/API) — o shell REST: Action, Problem/Problems, Resource, Routes.
+- [Web](/manual/Web/overview/) — como a plataforma inicializa e como projetos se vinculam a ela.
+- [App](/manual/Web/App/overview/) — o shell MVC: App, Controller, Controllers, Statics, Views.
+- [Arquivos Estáticos](/manual/WPI/HTTP/HTTP_Server_CLI/overview/#arquivos-estáticos) — servir assets e downloads, cache no navegador e quando um CDN deve ficar na frente.
+- [API](/manual/Web/API/overview/) — o shell REST: Action, Problem/Problems, Resource, Routes.
 - Cookbook — construa um SPA full-stack, o formato recomendado: o [Campaigns](/cookbook/web/campaigns/overview/) (React sobre uma API JSON em PostgreSQL) e o [Publisher](/cookbook/web/publisher/overview/) (Vue sobre uma API JSON em MySQL). Depois, o [Guestbook](/cookbook/web/guestbook/overview/), um app MVC no shell App, o [Contacts](/cookbook/web/contacts/overview/), uma API REST no shell API, o [Shop](/cookbook/web/shop/overview/), uma loja em MySQL, e o [Polls](/cookbook/web/polls/overview/), um app de votação em PostgreSQL, passo a passo.

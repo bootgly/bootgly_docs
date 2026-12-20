@@ -1,3 +1,7 @@
+---
+desc: Demo ao vivo em PHP WebAssembly do componente Markdown da CLI do Bootgly — títulos, listas, tabelas e blocos de código no terminal.
+---
+
 # Markdown
 
 A demo oficial do Markdown roda ao vivo abaixo — código real do framework em PHP 8.4 WebAssembly, no seu navegador. Use o botão de source no terminal para ler o arquivo PHP exato em execução.
@@ -17,4 +21,4 @@ Um documento markdown pintado com SGR raw: headings, listas, tasks, quotes, cód
 
 Em saída não-interativa (pipes, CI) o mesmo render degrada para texto plano estruturado com zero escape codes.
 
-O componente está documentado no [overview do Markdown](/manual/CLI/UI/Components/Markdown/overview).
+O componente está documentado no [overview do Markdown](/manual/CLI/UI/Components/Markdown/overview/).

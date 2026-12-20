@@ -2,7 +2,7 @@
 
 The `Timeline` component renders a multi-step guided flow with per-step state — pending, active, done or failed — as a vertical list connected by `│`. Interactive terminals repaint the frame in place as the flow advances; non-interactive output (pipes, CI) appends one plain line per transition, keeping logs clean. The `bootgly projects create` wizard uses it to track its phases.
 
-A live demo is available in the [showcase](/manual/CLI/UI/Components/Timeline/showcase).
+A live demo is available in the [showcase](/manual/CLI/UI/Components/Timeline/showcase/).
 
 ## Instance
 
@@ -152,7 +152,7 @@ Marks the active step as failed and stops the flow.
 public function render (int $mode = self::WRITE_OUTPUT): null|string
 ```
 
-Renders the timeline frame — composites (like the [Wizard](/manual/CLI/UX/Components/Wizard/overview)) grab the raw markup frame with `RETURN_OUTPUT` and own the presentation.
+Renders the timeline frame — composites (like the [Wizard](/manual/CLI/UX/Components/Wizard/overview/)) grab the raw markup frame with `RETURN_OUTPUT` and own the presentation.
 
 ### Steps->insert()
 

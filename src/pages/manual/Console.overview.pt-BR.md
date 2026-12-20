@@ -1,8 +1,8 @@
 # Plataforma Console
 
-A plataforma Console (`bootgly/bootgly-console`) é a **camada TUI opinativa** do Bootgly sobre a interface CLI: um shell de aplicação para apps de terminal full-screen ([App](/manual/Console/App)) e um módulo para jogos de terminal ([Game](/manual/Console/Game)).
+A plataforma Console (`bootgly/bootgly-console`) é a **camada TUI opinativa** do Bootgly sobre a interface CLI: um shell de aplicação para apps de terminal full-screen ([App](/manual/Console/App/overview/)) e um módulo para jogos de terminal ([Game](/manual/Console/Game/overview/)).
 
-O kit inicial a rastreia, assim como a Web, como submódulo git. Um kit novo configura todas as plataformas sem perguntar (`--platform=` restringe essa primeira execução); depois disso, uma execução só adiciona as plataformas que o `--platform=` nomeia — uma plataforma que você removeu continua removida (veja [Começando](/guide/getting-started)).
+O kit inicial a rastreia, assim como a Web, como submódulo git. Um kit novo configura todas as plataformas sem perguntar (`--platform=` restringe essa primeira execução); depois disso, uma execução só adiciona as plataformas que o `--platform=` nomeia — uma plataforma que você removeu continua removida (veja [Começando](/guide/getting-started/overview/)).
 
 ## Instalando a plataforma
 
@@ -107,7 +107,7 @@ A cópia renomeia só o arquivo de assinatura: as classes continuam declarando `
 
 ## Execuções headless
 
-A interatividade é decidida uma vez, no boot, pelo `BOOTGLY_TTY`: verdadeiro quando o **STDIN** é um terminal. Redirecionar a saída (`| head`) não muda isso — a TUI continua tomando o terminal. Defina `BOOTGLY_TTY=0` para forçar uma execução headless: um [App](/manual/Console/App) renderiza um frame e retorna, um [Game](/manual/Console/Game) roda um tick e desenha um frame, e o comando termina — o smoke test de scripts, CI e agentes de IA:
+A interatividade é decidida uma vez, no boot, pelo `BOOTGLY_TTY`: verdadeiro quando o **STDIN** é um terminal. Redirecionar a saída (`| head`) não muda isso — a TUI continua tomando o terminal. Defina `BOOTGLY_TTY=0` para forçar uma execução headless: um [App](/manual/Console/App/overview/) renderiza um frame e retorna, um [Game](/manual/Console/Game/overview/) roda um tick e desenha um frame, e o comando termina — o smoke test de scripts, CI e agentes de IA:
 
 ```bash :toolbar="true";
 BOOTGLY_TTY=0 php bootgly project Demo/Snake start | head -40

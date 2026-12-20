@@ -1,3 +1,7 @@
+---
+desc: Interactive PHP WebAssembly demo of the Bootgly CLI Dialog UX component — modal overlays rendered over live terminal dashboard frames.
+---
+
 # Dialog
 
 The official Dialog demo runs live below — real framework code on PHP 8.4 WebAssembly, in your browser. Use the source button on the terminal to read the exact PHP file being executed.
@@ -12,4 +16,4 @@ A dashboard frame paints first — then a modal `confirm()`, a `prompt()` and an
 
 On non-interactive output (pipes, CI) no box is painted — the variants keep the Textbox one-line semantics.
 
-The component is documented in the [Dialog overview](/manual/CLI/UX/Components/Dialog/overview).
+The component is documented in the [Dialog overview](/manual/CLI/UX/Components/Dialog/overview/).

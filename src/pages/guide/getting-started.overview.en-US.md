@@ -11,7 +11,7 @@ The installer:
 1. Checks your environment (`git` + PHP **8.5+**);
 2. Clones the [bootgly.kit](https://github.com/bootgly/bootgly.kit) starter template into `./bootgly.kit` (pass another name with `curl -fsSL https://bootgly.com/install | bash -s -- mydir`);
 3. Initializes the **Bootgly platform** (git submodule);
-4. Boot initial [resource dirs](https://docs.bootgly.com/manual/Bootgly/basic/directory_structure/overview/#resource-dirs) (`bootgly kit boot`);
+4. Boot initial [resource dirs](/manual/Bootgly/basic/directory_structure/overview/#resource-dirs) (`bootgly kit boot`);
 5. Optionally installs the **Bootgly CLI globally** (`php bootgly setup`) — so every command works as `bootgly ...` instead of `php bootgly ...`;
 6. Opens the **project wizard** (`php bootgly projects create`).
 
@@ -248,7 +248,7 @@ return new Project(
 | `Request\Configs` | Request limits: `maxBodySize`, `maxFileSize`, `maxHeaderFields` and the multipart limits |
 | `Response\Configs` | `Resources` (services exposed on the Response) and `deferredTimeout` |
 
-All three take named arguments only. Leave out the ones you don't need — every option has a default. The full option list is in the [HTTP Server CLI](/manual/WPI/HTTP/HTTP_Server_CLI) manual.
+All three take named arguments only. Leave out the ones you don't need — every option has a default. The full option list is in the [HTTP Server CLI](/manual/WPI/HTTP/HTTP_Server_CLI/overview/) manual.
 
 ### Routes
 
@@ -284,7 +284,7 @@ return static function (Request $Request, Response $Response, Router $Router): G
 };
 ```
 
-Add a route set by creating its file and listing its name in the manifest. Parameters, groups, methods and middlewares are covered in the [Router](/manual/WPI/HTTP/HTTP_Server_CLI/Router) manual.
+Add a route set by creating its file and listing its name in the manifest. Parameters, groups, methods and middlewares are covered in the [Router](/manual/WPI/HTTP/HTTP_Server_CLI/Router/overview/) manual.
 
 ### The database
 
@@ -307,7 +307,7 @@ return new Config(scope: 'database')
       ->up();
 ```
 
-Each `bind()` reads its `key` from the environment (or the project's `.env`) and falls back to `default`. PostgreSQL and MySQL, pools and read replicas are in the [Database DBAL](/guide/database-dbal) guide; config scopes in general are in [Configuration](/guide/configuration).
+Each `bind()` reads its `key` from the environment (or the project's `.env`) and falls back to `default`. PostgreSQL and MySQL, pools and read replicas are in the [Database DBAL](/guide/database-dbal/overview/) guide; config scopes in general are in [Configuration](/guide/configuration/overview/).
 
 The wizard generates the signature and a `Welcome` route set; the database scope is yours to add. Only project paths registered in `projects/Bootgly.projects.php` can be started — the wizard registers them for you.
 
@@ -431,7 +431,7 @@ $Server->configure(
 );
 ```
 
-The server binds at once on a temporary self-signed certificate, then swaps in the issued one without a restart. Validation (`HTTP-01`) arrives on port 80, which the server answers on its own. Every WPI project scaffold already carries this block commented in its `configure()` — set your domain and uncomment it. The full flow (port 80, renewal, storage) is in the [Auto-TLS](/guide/auto-tls) guide.
+The server binds at once on a temporary self-signed certificate, then swaps in the issued one without a restart. Validation (`HTTP-01`) arrives on port 80, which the server answers on its own. Every WPI project scaffold already carries this block commented in its `configure()` — set your domain and uncomment it. The full flow (port 80, renewal, storage) is in the [Auto-TLS](/guide/auto-tls/overview/) guide.
 
 ### Using your own certificate
 

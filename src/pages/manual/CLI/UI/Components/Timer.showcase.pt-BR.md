@@ -1,3 +1,7 @@
+---
+desc: Demo ao vivo em PHP WebAssembly do componente Timer da CLI do Bootgly — temporizador regressivo com atualização ao vivo e callback.
+---
+
 # Timer
 
 A demo oficial do Timer roda ao vivo abaixo — código real do framework em PHP 8.4 WebAssembly, no seu navegador. Use o botão de source no terminal para ler o arquivo PHP exato em execução.
@@ -12,4 +16,4 @@ A demo roda uma contagem de 5 segundos: o tempo restante e a porcentagem atualiz
 
 Em saída não interativa (pipes, CI) apenas os frames inicial e final renderizam — logs determinísticos.
 
-O componente está documentado no [overview do Timer](/manual/CLI/UI/Components/Timer/overview).
+O componente está documentado no [overview do Timer](/manual/CLI/UI/Components/Timer/overview/).

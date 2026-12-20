@@ -1,6 +1,6 @@
 # Flyout
 
-O `Flyout` é o overlay genérico ancorado — uma região delimitada que um host abre em relação à própria posição: um menu de contexto sobre um input, um painel de completions, um bottom sheet. O conteúdo é markup arbitrário definido por composição — um [Listbox](/manual/CLI/UI/Base/Listbox/overview) renderiza escolhas dentro dele, mas qualquer coisa cabe. Vivendo no tier `UI/Base`, qualquer UI Component pode legalmente montar sobre ele — o [Prompt](/manual/CLI/UX/Components/Prompt/overview) abre seus menus de trigger e seu bottom sheet através dele.
+O `Flyout` é o overlay genérico ancorado — uma região delimitada que um host abre em relação à própria posição: um menu de contexto sobre um input, um painel de completions, um bottom sheet. O conteúdo é markup arbitrário definido por composição — um [Listbox](/manual/CLI/UI/Base/Listbox/overview/) renderiza escolhas dentro dele, mas qualquer coisa cabe. Vivendo no tier `UI/Base`, qualquer UI Component pode legalmente montar sobre ele — o [Prompt](/manual/CLI/UX/Components/Prompt/overview/) abre seus menus de trigger e seu bottom sheet através dele.
 
 Há duas formas de posicionar o bloco. `RETURN_OUTPUT` o compõe como string para hosts que o emendam no próprio frame — o ponto de emenda é o posicionamento. `WRITE_OUTPUT` o pinta **relativo à linha-âncora** (a linha do cursor no momento da chamada), acima ou abaixo dela, usando apenas movimento relativo — e `close()` o apaga.
 
@@ -31,7 +31,7 @@ Conteúdo vazio não renderiza nada e reporta `height` `0` — esse é o estado 
 
 ## Caixa com borda
 
-`bordered` embrulha o conteúdo numa caixa e `title` a rotula — a caixa em si é delegada ao [Fieldset](/manual/CLI/UI/Base/Fieldset/overview), e as duas linhas de borda contam no `height`. `width` escolhe as colunas internas: `null` (padrão) deriva da linha de conteúdo mais larga (autowide), `0` ocupa a largura total do terminal e `N` fixa as colunas. `background` preenche o interior da caixa (um token de markup `@!color:`, repassado ao Fieldset):
+`bordered` embrulha o conteúdo numa caixa e `title` a rotula — a caixa em si é delegada ao [Fieldset](/manual/CLI/UI/Base/Fieldset/overview/), e as duas linhas de borda contam no `height`. `width` escolhe as colunas internas: `null` (padrão) deriva da linha de conteúdo mais larga (autowide), `0` ocupa a largura total do terminal e `N` fixa as colunas. `background` preenche o interior da caixa (um token de markup `@!color:`, repassado ao Fieldset):
 
 ```php
 $Flyout->bordered = true;

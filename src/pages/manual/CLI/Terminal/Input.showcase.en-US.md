@@ -1,3 +1,7 @@
+---
+desc: Practical PHP examples of reading terminal input with Bootgly CLI Input, including interactive prompts and stream handling.
+---
+
 # Terminal Input - Examples
 
 Here you can find examples of `Input` class usage.

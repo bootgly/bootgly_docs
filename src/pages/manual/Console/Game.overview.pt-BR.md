@@ -46,7 +46,7 @@ O `run()` retorna quando o loop para — aqui, no `q` — e a tela é restaurada
 
 ## Input: tokens, pressed e held
 
-O Client normaliza cada tecla para um token. Uma tecla com case em [Keystrokes](/manual/CLI/Terminal/Input/Keystrokes) chega pelo nome dele — `SPACE`, `ENTER` (para `\r` e `\n`), `TAB`, `BACKSPACE`, os controles `CTRL_*` e as sequências de escape de até 6 bytes (`UP`, `PAGEUP`, `F5`, `SHIFT_TAB`…); qualquer outro byte chega cru (`q`, `a`, `Q`), então um caractere multibyte chega um byte por token. Um `Esc` sozinho vira `ESCAPE` — e o mesmo acontece com o `Esc` de uma sequência que o Keystrokes não conhece, cujos bytes restantes chegam crus em seguida. Tokens alimentam o `Keyboard`:
+O Client normaliza cada tecla para um token. Uma tecla com case em [Keystrokes](/manual/CLI/Terminal/Input/Keystrokes/overview/) chega pelo nome dele — `SPACE`, `ENTER` (para `\r` e `\n`), `TAB`, `BACKSPACE`, os controles `CTRL_*` e as sequências de escape de até 6 bytes (`UP`, `PAGEUP`, `F5`, `SHIFT_TAB`…); qualquer outro byte chega cru (`q`, `a`, `Q`), então um caractere multibyte chega um byte por token. Um `Esc` sozinho vira `ESCAPE` — e o mesmo acontece com o `Esc` de uma sequência que o Keystrokes não conhece, cujos bytes restantes chegam crus em seguida. Tokens alimentam o `Keyboard`:
 
 ```php
 // Um evento por tecla (edge-triggered):
@@ -222,7 +222,7 @@ $Field->clamp($Ship);                        // prende um ponto dentro de uma zo
 
 ## Os demos Snake, Pong e Invaders
 
-A plataforma traz três jogos completos como projetos exportáveis (`Console/projects/`): o clássico **Snake** (direção pelas setas, aceleração ao segurar), o **Pong** contra uma IA simples (raquete por impulso de tecla — toque ajusta, segurar acelera — e deflexão pelo ponto de impacto) e o **Invaders** (uma formação de sprite sheet que marcha mais rápido conforme encolhe — um interval mutável de Timer — com cooldown de tiro one-shot, projéteis integrados por Vector e colisões por Zone) — todos com scenes Menu → Play → Over, tabuleiros de pixels quadrados ajustados e centrados no terminal, e o placar na Statusbar. Jogue-os no [showcase ao vivo](/manual/Console/Game/showcase). Um kit novo já os traz em `projects/Demo/`: inicie um, ou copie-o para um novo caminho para construir em cima (veja [Plataforma Console](/manual/Console)):
+A plataforma traz três jogos completos como projetos exportáveis (`Console/projects/`): o clássico **Snake** (direção pelas setas, aceleração ao segurar), o **Pong** contra uma IA simples (raquete por impulso de tecla — toque ajusta, segurar acelera — e deflexão pelo ponto de impacto) e o **Invaders** (uma formação de sprite sheet que marcha mais rápido conforme encolhe — um interval mutável de Timer — com cooldown de tiro one-shot, projéteis integrados por Vector e colisões por Zone) — todos com scenes Menu → Play → Over, tabuleiros de pixels quadrados ajustados e centrados no terminal, e o placar na Statusbar. Jogue-os no [showcase ao vivo](/manual/Console/Game/showcase/). Um kit novo já os traz em `projects/Demo/`: inicie um, ou copie-o para um novo caminho para construir em cima (veja [Plataforma Console](/manual/Console/overview/)):
 
 ```bash
 php bootgly project Demo/Snake start

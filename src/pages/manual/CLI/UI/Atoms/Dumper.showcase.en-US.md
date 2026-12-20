@@ -1,3 +1,7 @@
+---
+desc: Live PHP WebAssembly demo of the Bootgly CLI Dumper atom — structured, syntax-colored value inspection in the terminal.
+---
+
 # Dumper
 
 The official Dumper demo runs live below — real framework code on PHP 8.4 WebAssembly, in your browser. Use the source button on the terminal to read the exact PHP file being executed.
@@ -12,4 +16,4 @@ Any PHP value rendered as a structured, colorized tree: class names in pink, pro
 
 On non-interactive output (pipes, CI) the same render keeps its structure with zero escape codes.
 
-The component is documented in the [Dumper overview](/manual/CLI/UI/Atoms/Dumper/overview).
+The component is documented in the [Dumper overview](/manual/CLI/UI/Atoms/Dumper/overview/).

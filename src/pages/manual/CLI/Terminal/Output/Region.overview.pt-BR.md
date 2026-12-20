@@ -1,8 +1,8 @@
 # Region
 
-`Region` é um [Output](/manual/CLI/Terminal/Output/overview) que escreve **dentro** de uma área hospedeira: cada linha emitida carrega um gutter esquerdo pintado e é deslocada à direita pela largura do gutter. Os componentes renderizam através dele exatamente como sempre fizeram — um `\n` aqui, um `Cursor->up()` ali, um `Text->clear()` para repintar — e aparecem aninhados dentro da região sem uma única linha de mudança, sem nunca saber que estão embutidos.
+`Region` é um [Output](/manual/CLI/Terminal/Output/overview/) que escreve **dentro** de uma área hospedeira: cada linha emitida carrega um gutter esquerdo pintado e é deslocada à direita pela largura do gutter. Os componentes renderizam através dele exatamente como sempre fizeram — um `\n` aqui, um `Cursor->up()` ali, um `Text->clear()` para repintar — e aparecem aninhados dentro da região sem uma única linha de mudança, sem nunca saber que estão embutidos.
 
-O [Wizard](/manual/CLI/UX/Components/Wizard/overview) é construído sobre ele: o conteúdo de cada step renderiza atrás da guia `│` da timeline, entre o step ativo e os próximos.
+O [Wizard](/manual/CLI/UX/Components/Wizard/overview/) é construído sobre ele: o conteúdo de cada step renderiza atrás da guia `│` da timeline, entre o step ativo e os próximos.
 
 ## Aninhando um componente
 
@@ -45,7 +45,7 @@ finally {
 }
 ```
 
-O [Textbox](/manual/CLI/UI/Components/Textbox/overview) renderiza aninhado, guia e tudo:
+O [Textbox](/manual/CLI/UI/Components/Textbox/overview/) renderiza aninhado, guia e tudo:
 
 ```
 Host
@@ -85,11 +85,11 @@ A região acompanha sua linha atual conforme as quebras de linha passam por ela.
 
 Com `rows` no padrão `0`, o crescimento fica desligado — a região nunca toca no que vem depois dela, e o conteúdo mais alto que a área do hospedeiro simplesmente o sobrescreve.
 
-**A contagem só enxerga quebras de linha.** Uma linha *mais larga* que a região quebra no terminal em uma segunda linha física que a região nunca viu: o crescimento fica uma linha atrás e tudo abaixo sobe fora de lugar. Componentes renderizados dentro de uma região precisam cortar a saída na largura do terminal — o [Alert](/manual/CLI/UI/Components/Alert/overview) corta a mensagem exatamente por isso — e essa largura precisa ser a reduzida.
+**A contagem só enxerga quebras de linha.** Uma linha *mais larga* que a região quebra no terminal em uma segunda linha física que a região nunca viu: o crescimento fica uma linha atrás e tudo abaixo sobe fora de lugar. Componentes renderizados dentro de uma região precisam cortar a saída na largura do terminal — o [Alert](/manual/CLI/UI/Components/Alert/overview/) corta a mensagem exatamente por isso — e essa largura precisa ser a reduzida.
 
 ## Largura dentro de uma região
 
-Uma região é mais estreita que o terminal pelo seu `offset`. Componentes que ajustam a saída à `Terminal::$width` — [Select](/manual/CLI/UI/Components/Select/overview), [Textarea](/manual/CLI/UI/Components/Textarea/overview), [Tree](/manual/CLI/UI/Components/Tree/overview) — precisam enxergar a largura reduzida, senão suas linhas quebram. E uma linha quebrada é fatal para um repaint aninhado: `Cursor->up()` e `Text->clear(lines: N)` contam linhas **lógicas**, então uma linha transbordando em duas linhas físicas desalinha tudo abaixo dela.
+Uma região é mais estreita que o terminal pelo seu `offset`. Componentes que ajustam a saída à `Terminal::$width` — [Select](/manual/CLI/UI/Components/Select/overview/), [Textarea](/manual/CLI/UI/Components/Textarea/overview/), [Tree](/manual/CLI/UI/Components/Tree/overview/) — precisam enxergar a largura reduzida, senão suas linhas quebram. E uma linha quebrada é fatal para um repaint aninhado: `Cursor->up()` e `Text->clear(lines: N)` contam linhas **lógicas**, então uma linha transbordando em duas linhas físicas desalinha tudo abaixo dela.
 
 Reduza a largura em volta da renderização aninhada e sempre restaure (um `finally`, como acima): os componentes leem `Terminal::$width` quando são construídos, então construa-os dentro da janela reduzida.
 

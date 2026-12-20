@@ -1,3 +1,7 @@
+---
+desc: Interactive PHP WebAssembly demo of the Bootgly CLI Form UX component — sequential terminal fields, validation, revert and summary.
+---
+
 # Form
 
 The official Form demo runs live below — real framework code on PHP 8.4 WebAssembly, in your browser. Use the source button on the terminal to read the exact PHP file being executed.
@@ -12,4 +16,4 @@ Fields are asked one at a time inside fieldset frames — cyan legend while edit
 
 On non-interactive input (pipes, CI) each field consumes exactly one stdin line — no revert, no summary loop, fully deterministic.
 
-The component is documented in the [Form overview](/manual/CLI/UX/Components/Form/overview).
+The component is documented in the [Form overview](/manual/CLI/UX/Components/Form/overview/).

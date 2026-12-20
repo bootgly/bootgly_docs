@@ -212,7 +212,7 @@ The rule then behaves like the built-in ones: `{field}` becomes the field name, 
 
 ## Validating HTTP requests
 
-In WPI routes, plug the same rules into the `Validator` middleware — it reads one Request source and fails closed with a JSON `422` before the handler runs. See [Request Validation](/manual/WPI/HTTP/HTTP_Server_CLI/Request/#request-validation) and [Middlewares → Validator](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/#validator).
+In WPI routes, plug the same rules into the `Validator` middleware — it reads one Request source and fails closed with a JSON `422` before the handler runs. See [Request Validation](/manual/WPI/HTTP/HTTP_Server_CLI/Request/overview/#request-validation) and [Middlewares → Validator](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/overview/#validator).
 
 ## Validating uploads
 
@@ -239,7 +239,7 @@ $Validation = new Validation($Request->files, [
 
 A PHP script sent as `avatar.png` with `Content-Type: image/png` fails `MIME`; a real PNG sent
 as `text/plain` passes. Keep an accepted upload with
-[`store()`](/manual/WPI/HTTP/HTTP_Server_CLI/Request/#persist-an-upload-store), on a disk the web
+[`store()`](/manual/WPI/HTTP/HTTP_Server_CLI/Request/overview/#persist-an-upload-store), on a disk the web
 server does not execute — never under an executable or web-served path.
 
 What each upload rule reads and how an empty file input and a `photos[]` list behave are on

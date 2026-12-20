@@ -142,7 +142,7 @@ Uma identidade que não é um objeto `Identity` (um valor opaco devolvido por um
 
 Como os scopes viajam separados por espaço dentro do challenge, cada um precisa ser um `scope-token` da RFC 6749 quando um `Bearer:` é passado — ASCII imprimível sem espaço, `"` ou `\`. Qualquer outra coisa lança `InvalidArgumentException` na criação do gate. Sem `Bearer:`, qualquer string não vazia continua aceita.
 
-Veja [Protegendo um endpoint MCP](/manual/WPI/HTTP/HTTP_Server_CLI/Authentication/) na página Authentication para a rota completa com Bearer + Scope + CORS.
+Veja [Protegendo um endpoint MCP](/manual/WPI/HTTP/HTTP_Server_CLI/Authentication/overview/) na página Authentication para a rota completa com Bearer + Scope + CORS.
 
 ## Role gate
 

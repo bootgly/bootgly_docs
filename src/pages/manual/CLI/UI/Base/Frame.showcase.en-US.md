@@ -1,3 +1,7 @@
+---
+desc: Live PHP WebAssembly demo of the Bootgly CLI Frame layout — side-by-side isolated output boxes rendered in the terminal.
+---
+
 # Frame
 
 The official Frame demo runs live below — real framework code on PHP 8.4 WebAssembly, in your browser. Use the source button on the terminal to read the exact PHP file being executed.
@@ -12,4 +16,4 @@ Two frames side by side, each with its own isolated Output: the left one accumul
 
 On non-interactive output (pipes, CI) the same code writes the rectangles plainly.
 
-The component is documented in the [Frame overview](/manual/CLI/UI/Base/Frame/overview).
+The component is documented in the [Frame overview](/manual/CLI/UI/Base/Frame/overview/).

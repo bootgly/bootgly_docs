@@ -171,7 +171,7 @@ The bridge is a closure that receives a `Readiness` — or a raw resource, or `n
 
 With a bridge installed, and only while the call runs on a Fiber, the blocking waits of a dial become parks:
 
-- **The name's lookup parks** when `$Resolution` is the [`DNS_Client_CLI`](/manual/WPI/DNS/DNS_Client_CLI/) node and the client runs on a server worker's reactor: the queries go out and the Fiber waits on the worker's loop (see [Dialing a name](#dialing-a-name)).
+- **The name's lookup parks** when `$Resolution` is the [`DNS_Client_CLI`](/manual/WPI/DNS/DNS_Client_CLI/overview/) node and the client runs on a server worker's reactor: the queries go out and the Fiber waits on the worker's loop (see [Dialing a name](#dialing-a-name)).
 - **`connect()` parks on write readiness.** One non-blocking probe comes first, so a dial that resolved immediately never pays a reactor round trip. Then finite 1 s slices: every slice re-proves the dial deadline — `connectTimeout`, narrowed by `$deadline` and `$monotonicDeadline` when those are set — on both the wall and the monotonic clock, and every wake re-probes the socket without blocking.
 - **The TLS handshake parks on read readiness**, in the same 1 s slices against the same two deadlines, between `stream_socket_enable_crypto()` attempts.
 
@@ -184,7 +184,7 @@ Failure stays deterministic — the client never spins:
 | The bridge raises anything else | The exception propagates to the caller. In the handshake it is rethrown after the connection is closed, never laundered into a TLS failure. |
 | The Fiber is unwound mid-dial | The socket is closed in a `finally`. It is registered in no reactor yet, so nothing else would close it. |
 
-Adoption and the bridge are the mechanism, not the everyday API. The ready-made forms are [`HTTP_Client_CLI`](/manual/WPI/HTTP/HTTP_Client_CLI/) in embedded mode and the HTTP response resource reached as `$Response->Upstream`, both of which wire `react()` and `schedule()` for you — see their own pages. Reach for `TCP_Client_CLI` directly only when you are embedding a raw TCP protocol into a host runtime.
+Adoption and the bridge are the mechanism, not the everyday API. The ready-made forms are [`HTTP_Client_CLI`](/manual/WPI/HTTP/HTTP_Client_CLI/overview/) in embedded mode and the HTTP response resource reached as `$Response->Upstream`, both of which wire `react()` and `schedule()` for you — see their own pages. Reach for `TCP_Client_CLI` directly only when you are embedding a raw TCP protocol into a host runtime.
 
 ```php
 use Bootgly\WPI\Interfaces\TCP_Client_CLI;
@@ -264,7 +264,7 @@ use Bootgly\WPI\Nodes\DNS_Client_CLI;
 $Client->Resolution = new DNS_Client_CLI()->resolve(...);
 ```
 
-[`HTTP_Client_CLI`](/manual/WPI/HTTP/HTTP_Client_CLI/#dialing-a-name) and `WS_Client_CLI` install that resolver by default. With it, `connect()`:
+[`HTTP_Client_CLI`](/manual/WPI/HTTP/HTTP_Client_CLI/overview/#dialing-a-name) and `WS_Client_CLI` install that resolver by default. With it, `connect()`:
 
 - dials an IP literal — `192.0.2.10`, `[2001:db8::1]`, a bare `2001:db8::1` — as given, without asking the resolver;
 - resolves a name and dials `tcp://{address}:{port}` (an IPv6 address in brackets), while TLS keeps checking the name: with `secure` set, `peer_name` defaults to `host`, so the server name sent (SNI) and the name the certificate must carry are the configured name, never the address;

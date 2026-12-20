@@ -56,7 +56,7 @@ Num worker, o nome é perguntado direto ao DNS — A e AAAA de uma vez — segui
 jeito que o `res_search()` da glibc faz. Um nome que não resolve pelo DNS não é perguntado de novo
 ao resolvedor do sistema: essa chamada bloquearia o worker.
 
-Você raramente chama `resolve()` para discar: [`HTTP_Client_CLI`](/manual/WPI/HTTP/HTTP_Client_CLI/#discando-um-nome),
+Você raramente chama `resolve()` para discar: [`HTTP_Client_CLI`](/manual/WPI/HTTP/HTTP_Client_CLI/overview/#discando-um-nome),
 `WS_Client_CLI` e os response resources construídos sobre eles resolvem o seu host por ele, e a
 discagem deles estaciona do mesmo jeito.
 

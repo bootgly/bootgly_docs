@@ -55,7 +55,7 @@ On a worker, a name is asked over DNS directly — A and AAAA at once — follow
 way glibc's `res_search()` does. A name that does not resolve over DNS is not asked again through
 the system resolver: that call would block the worker.
 
-You seldom call `resolve()` to dial: [`HTTP_Client_CLI`](/manual/WPI/HTTP/HTTP_Client_CLI/#dialing-a-name),
+You seldom call `resolve()` to dial: [`HTTP_Client_CLI`](/manual/WPI/HTTP/HTTP_Client_CLI/overview/#dialing-a-name),
 `WS_Client_CLI` and the response resources built on them resolve their host through it, and their
 dial parks the same way.
 

@@ -245,7 +245,7 @@ export default {
     changelog: 'https://github.com/bootgly/bootgly/releases/',
     roadmap: 'https://github.com/bootgly/bootgly/milestones/',
     // a page of the site opens in place: the standalone sponsors page
-    sponsor: '/sponsors/'
+    sponsor: '/sponsors/overview/'
   },
 
   // @ Header links — centered in the header where they fit; elsewhere they
@@ -290,7 +290,7 @@ export default {
   // here"; both open the sponsors page
   sponsors: {
     enabled: true,
-    fallbackUrl: '/sponsors/',
+    fallbackUrl: '/sponsors/overview/',
     tiers: [
       { id: 'platinum', layout: 'wide' },
       { id: 'gold', layout: 'square' }
@@ -298,10 +298,10 @@ export default {
     items: []
   },
 
-  // @ Page ad — one creative above the content of every page; with none yet,
-  // a "Your ad here" example opens the sponsors page
+  // @ Page ad — temporarily disabled while items is empty (no placeholder ad
+  //   slot or AdSense subresources while docs are being indexed)
   ads: {
-    enabled: true,
+    enabled: false,
     items: []
   },
 
@@ -312,11 +312,9 @@ export default {
     stars: false
   },
 
-  // @ Home page source
+  // @ Home page source — dedicated bilingual local pages (Homepage.en-US.md / Homepage.pt-BR.md)
   homePage: {
-    source: 'remote-readme',
-    remoteReadmeUrl: 'https://raw.githubusercontent.com/bootgly/bootgly/refs/heads/main/README.md',
-    timeoutMs: 8000,
+    source: 'local',
     fallbackToLocal: true
   },
 
@@ -391,7 +389,7 @@ export default {
     }
   },
 
-  // @ Agent search endpoint: verification meta, hidden note, llms.txt and .md
+  // @ Agent search endpoint: verification meta, llms.txt and .md
   //   Search sections, rel="search" Link header — all from the endpoint
   agentSearch: {
     endpoint: CONTEXT7_ASK_ENDPOINT,
@@ -460,11 +458,13 @@ export default {
   // @ Languages
   languages: [
     {
+      code: 'en',
       image: '/images/flags/united-states-of-america.png',
       label: 'English (US)',
       value: 'en-US'
     },
     {
+      code: 'pt',
       image: '/images/flags/brazil.png',
       label: 'Português (BR)',
       value: 'pt-BR'

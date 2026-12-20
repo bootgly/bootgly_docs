@@ -1,3 +1,7 @@
+---
+desc: Demos ao vivo em PHP WebAssembly do componente Heatmap da CLI do Bootgly — grades de calor estáticas e ao vivo no terminal.
+---
+
 # Heatmap
 
 O demo oficial do Heatmap roda ao vivo abaixo — código real do framework em PHP 8.4 WebAssembly, no seu navegador. Use o botão de código-fonte no terminal para ler o arquivo PHP exato em execução.
@@ -10,4 +14,4 @@ Três demos: as grades estáticas (uma grade `http` pura, uma `websocket` com la
 O render é sem cursor; no modo live, `start()`/`feed()`/`finish()` repintam a grade no lugar conforme as células chegam, e os labels de canto são propriedades simples que o host atualiza mid-stream. O runner de testes monta esta grade dentro do card do `bootgly test --view=heatmap` — uma célula por assertion, transmitindo em terminais interativos.
 </d-block-terminal>
 
-O componente está documentado no [overview do Heatmap](/manual/CLI/UI/Components/Heatmap/overview).
+O componente está documentado no [overview do Heatmap](/manual/CLI/UI/Components/Heatmap/overview/).

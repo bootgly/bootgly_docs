@@ -1,10 +1,10 @@
 # Line
 
-`Line` é o motor de edição de linha única por trás das entradas interativas do Bootgly — uma máquina de estados pura de teclas/buffer com um cursor virtual. Ele **não faz I/O de stream**: seu código é dono do loop de leitura, alimenta os bytes imprimíveis, encaminha as teclas de controle e escreve o frame renderizado. Essa pureza é o que o torna testável e reutilizável — o editor do [Textbox](/manual/CLI/UI/Components/Textbox/overview), as linhas do [Textarea](/manual/CLI/UI/Components/Textarea/overview) e a linha de entrada do [Prompt](/manual/CLI/UX/Components/Prompt/overview) são todos guiados por ele. Hosts multilinha compõem uma por linha através do [Lines](/manual/CLI/Terminal/Input/Lines/overview).
+`Line` é o motor de edição de linha única por trás das entradas interativas do Bootgly — uma máquina de estados pura de teclas/buffer com um cursor virtual. Ele **não faz I/O de stream**: seu código é dono do loop de leitura, alimenta os bytes imprimíveis, encaminha as teclas de controle e escreve o frame renderizado. Essa pureza é o que o torna testável e reutilizável — o editor do [Textbox](/manual/CLI/UI/Components/Textbox/overview/), as linhas do [Textarea](/manual/CLI/UI/Components/Textarea/overview/) e a linha de entrada do [Prompt](/manual/CLI/UX/Components/Prompt/overview/) são todos guiados por ele. Hosts multilinha compõem uma por linha através do [Lines](/manual/CLI/Terminal/Input/Lines/overview/).
 
 ## Editando uma linha
 
-Coloque o [Input](/manual/CLI/Terminal/Input/overview) em modo raw e bombeie as teclas para o motor — imprimíveis vão para `feed()`, todo o resto para `control()`, e cada iteração repinta com `render()`:
+Coloque o [Input](/manual/CLI/Terminal/Input/overview/) em modo raw e bombeie as teclas para o motor — imprimíveis vão para `feed()`, todo o resto para `control()`, e cada iteração repinta com `render()`:
 
 ```php
 use const Bootgly\CLI;
@@ -37,7 +37,7 @@ $Output->write("\nVocê digitou: {$Line->value}\n");
 
 `feed()` entende UTF-8 — insere caracteres completos na posição do cursor e ignora silenciosamente bytes de controle, então é seguro repassar a ele o que `control()` não consumiu. `render()` marca a célula do cursor em vídeo inverso e, quando o valor excede `width`, mantém o cursor dentro de uma janela deslizante com um `…` esmaecido em cada borda truncada.
 
-O motor entende o vocabulário usual de edição de linha do [Keystrokes](/manual/CLI/Terminal/Input/Keystrokes/overview):
+O motor entende o vocabulário usual de edição de linha do [Keystrokes](/manual/CLI/Terminal/Input/Keystrokes/overview/):
 
 | Teclas | Ação |
 |---|---|

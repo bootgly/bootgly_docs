@@ -57,7 +57,7 @@ docker run -it --rm \
   bootgly/bootgly.kit
 ```
 
-It is the same wizard behind [`bootgly projects create`](/guide/getting-started) — start
+It is the same wizard behind [`bootgly projects create`](/guide/getting-started/overview/) — start
 mode (from scratch, from a shipped example, or from a Git remote), project path, interface
 (CLI or WPI), metadata and scaffolding. That first run also lays down the kit's resource
 directories and stocks the shipped example projects — the framework Demos, the Console

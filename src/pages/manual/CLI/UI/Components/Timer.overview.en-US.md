@@ -2,7 +2,7 @@
 
 The `Timer` component renders a countdown with a completion callback. The remaining time always derives from the wall clock — never from tick counts — so `usleep` drift can never desynchronize it. When the countdown reaches zero, the `Handler` Closure fires exactly once. On non-interactive output (pipes, CI) it renders the initial and the final frames only.
 
-A live demo is available in the [showcase](/manual/CLI/UI/Components/Timer/showcase).
+A live demo is available in the [showcase](/manual/CLI/UI/Components/Timer/showcase/).
 
 ## Instance
 

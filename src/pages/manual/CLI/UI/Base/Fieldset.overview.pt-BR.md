@@ -73,7 +73,7 @@ Com `background` em `null` (padrão), a saída permanece byte a byte idêntica a
 $frame = (string) $Fieldset->render(Fieldset::RETURN_OUTPUT);
 ```
 
-Demos ao vivo estão disponíveis no [showcase](/manual/CLI/UI/Base/Fieldset/showcase).
+Demos ao vivo estão disponíveis no [showcase](/manual/CLI/UI/Base/Fieldset/showcase/).
 
 ## Referência
 

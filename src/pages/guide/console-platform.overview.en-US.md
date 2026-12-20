@@ -4,7 +4,7 @@ Build full-screen terminal apps — dashboards, tools, even games — with Bootg
 
 ## Set it up
 
-The [canonical installer](/guide/getting-started) sets it up right away — every platform comes installed, with no question asked:
+The [canonical installer](/guide/getting-started/overview/) sets it up right away — every platform comes installed, with no question asked:
 
 ```bash :toolbar="true";
 curl -fsSL https://bootgly.com/install | bash
@@ -92,7 +92,7 @@ They are compact references for the **Game** module: fixed-timestep loop, diff-r
 
 ## Going deeper
 
-- [Console](/manual/Console) — how the platform boots and how projects bind to it.
-- [App](/manual/Console/App) — the app shell: Screens + Router, Keymaps, Statusbar, Toasts, Palette, Tail.
-- [Game](/manual/Console/Game) — the game shell: Loop, Canvas (Block/Half/Braille), Keyboard, Scenes, Sprites and 2D math.
+- [Console](/manual/Console/overview/) — how the platform boots and how projects bind to it.
+- [App](/manual/Console/App/overview/) — the app shell: Screens + Router, Keymaps, Statusbar, Toasts, Palette, Tail.
+- [Game](/manual/Console/Game/overview/) — the game shell: Loop, Canvas (Block/Half/Braille), Keyboard, Scenes, Sprites and 2D math.
 - Cookbook — build [Monitor](/cookbook/console/monitor/overview/), a live system dashboard on the App shell, and [Breakout](/cookbook/console/breakout/overview/), a game on the Game shell, step by step.

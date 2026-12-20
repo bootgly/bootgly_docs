@@ -213,7 +213,7 @@ A regra passa a se comportar como as built-in: `{field}` vira o nome do campo, e
 
 ## Validando requisições HTTP
 
-Em rotas WPI, conecte as mesmas regras no middleware `Validator` — ele lê uma source do Request e falha fechado com um JSON `422` antes do handler rodar. Veja [Validação de Requisição](/manual/WPI/HTTP/HTTP_Server_CLI/Request/#validação-de-requisição) e [Middlewares → Validator](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/#validator).
+Em rotas WPI, conecte as mesmas regras no middleware `Validator` — ele lê uma source do Request e falha fechado com um JSON `422` antes do handler rodar. Veja [Validação de Requisição](/manual/WPI/HTTP/HTTP_Server_CLI/Request/overview/#validação-de-requisição) e [Middlewares → Validator](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/overview/#validator).
 
 ## Validando uploads
 
@@ -240,7 +240,7 @@ $Validation = new Validation($Request->files, [
 
 Um script PHP enviado como `avatar.png` com `Content-Type: image/png` falha em `MIME`; um PNG
 de verdade enviado como `text/plain` passa. Guarde um upload aceito com
-[`store()`](/manual/WPI/HTTP/HTTP_Server_CLI/Request/#persistir-um-upload-store), em um disco que o
+[`store()`](/manual/WPI/HTTP/HTTP_Server_CLI/Request/overview/#persistir-um-upload-store), em um disco que o
 servidor web não executa — nunca sob um caminho executável ou servido pela web.
 
 O que cada regra de upload lê e como se comportam um input de arquivo vazio e uma lista `photos[]`

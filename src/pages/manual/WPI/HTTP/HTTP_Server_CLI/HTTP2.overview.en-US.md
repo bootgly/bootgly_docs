@@ -172,7 +172,7 @@ The HTTP/2 decoder enforces RFC 9113 limits per connection, with safe defaults:
   the same `Request\Configs(maxBodySize:)` used for HTTP/1.1 (413 past it).
 - **Worker memory budget** — each stream body is charged at what the allocator spends to
   keep it (a body over about 680 KiB is charged a whole 2 MiB chunk) to the bodies share of the
-  worker's [memory budget](/manual/WPI/HTTP/HTTP_Server_CLI/#memory-budget), shared with
+  worker's [memory budget](/manual/WPI/HTTP/HTTP_Server_CLI/overview/#memory-budget), shared with
   HTTP/1.1 bodies; a stream that does not fit is refused with `413` while the connection and
   its other streams carry on. Parked response tails are charged the same way, to the output
   share and to the 12 MiB a connection may hold — a tail that does not fit resets its stream.
@@ -213,7 +213,7 @@ new Bootgly\WPI\Nodes\HTTP_Server_CLI\Configs(
 
 The server Configs handed to `configure()` — named arguments only (its first slot is the
 `Bootgly\ABI\Argument` guard, so a positional call raises a `TypeError`). The full field list is on
-the [HTTP Server CLI](/manual/WPI/HTTP/HTTP_Server_CLI/#reference) page.
+the [HTTP Server CLI](/manual/WPI/HTTP/HTTP_Server_CLI/overview/#reference) page.
 
 `protocols` accepts `Bootgly\WPI\Modules\HTTP\Protocols` (or `null`, which resolves to `Protocols::Auto`):
 

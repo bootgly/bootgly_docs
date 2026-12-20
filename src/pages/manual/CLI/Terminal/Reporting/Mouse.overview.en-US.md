@@ -1,6 +1,6 @@
 # Mouse Reporting
 
-> **Try it live:** the [CLI showcase](/manual/CLI/showcase) runs this exact example (`bootgly demo 23`) on PHP WASM — move, click and scroll over the terminal; right-click exits.
+> **Try it live:** the [CLI showcase](/manual/CLI/showcase/) runs this exact example (`bootgly demo 23`) on PHP WASM — move, click and scroll over the terminal; right-click exits.
 
 Mouse Reporting or Mouse Tracking is a feature that allows Command Line Interface (CLI) terminals to receive mouse input events, such as `movement`, `click`, and `scrolling`. This can be useful for interacting with text-based applications that support mouse usage, such as text editors, file managers, games, and menus.
 

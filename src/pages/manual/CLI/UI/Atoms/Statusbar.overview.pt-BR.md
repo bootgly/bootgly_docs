@@ -2,7 +2,7 @@
 
 O componente `Statusbar` renderiza uma barra de status de linha única: segmentos à esquerda separados por um divisor, segmentos à direita alinhados à borda do terminal — o equivalente do footer `help` do Bubbles, onde hints de keybinding são só segmentos. Foi promovido do App shell da plataforma Bootgly Console, que agora consome este Atom como sua status row fixa.
 
-É um **UI Atom** — uma primitiva sem dependência de outros componentes. Uma demo ao vivo está disponível no [showcase](/manual/CLI/UI/Atoms/Statusbar/showcase).
+É um **UI Atom** — uma primitiva sem dependência de outros componentes. Uma demo ao vivo está disponível no [showcase](/manual/CLI/UI/Atoms/Statusbar/showcase/).
 
 ## Instância
 

@@ -142,7 +142,7 @@ A própria chamada garante cinco regras:
 - **O conjunto é conferido antes de qualquer aplicação.** As regras de conjunto acima são decididas sobre a lista inteira primeiro, então uma chamada recusada por qualquer uma delas deixa todo limite, budget e cap global do processo exatamente como estava. O que um Configs *carrega* é validado pelo construtor dele sempre que dá — um factory de resource inválido, ou um `secure` junto com `AutoTLS`, lança no `new`. Algumas verificações só podem rodar contra estado vivo durante a aplicação (as precondições de runtime do Auto-TLS; um nome de resource que uma propriedade da response já ocupa): essas lançam com os Configs anteriores já aplicados.
 
 `configure()` é um contrato **pré-start**: depois que o servidor cruza a fronteira de início, a
-chamada é recusada com um erro logado, e a reconfiguração passa por um [reload](/guide/reload)
+chamada é recusada com um erro logado, e a reconfiguração passa por um [reload](/guide/reload/overview/)
 (`bootgly project <nome> reload`), que reexecuta o projeto e o seu `configure()`.
 
 ### Somente argumentos nomeados
@@ -318,7 +318,7 @@ respondidas.
 ### Orçamento de memória
 
 Um worker mantém alguns bytes em memória entre eventos: os corpos de requisição que ainda está
-recebendo, as respostas que o [cache de rotas](/manual/WPI/HTTP/HTTP_Server_CLI/Router/) guarda para
+recebendo, as respostas que o [cache de rotas](/manual/WPI/HTTP/HTTP_Server_CLI/Router/overview/) guarda para
 repetir e a saída que um cliente lento ainda não leu. Todos eles usam um único orçamento por worker,
 `maxWorkerPendingBytes` (64 MiB por padrão), dividido em cotas:
 
@@ -454,7 +454,7 @@ Duas consequências que valem saber:
   segura a conexão e a Fiber até o cliente ir embora — limite-o, ou conte com `maxConnections`.
 - A janela é grosseira por desenho: o supervisor roda uma vez por segundo na event loop do worker,
   então o corte cai entre `N` e `N+1` segundos após a última atividade observada. Em uma event loop
-  customizada sem [timers recorrentes](/guide/timers), o fallback roda no alarme de segundos inteiros
+  customizada sem [timers recorrentes](/guide/timers/overview/), o fallback roda no alarme de segundos inteiros
   do `Timer` e verifica a cada `N` segundos, então um corte após atividade pode levar até `2N` a `2N+1`
   segundos.
 
@@ -621,7 +621,7 @@ secure: [
 > Para produção, use certificados de uma CA confiável como o Let's Encrypt.
 
 Para um certificado que o próprio servidor obtém e renova, passe uma instância de `AutoTLS` no
-parâmetro `AutoTLS:` em vez do array `secure:` — veja o guia [Auto-TLS](/guide/auto-tls):
+parâmetro `AutoTLS:` em vez do array `secure:` — veja o guia [Auto-TLS](/guide/auto-tls/overview/):
 
 ```php
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\AutoTLS;
@@ -658,7 +658,7 @@ curl -s --http2-prior-knowledge http://127.0.0.1:8080/ -w '%{http_version}\n'
 
 Os handlers não mudam — `$Request->protocol` reporta `'HTTP/2'`. Modos de negociação,
 HPACK, multiplexação, controle de fluxo, limites embutidos e ressalvas atuais estão na
-página **[HTTP/2](/manual/WPI/HTTP/HTTP_Server_CLI/HTTP2/)**.
+página **[HTTP/2](/manual/WPI/HTTP/HTTP_Server_CLI/HTTP2/overview/)**.
 
 ### Rebaixamento de Privilégios
 
@@ -741,7 +741,7 @@ $Server->configure(
 - **Desligado por padrão**, e desligado custa uma comparação com `null` por requisição.
 
 As receitas de scrape — job do Prometheus, proxy reverso, containers, push OTLP — estão no guia de
-[Observabilidade](/guide/observability).
+[Observabilidade](/guide/observability/overview/).
 
 ## Eventos
 
@@ -1142,7 +1142,7 @@ compartilham memória, superglobais ficam vazias, `exit()` mata o worker. O que 
 
 Uma resposta deferred (`$Response->defer()`) sobrevive ao handler que a criou: o cliente pode sumir e o worker pode desligar enquanto o trabalho deferido ainda está estacionado — e no HTTP/2 a conexão continua atendendo os seus outros streams (no HTTP/1.1 as requisições encadeadas atrás dele esperam a resposta dele). Três peças colaboram para que isso seja seguro.
 
-Trabalho deferido que chama um upstream por um response resource (`$Response->Upstream->request()`, veja [Response Resources](/manual/WPI/HTTP/HTTP_Server_CLI/Response/Resources/)) estaciona do mesmo jeito: o dial, o handshake TLS e a espera pela resposta suspendem a Fiber no reactor do worker, então o worker continua atendendo as outras conexões — e quando o deferral termina, normalmente ou porque o cliente foi embora, o resource libera todas as conexões upstream que abriu.
+Trabalho deferido que chama um upstream por um response resource (`$Response->Upstream->request()`, veja [Response Resources](/manual/WPI/HTTP/HTTP_Server_CLI/Response/Resources/overview/)) estaciona do mesmo jeito: o dial, o handshake TLS e a espera pela resposta suspendem a Fiber no reactor do worker, então o worker continua atendendo as outras conexões — e quando o deferral termina, normalmente ou porque o cliente foi embora, o resource libera todas as conexões upstream que abriu.
 
 As três são **pay-for-use**. Uma requisição síncrona que ninguém observa não aloca nenhuma delas — sem exchange, sem token, sem weak map.
 
@@ -1168,7 +1168,7 @@ $Exchange->observe(static function (Exchange $Exchange, null|int $code): void {
 
 Quando o transporte ou o scheduler derruba o trabalho antes que uma resposta se tornasse observável, o exchange finaliza com `$code === null`.
 
-O Bootgly **não** inventa uma classe de status para esse caso — não existe um `499` sintético. Um exchange cancelado fecha sua contabilidade central (conta como requisição, tem a duração observada, sai do gauge de in-flight) e não contribui em nada para os contadores de resposta por classe. Veja o guia de [Observabilidade](/guide/observability) para como isso aparece nas métricas.
+O Bootgly **não** inventa uma classe de status para esse caso — não existe um `499` sintético. Um exchange cancelado fecha sua contabilidade central (conta como requisição, tem a duração observada, sai do gauge de in-flight) e não contribui em nada para os contadores de resposta por classe. Veja o guia de [Observabilidade](/guide/observability/overview/) para como isso aparece nas métricas.
 
 ### Capacidade do scheduler
 
@@ -1234,7 +1234,7 @@ yield $Router->route('/report', function ($Request, Response $Response) {
 
 Sem tratamento pelo trabalho, o `Timeout` é oferecido aos middlewares `Recovering` da rota, depois aos do
 pipeline global (veja *Fronteiras de Erro e Trabalho Deferred* na página
-[Middlewares](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares)); sem tratamento por eles também, é respondido
+[Middlewares](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/overview/)); sem tratamento por eles também, é respondido
 com um `503 Service Unavailable` limpo — a página de erro do ambiente, sem trace de throwable. Um warning
 é registrado com a linha da requisição e o orçamento em qualquer dos casos. O mesmo orçamento limita um
 middleware `Recovering` que estaciona dentro de `recover()` — um orçamento re-armado para a caminhada das
@@ -1420,7 +1420,7 @@ yield $Router->route('/media/intro.mp4', function (Request $Request, Response $R
 Mantenha a verificação de `Content-Disposition`: um pedido de vários ranges de uma vez é
 respondido como `multipart/byteranges`, cujo `Content-Type` não pode ser substituído, e respostas
 de erro (`403`, `416`) não definem nenhum dos dois headers. O
-[manual do Response](/manual/WPI/HTTP/HTTP_Server_CLI/Response/#enviar-o-conteúdo-de-um-arquivo-inline)
+[manual do Response](/manual/WPI/HTTP/HTTP_Server_CLI/Response/overview/#enviar-o-conteúdo-de-um-arquivo-inline)
 cobre essa receita, offsets, ranges e as verificações de identidade do arquivo.
 
 ### Por que não há `sendfile`
@@ -1498,8 +1498,8 @@ O servidor em si. Somente argumentos nomeados — o primeiro slot do construtor 
 | `secure` | `null\|array` | `null` | Opções de contexto seguro SSL/TLS. Quando fornecido, o esquema muda para `https://`. Mutuamente exclusivo com `AutoTLS`. |
 | `user` | `null\|string` | `null` | Nome do usuário POSIX para rebaixar o processo após o bind. |
 | `group` | `null\|string` | `null` | Nome do grupo POSIX para rebaixar o processo após o bind. |
-| `AutoTLS` | `null\|AutoTLS` | `null` | Ciclo de vida gerenciado do certificado (ACME): bootstrap, emissão em segundo plano, hot swap e renovação. Mutuamente exclusivo com `secure` — passar os dois lança `InvalidArgumentException`. Veja o guia [Auto-TLS](/guide/auto-tls). |
-| `protocols` | `null\|Protocols` | `null` (= `Protocols::Auto`) | Modo de protocolo HTTP servido (`Bootgly\WPI\Modules\HTTP\Protocols`): `Auto` (HTTP/1.x + HTTP/2), `HTTP1` (apenas HTTP/1.x), ou `HTTP2` (apenas HTTP/2 — ALPN `h2` e despacho direto em `Decoder_HTTP2`). Veja a página [HTTP/2](/manual/WPI/HTTP/HTTP_Server_CLI/HTTP2/). |
+| `AutoTLS` | `null\|AutoTLS` | `null` | Ciclo de vida gerenciado do certificado (ACME): bootstrap, emissão em segundo plano, hot swap e renovação. Mutuamente exclusivo com `secure` — passar os dois lança `InvalidArgumentException`. Veja o guia [Auto-TLS](/guide/auto-tls/overview/). |
+| `protocols` | `null\|Protocols` | `null` (= `Protocols::Auto`) | Modo de protocolo HTTP servido (`Bootgly\WPI\Modules\HTTP\Protocols`): `Auto` (HTTP/1.x + HTTP/2), `HTTP1` (apenas HTTP/1.x), ou `HTTP2` (apenas HTTP/2 — ALPN `h2` e despacho direto em `Decoder_HTTP2`). Veja a página [HTTP/2](/manual/WPI/HTTP/HTTP_Server_CLI/HTTP2/overview/). |
 | `enableHTTP2` | `null\|bool` | `null` | Deprecado (`1.5.0`, removido na `2.0.0`): use `protocols`. `false` mapeia para `Protocols::HTTP1`. Passar `protocols` e `enableHTTP2` juntos lança `InvalidArgumentException`. |
 | `health` | `null\|string` | `null` | Caminho do endpoint de health-check embutido (ex.: `'/health'`). Requisições GET/HEAD nesse caminho exato são respondidas antes do pipeline de middlewares, então nenhum middleware do usuário quebra um probe. `null` o mantém desligado. |
 | `maxConnections` | `null\|int` | `null` (= `10000`) | Número máximo de conexões estabelecidas simultaneamente **por worker**. Conexões aceitas além desse teto são imediatamente descartadas (aceitas e então fechadas) para limitar o uso de file descriptors e memória sob um DoS de inundação de conexões. `0` desativa o limite. Avaliado uma vez por accept — nunca no hot path por requisição. |
@@ -1510,7 +1510,7 @@ O servidor em si. Somente argumentos nomeados — o primeiro slot do construtor 
 | `maxRequests` | `int` | `0` (= desligado) | Requisições após as quais um worker é reciclado — substituído na hora, enquanto drena como num reload. Cada requisição que uma conexão keep-alive carrega conta uma vez, e cada stream HTTP/2. Um substituto cujo antecessor no slot ainda drena segura a sua reciclagem até ele sair. Negativo lança `InvalidArgumentException`. Define `TCP_Server_CLI::$maxRequests`. Veja [Reciclagem de workers](#reciclagem-de-workers). |
 | `jitter` | `float` | `0.1` | Dispersão do limite próprio de cada worker em torno de `maxRequests`, como fração de `0` a `1` (`0.1` = ±10%): cada worker sorteia dentro da sua própria faixa, então os workers nunca reciclam juntos. Fora de `0`–`1` lança `InvalidArgumentException`. Define `TCP_Server_CLI::$jitter`. |
 | `maxMemory` | `int\|string` | `0` (= desligado) | Memória real (`memory_get_usage(true)`) acima da qual um worker é reciclado, verificada a cada requisição que ele despacha. Bytes, ou um tamanho em texto (`'512M'`, `'1.5 GB'`) lido por `Bootgly\ABI\Code\__String\Bytes::parse()`. Um valor negativo ou malformado lança `InvalidArgumentException`; o `start()` recusa um que não esteja acima da memória com que um worker começa ou abaixo do `memory_limit`, e um `reload` desliga um teto assim em vez disso. Um substituto cujo antecessor no slot ainda drena pode ficar acima dele até o antecessor sair. Define `TCP_Server_CLI::$maxMemory`. |
-| `collectors` | `bool` | `false` | Registra as métricas de transporte e de atraso do event loop de cada worker em `Observability::$Instance`. Veja o guia de [Observabilidade](/guide/observability). Implícito em `metrics`. |
+| `collectors` | `bool` | `false` | Registra as métricas de transporte e de atraso do event loop de cada worker em `Observability::$Instance`. Veja o guia de [Observabilidade](/guide/observability/overview/). Implícito em `metrics`. |
 | `metrics` | `null\|string` | `null` | Caminho do endpoint de métricas embutido (ex.: `'/metrics'`): as métricas de todos os workers, mescladas, em texto Prometheus — ou JSON com `Accept: application/json` — respondidas antes do pipeline de middlewares aos scrapers que `Access` permite. Um único caminho absoluto exato sem query, fragmento, espaço, segmento vazio ou barra final, diferente de `health`; qualquer outra coisa lança `InvalidArgumentException`. Liga `collectors`. `null` o mantém desligado. Veja [Endpoint de métricas](#endpoint-de-métricas). |
 | `Access` | `null\|Access` | `null` (= loopback, sem token) | Quem pode fazer scrape de `metrics`: os peers de socket (`allow`) e um token Bearer opcional. Passado sem `metrics`, lança `InvalidArgumentException`. |
 | `Listeners` | `list<Listener>` | `[]` | Listeners HTTP adicionais (`Bootgly\WPI\Nodes\HTTP_Server_CLI\Configs\Listener`) servidos sob o mesmo master e pool de workers. Pares `(host, port)` duplicados ou sobrepostos por wildcard e duas instâncias distintas de `AutoTLS` lançam `InvalidArgumentException`. |
@@ -1567,7 +1567,7 @@ Configuração de saída. Todo parâmetro é opcional; `null` mantém o padrão 
 
 | Parâmetro | Tipo | Padrão | Descrição |
 |---|---|---|---|
-| `Resources` | `null\|array<string,Closure>` | `null` | Factories de response resources do projeto, por nome — cada uma um `Closure(object): Response\Resource` construído lazy na primeira leitura (`$Response->Database`, `$Response->Upstream`, …). Veja [Response Resources](/manual/WPI/HTTP/HTTP_Server_CLI/Response/Resources/). |
+| `Resources` | `null\|array<string,Closure>` | `null` | Factories de response resources do projeto, por nome — cada uma um `Closure(object): Response\Resource` construído lazy na primeira leitura (`$Response->Database`, `$Response->Upstream`, …). Veja [Response Resources](/manual/WPI/HTTP/HTTP_Server_CLI/Response/Resources/overview/). |
 | `deferredTimeout` | `null\|int\|float` | `null` (= `0`, sem teto) | Segundos que uma resposta deferred (`$Response->defer()`) pode ficar estacionada no reactor antes de um `Response\Timeout` ser entregue no ponto de espera. Um `defer($work, timeout:)` por chamada tem precedência. Um timeout que escapa do trabalho sempre registra um warning; se nenhum middleware `Recovering` o tratar, ele responde `503 Service Unavailable`. |
 
 ### Resposta deferred

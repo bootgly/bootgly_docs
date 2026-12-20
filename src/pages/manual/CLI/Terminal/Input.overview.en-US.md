@@ -55,7 +55,7 @@ $Input->configure(blocking: false, canonical: false, echo: false);
 
 The property is opt-in (default `false`) and must be set **before** entering raw mode: `configure(canonical: false)` is what writes the enable sequences, and the terminal restore net disables them again on shutdown — including on `Ctrl+C`.
 
-Turning it on never changes what existing code compares against: `listen()` normalizes every extended report back to its legacy key, so `Ctrl+A` still arrives as `\x01` and `↑` still arrives as `\e[A`. Only the combinations that have no legacy byte keep the kitty form — `Keystrokes::SHIFT_ENTER` (`\e[13;2u`) and `Keystrokes::CTRL_ENTER` (`\e[13;5u`), from [Keystrokes](/manual/CLI/Terminal/Input/Keystrokes/overview).
+Turning it on never changes what existing code compares against: `listen()` normalizes every extended report back to its legacy key, so `Ctrl+A` still arrives as `\x01` and `↑` still arrives as `\e[A`. Only the combinations that have no legacy byte keep the kitty form — `Keystrokes::SHIFT_ENTER` (`\e[13;2u`) and `Keystrokes::CTRL_ENTER` (`\e[13;5u`), from [Keystrokes](/manual/CLI/Terminal/Input/Keystrokes/overview/).
 
 It stays opt-in because terminal support varies and the negotiation changes how the terminal encodes keys for the whole session. Terminals implementing one of the two protocols include kitty, ghostty, foot and WezTerm (kitty `CSI u`) and xterm (`modifyOtherKeys`). Terminals that implement neither ignore the negotiation silently — both are private-mode CSI sequences — so no capability query is needed.
 
@@ -75,7 +75,7 @@ The `read()` method is responsible for reading the data entered by the user. It 
 public function scan (): string|false
 ```
 
-The `scan()` method reads a single line from the input stream — bytes are consumed until a line terminator (`\n` or `\r`) or EOF is reached. It returns the line without the terminator, or `false` on immediate EOF. It works on TTYs and pipes, which makes it the line-reading primitive behind interactive components like [Textbox](/manual/CLI/UI/Components/Textbox/overview) and the [Form](/manual/CLI/UX/Components/Form/overview).
+The `scan()` method reads a single line from the input stream — bytes are consumed until a line terminator (`\n` or `\r`) or EOF is reached. It returns the line without the terminator, or `false` on immediate EOF. It works on TTYs and pipes, which makes it the line-reading primitive behind interactive components like [Textbox](/manual/CLI/UI/Components/Textbox/overview/) and the [Form](/manual/CLI/UX/Components/Form/overview/).
 
 `scan()` also acts as the line discipline of the stream: erase keys (Backspace / Delete) edit the buffer, and on emulated terminals — where `BOOTGLY_TTY=1` is forced by the environment but the stream is not a real TTY, so no kernel echoes what you type — it self-echoes the input back as typed (whole UTF-8 characters, erase sequences and newlines). Real TTYs keep echoing in the kernel and pipes stay silent; the `Input->echo` property overrides the automatic detection.
 

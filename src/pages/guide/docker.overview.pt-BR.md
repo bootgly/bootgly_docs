@@ -57,7 +57,7 @@ docker run -it --rm \
   bootgly/bootgly.kit
 ```
 
-É o mesmo wizard por trás do [`bootgly projects create`](/guide/getting-started) — modo de
+É o mesmo wizard por trás do [`bootgly projects create`](/guide/getting-started/overview/) — modo de
 início (do zero, a partir de um exemplo que já vem no kit, ou de um remoto Git), caminho do
 projeto, interface (CLI ou WPI), metadados e scaffolding. Essa primeira execução também cria
 os diretórios de recursos do kit e importa os projetos de exemplo — os Demos do framework,

@@ -1,3 +1,7 @@
+---
+desc: Demo interativa em PHP WebAssembly do Bootgly Mouse Reporting — decodificação ao vivo de cliques, arraste e rolagem SGR no terminal.
+---
+
 # Mouse Reporting
 
 O exemplo de `Mouse->reporting()` do manual roda ao vivo abaixo — código real do framework em PHP 8.4 WebAssembly, no seu navegador. O terminal habilita o rastreamento de mouse SGR, e cada evento que o terminal do navegador reporta é decodificado pelo PHP em tempo real.
@@ -16,4 +20,4 @@ Pressione executar e depois **clique uma vez no terminal** para dar foco a ele �
 2. `$Mouse->reporting($callback)` interpreta cada sequência e invoca o callback com a ação `Mousestrokes`, as coordenadas `[col, linha]` e o estado de pressionado.
 3. Retornar `false` do callback encerra o loop; `report(false)` restaura o comportamento normal do terminal.
 
-Use o botão de código-fonte no terminal para ler o arquivo PHP exato em execução — o mesmo fluxo documentado na [visão geral do Mouse Reporting](/manual/CLI/Terminal/Reporting/Mouse/overview).
+Use o botão de código-fonte no terminal para ler o arquivo PHP exato em execução — o mesmo fluxo documentado na [visão geral do Mouse Reporting](/manual/CLI/Terminal/Reporting/Mouse/overview/).

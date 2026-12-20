@@ -1,3 +1,7 @@
+---
+desc: Demo ao vivo em PHP WebAssembly do layout Fieldset da CLI do Bootgly — caixas com borda agrupando texto e componentes UI de terminal.
+---
+
 # Fieldset
 
 O demo oficial do Fieldset roda ao vivo abaixo — código real do framework em PHP 8.4 WebAssembly, no seu navegador. Use o botão de source no terminal para ler o arquivo PHP exato em execução.
@@ -10,4 +14,4 @@ Três variações de moldura (conteúdo mais largo que o título, título mais l
 O `Fieldset` desenha uma caixa ao redor de `$Fieldset->content`, embutindo o `$Fieldset->title` na borda superior. Qualquer string serve como conteúdo — inclusive a saída renderizada de outro componente.
 </d-block-terminal>
 
-O componente está documentado no [overview do Fieldset](/manual/CLI/UI/Base/Fieldset/overview).
+O componente está documentado no [overview do Fieldset](/manual/CLI/UI/Base/Fieldset/overview/).

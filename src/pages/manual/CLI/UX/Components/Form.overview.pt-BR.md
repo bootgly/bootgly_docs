@@ -1,8 +1,8 @@
 # Componente Form
 
-O componente `Form` pergunta uma lista declarativa de campos, um por vez. Em terminais interativos, cada campo é editado dentro de um **quadro fieldset** — o label como legend na borda superior, o editor dentro: um editor de linha raw para campos `Text`/`Secret` (o quadro repinta por tecla, sempre completo) e uma lista radio para campos `Select`/`Confirm`. Campos respondidos assentam como quadros esmaecidos que ficam na tela. Permite voltar ao campo anterior (`↑` + Enter) e termina com um resumo em [Fieldset](/manual/CLI/UI/Base/Fieldset/overview) mais um Select de confirmação — qualquer campo pode ser editado antes de submeter. Em entrada não interativa (pipes, CI), lê exatamente uma linha do stdin por campo, deterministicamente — editores planos, sem quadros.
+O componente `Form` pergunta uma lista declarativa de campos, um por vez. Em terminais interativos, cada campo é editado dentro de um **quadro fieldset** — o label como legend na borda superior, o editor dentro: um editor de linha raw para campos `Text`/`Secret` (o quadro repinta por tecla, sempre completo) e uma lista radio para campos `Select`/`Confirm`. Campos respondidos assentam como quadros esmaecidos que ficam na tela. Permite voltar ao campo anterior (`↑` + Enter) e termina com um resumo em [Fieldset](/manual/CLI/UI/Base/Fieldset/overview/) mais um Select de confirmação — qualquer campo pode ser editado antes de submeter. Em entrada não interativa (pipes, CI), lê exatamente uma linha do stdin por campo, deterministicamente — editores planos, sem quadros.
 
-Uma demo ao vivo está disponível no [showcase](/manual/CLI/UX/Components/Form/showcase).
+Uma demo ao vivo está disponível no [showcase](/manual/CLI/UX/Components/Form/showcase/).
 
 ## Instância
 
@@ -121,7 +121,7 @@ enum Bootgly\CLI\UX\Components\Form\Controls
 }
 ```
 
-O controle do campo — decide o editor dentro do quadro: `Text`/`Secret` → editor de linha raw (echo mascarado no `Secret`), `Select` → lista radio, `Confirm` → radio Yes/No com hotkeys `y`/`n`. Em entrada não interativa todos os controles leem uma linha do stdin (`Text`/`Secret` via [Textbox](/manual/CLI/UI/Components/Textbox/overview), `Confirm` via `Textbox->confirm()`).
+O controle do campo — decide o editor dentro do quadro: `Text`/`Secret` → editor de linha raw (echo mascarado no `Secret`), `Select` → lista radio, `Confirm` → radio Yes/No com hotkeys `y`/`n`. Em entrada não interativa todos os controles leem uma linha do stdin (`Text`/`Secret` via [Textbox](/manual/CLI/UI/Components/Textbox/overview/), `Confirm` via `Textbox->confirm()`).
 
 ### Propriedades do Form
 

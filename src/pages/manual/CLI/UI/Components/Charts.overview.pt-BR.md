@@ -4,7 +4,7 @@ A família Chart plota valores como texto ANSI. `Chart` é a base abstrata — s
 
 Sparkline, Bars e Meter renderizam strings puras — sem movimento de cursor, idênticas em terminais interativos e pipes. O Graph adicionalmente transmite ao vivo: `feed()` desliza um histórico de valores como um monitor de sistema. O `bootgly test benchmark` nativo usa o Bars para imprimir o throughput dos oponentes após a tabela de marks.
 
-Esta família é distinta do chart SVG usado pelos relatórios de benchmark (`Bootgly\ACI\Tests\Benchmark\Chart`) — estes vivem no terminal. Demos ao vivo estão disponíveis no [showcase](/manual/CLI/UI/Components/Charts/showcase).
+Esta família é distinta do chart SVG usado pelos relatórios de benchmark (`Bootgly\ACI\Tests\Benchmark\Chart`) — estes vivem no terminal. Demos ao vivo estão disponíveis no [showcase](/manual/CLI/UI/Components/Charts/showcase/).
 
 ## Instância
 

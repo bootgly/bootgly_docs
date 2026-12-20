@@ -1,3 +1,7 @@
+---
+desc: Demo ao vivo em PHP WebAssembly do componente base Separator da CLI do Bootgly — linhas divisórias com título em largura total.
+---
+
 # Separator
 
 A demo oficial do Separator roda ao vivo abaixo — código real do framework em PHP 8.4 WebAssembly, no seu navegador. Use o botão de código-fonte no terminal para ler o arquivo PHP exato sendo executado.
@@ -12,4 +16,4 @@ Toda linha termina na última coluna: títulos são medidos pelas colunas que mo
 
 Em saída não interativa (pipes, CI) as mesmas linhas são renderizadas com zero códigos de escape.
 
-O componente está documentado no [overview do Separator](/manual/CLI/UI/Base/Separator/overview).
+O componente está documentado no [overview do Separator](/manual/CLI/UI/Base/Separator/overview/).

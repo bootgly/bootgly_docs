@@ -1,3 +1,7 @@
+---
+desc: Play live Bootgly Console platform terminal games in your browser via PHP WebAssembly — real game loop and diff-rendered canvas.
+---
+
 # Live Games Showcase
 
 The terminal below runs the **real Console platform games** — PHP 8.4 compiled to WebAssembly, entirely in your browser. Each game forks the Terminal Client/Server pair exactly like it does natively: here each role runs in its own PHP WASM worker and a `MessageChannel` plays the pipe.
@@ -16,7 +20,7 @@ Pick a game and press Run, then **click the terminal to focus it**. Enter starts
 
 ## What you are seeing
 
-The three games are exportable Console platform projects (`Console/projects/`) built on the [Game](/manual/Console/Game) module:
+The three games are exportable Console platform projects (`Console/projects/`) built on the [Game](/manual/Console/Game/overview/) module:
 
 - The **fixed-timestep Loop** paces the simulation with the channel read timeout — the snake keeps moving and the ball keeps flying with no key pressed, at the same speed as in a native terminal.
 - The **Canvas** diff-renders every frame: only the cells that changed are written, so an idle frame costs zero writes.

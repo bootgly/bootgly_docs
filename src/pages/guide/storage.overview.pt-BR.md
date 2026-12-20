@@ -316,7 +316,7 @@ compatíveis com S3.
 
 O driver bloqueia o worker enquanto o store responde — tudo bem num comando ou num job, mas dentro
 de um servidor HTTP toda outra conexão daquele worker espera junto. Num handler, registre o
-[resource de resposta S3](/manual/WPI/HTTP/HTTP_Server_CLI/Response/Resources/#registrar-o-resource-s3)
+[resource de resposta S3](/manual/WPI/HTTP/HTTP_Server_CLI/Response/Resources/overview/#registrar-o-resource-s3)
 para o mesmo disco e chame-o de `defer()`: ele envia os mesmos requests assinados pelo reactor do
 worker, então o request deferido estaciona e o worker continua respondendo.
 

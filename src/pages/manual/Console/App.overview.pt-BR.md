@@ -109,7 +109,7 @@ O overlay de ajuda e a paleta mostram as teclas de cada binding como foram regis
 
 ## Widgets de chrome
 
-A status row e a stack de toasts SÃO os componentes do core — o App compõe o [Atom Statusbar](/manual/CLI/UI/Atoms/Statusbar) na última linha e mescla a stack de [Toasts](/manual/CLI/UX/Components/Toasts) pela costura `overlay()` (caixas com borda, posições de tela, severidade `Alert\Type`):
+A status row e a stack de toasts SÃO os componentes do core — o App compõe o [Atom Statusbar](/manual/CLI/UI/Atoms/Statusbar/overview/) na última linha e mescla a stack de [Toasts](/manual/CLI/UX/Components/Toasts/overview/) pela costura `overlay()` (caixas com borda, posições de tela, severidade `Alert\Type`):
 
 ```php
 use Bootgly\CLI\UI\Components\Alert\Type;
@@ -125,7 +125,7 @@ A **Palette** (`Ctrl+P`) busca, conforme você digita, nos rótulos dos keymaps 
 
 ## Um painel de logs com Tail
 
-`Console\App\Tail` é o pager [Logs](/manual/CLI/UI/Components/Logs) do core — filtros de nível, canal e texto, pausa e rolagem, visão de detalhe — vinculado a uma fonte pull: `follow()` recebe uma `function (): string|false` que retorna o próximo chunk de registros JSON delimitados por newline (as linhas que o handler de log File escreve; `false` ou `''` significa drenada por enquanto), e `pull()` a drena para o pager.
+`Console\App\Tail` é o pager [Logs](/manual/CLI/UI/Components/Logs/overview/) do core — filtros de nível, canal e texto, pausa e rolagem, visão de detalhe — vinculado a uma fonte pull: `follow()` recebe uma `function (): string|false` que retorna o próximo chunk de registros JSON delimitados por newline (as linhas que o handler de log File escreve; `false` ou `''` significa drenada por enquanto), e `pull()` a drena para o pager.
 
 O App não tem um lugar para ele. `render()` não retorna nada — escreve um frame inteiro no `Output` do próprio Tail — e o App nunca lhe entrega uma tecla. Para mostrá-lo numa screen, dê a ele um `Output` em memória, renderize-o a partir da view e retorne o que ele escreveu; para controlá-lo, registre as teclas que quiser nessa screen e repasse-as ao `control()`:
 
@@ -171,7 +171,7 @@ O `Bootgly\CLI\UX\Components\Tail` do core é outro componente: um seguidor full
 
 ## Widgets do core como conteúdo de screen
 
-Qualquer widget não-interativo do core renderiza direto numa view — `RETURN_OUTPUT` entrega a string pro frame. Telas de ajuda em [Markdown](/manual/CLI/UI/Components/Markdown), dumps de estado com o [Dumper](/manual/CLI/UI/Atoms/Dumper), banners com [Figlet](/manual/CLI/UI/Atoms/Figlet), views de código com o [Highlighter](/manual/CLI/UI/Atoms/Highlighter), tabelas e charts — sem cola nenhuma:
+Qualquer widget não-interativo do core renderiza direto numa view — `RETURN_OUTPUT` entrega a string pro frame. Telas de ajuda em [Markdown](/manual/CLI/UI/Components/Markdown/overview/), dumps de estado com o [Dumper](/manual/CLI/UI/Atoms/Dumper/overview/), banners com [Figlet](/manual/CLI/UI/Atoms/Figlet/overview/), views de código com o [Highlighter](/manual/CLI/UI/Atoms/Highlighter/overview/), tabelas e charts — sem cola nenhuma:
 
 ```php
 // screens/State.php
@@ -239,7 +239,7 @@ $frame = (string) stream_get_contents($App->Output->stream, null, 0);
 
 ## Notas de comportamento
 
-- **Execuções headless**: a interatividade vem do `BOOTGLY_TTY` — verdadeiro quando o STDIN é um terminal; `BOOTGLY_TTY=0` força uma execução headless (veja [Plataforma Console](/manual/Console)). Em headless, o `boot()` só instala os bindings padrão e o `run()` renderiza um único frame e retorna — determinístico, o smoke test de scripts, CI e agentes. Redirecionar só a saída (`| head`) continua tomando o terminal.
+- **Execuções headless**: a interatividade vem do `BOOTGLY_TTY` — verdadeiro quando o STDIN é um terminal; `BOOTGLY_TTY=0` força uma execução headless (veja [Plataforma Console](/manual/Console/overview/)). Em headless, o `boot()` só instala os bindings padrão e o `run()` renderiza um único frame e retorna — determinístico, o smoke test de scripts, CI e agentes. Redirecionar só a saída (`| head`) continua tomando o terminal.
 - **Uma tecla por frame**, despachada nesta ordem: Palette ativa → overlay de ajuda (qualquer tecla o dispensa, e é consumida) → keymaps da Screen atual → keymaps globais. Uma tecla que nenhum binding pega é descartada.
 - **Saída**: o `run()` restaura o terminal quando o loop dele termina — depois de `quit()` ou quando a pilha de screens esvazia. Com `pcntl`, `Ctrl+C` e `SIGTERM` saem pela restauração de shutdown armada pelo `boot()`.
 - **Resizes** (com `pcntl`): o `boot()` acompanha o `SIGWINCH` em `Terminal::$columns`/`$lines`/`$width`/`$height`, e o próximo frame se ajusta ao novo tamanho.
@@ -453,7 +453,7 @@ Janela do chord em milissegundos: um chord pendente expira quando a próxima tec
 
 ### Statusbar e Toasts
 
-A status row e a stack de toasts são os componentes do CORE, compostos pelo App com pin `RETURN_OUTPUT` — veja as referências do [Atom Statusbar](/manual/CLI/UI/Atoms/Statusbar) e dos [Toasts](/manual/CLI/UX/Components/Toasts). O App mescla as caixas de toast via `Toasts::overlay()` (linhas absolutas 1-based) e confia no streaming plain classificado do `add()` em saída não-interativa.
+A status row e a stack de toasts são os componentes do CORE, compostos pelo App com pin `RETURN_OUTPUT` — veja as referências do [Atom Statusbar](/manual/CLI/UI/Atoms/Statusbar/overview/) e dos [Toasts](/manual/CLI/UX/Components/Toasts/overview/). O App mescla as caixas de toast via `Toasts::overlay()` (linhas absolutas 1-based) e confia no streaming plain classificado do `add()` em saída não-interativa.
 
 ### Console\App\Palette
 
@@ -567,4 +567,4 @@ public int $rows = 0;
 
 A altura do frame em linhas — `0` usa a altura do terminal; o painel de registros tem duas linhas a menos (cabeçalho e rodapé).
 
-Como o pager do core, ele expõe os `$Records` em buffer, os filtros — `$level`, `$channels`, `$search` — e o estado de visão — `$paused`, `$searching`, `$cursor` e `$Detail`; veja a referência do [Logs](/manual/CLI/UI/Components/Logs).
+Como o pager do core, ele expõe os `$Records` em buffer, os filtros — `$level`, `$channels`, `$search` — e o estado de visão — `$paused`, `$searching`, `$cursor` e `$Detail`; veja a referência do [Logs](/manual/CLI/UI/Components/Logs/overview/).

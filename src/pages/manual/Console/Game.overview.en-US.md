@@ -46,7 +46,7 @@ $Pong->run();
 
 ## Input: tokens, pressed and held
 
-The Client normalizes every keystroke to a token. A key with a [Keystrokes](/manual/CLI/Terminal/Input/Keystrokes) case arrives by its name — `SPACE`, `ENTER` (for `\r` and `\n`), `TAB`, `BACKSPACE`, the `CTRL_*` controls and the escape sequences of up to 6 bytes (`UP`, `PAGEUP`, `F5`, `SHIFT_TAB`…); any other byte arrives raw (`q`, `a`, `Q`), so a multibyte character arrives one byte per token. A lone `Esc` becomes `ESCAPE` — and so does the `Esc` of a sequence Keystrokes does not know, whose remaining bytes then arrive raw. Tokens feed the `Keyboard`:
+The Client normalizes every keystroke to a token. A key with a [Keystrokes](/manual/CLI/Terminal/Input/Keystrokes/overview/) case arrives by its name — `SPACE`, `ENTER` (for `\r` and `\n`), `TAB`, `BACKSPACE`, the `CTRL_*` controls and the escape sequences of up to 6 bytes (`UP`, `PAGEUP`, `F5`, `SHIFT_TAB`…); any other byte arrives raw (`q`, `a`, `Q`), so a multibyte character arrives one byte per token. A lone `Esc` becomes `ESCAPE` — and so does the `Esc` of a sequence Keystrokes does not know, whose remaining bytes then arrive raw. Tokens feed the `Keyboard`:
 
 ```php
 // One event per keystroke (edge-triggered):
@@ -222,7 +222,7 @@ $Field->clamp($Ship);                        // pin a point into a zone
 
 ## The Snake, Pong and Invaders demos
 
-The platform ships three complete games as exportable projects (`Console/projects/`): the classic **Snake** (arrow steering, hold-to-accelerate), **Pong** vs a simple AI (keystroke-impulse paddle — tap to nudge, hold to stream — and deflection by hit offset) and **Invaders** (a sprite-sheet formation that marches faster as it shrinks — a mutable Timer interval — with a one-shot fire cooldown, Vector-integrated projectiles and Zone collisions) — all with Menu → Play → Over scenes, square-pixel boards fitted and centered to the terminal, and the score on the Statusbar. Play them in the [live showcase](/manual/Console/Game/showcase). A fresh kit already holds them in `projects/Demo/`: start one, or copy it to a new path to build on (see [Console platform](/manual/Console)):
+The platform ships three complete games as exportable projects (`Console/projects/`): the classic **Snake** (arrow steering, hold-to-accelerate), **Pong** vs a simple AI (keystroke-impulse paddle — tap to nudge, hold to stream — and deflection by hit offset) and **Invaders** (a sprite-sheet formation that marches faster as it shrinks — a mutable Timer interval — with a one-shot fire cooldown, Vector-integrated projectiles and Zone collisions) — all with Menu → Play → Over scenes, square-pixel boards fitted and centered to the terminal, and the score on the Statusbar. Play them in the [live showcase](/manual/Console/Game/showcase/). A fresh kit already holds them in `projects/Demo/`: start one, or copy it to a new path to build on (see [Console platform](/manual/Console/overview/)):
 
 ```bash
 php bootgly project Demo/Snake start

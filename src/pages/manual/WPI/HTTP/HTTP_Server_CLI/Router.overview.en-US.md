@@ -102,7 +102,7 @@ It behaves like `route()` with a handler that returns `$Response(body: $body)`:
 - `$middlewares` (and group middlewares from `intercept()`) still run for every request.
 - A static route without middlewares skips the handler call altogether: the stored string is copied straight into the response.
 
-`$body` is the response content itself, fixed when the routes are registered — it is **not** a file path: `serve('/logo', 'statics/logo.png')` answers with the text `statics/logo.png`. To send a file, use [`Response::upload()`](/manual/WPI/HTTP/HTTP_Server_CLI/Response/#upload-files) (download) or [read it in a handler](/manual/WPI/HTTP/HTTP_Server_CLI/Response/#send-file-contents-inline) (inline). For content that changes per request, use `route()`.
+`$body` is the response content itself, fixed when the routes are registered — it is **not** a file path: `serve('/logo', 'statics/logo.png')` answers with the text `statics/logo.png`. To send a file, use [`Response::upload()`](/manual/WPI/HTTP/HTTP_Server_CLI/Response/overview/#upload-files) (download) or [read it in a handler](/manual/WPI/HTTP/HTTP_Server_CLI/Response/overview/#send-file-contents-inline) (inline). For content that changes per request, use `route()`.
 
 ## Route Params
 
@@ -351,7 +351,7 @@ option:
 Browsers send their cookies with every request to your site, so on a site
 that uses a Session the cache serves only cookieless clients. It fits public
 API responses fetched by clients without cookies; for static assets, rely on
-`Cache-Control` and a CDN — see [Static Files](/manual/WPI/HTTP/HTTP_Server_CLI/#static-files).
+`Cache-Control` and a CDN — see [Static Files](/manual/WPI/HTTP/HTTP_Server_CLI/overview/#static-files).
 
 ### Scope and limits
 
@@ -360,7 +360,7 @@ evicted first) and refreshes the `Date` header of stored responses once per
 second. There is no cross-worker sharing: each worker warms its own entry
 within one `TTL` window. The stored bytes of one worker are capped at 64 MiB
 (`HTTP_Server_CLI\Cache::$maxBytes`, set before the server starts), and the
-entries also draw on the worker's [memory budget](/manual/WPI/HTTP/HTTP_Server_CLI/#memory-budget):
+entries also draw on the worker's [memory budget](/manual/WPI/HTTP/HTTP_Server_CLI/overview/#memory-budget):
 at what the allocator spends to keep them, at most a quarter of it — 16 MiB by
 default, so 8 entries of about 1 MiB (each costs a whole 2 MiB chunk) or many
 more small ones. A store that does not fit evicts the oldest entries first; a
@@ -397,7 +397,7 @@ yield $Router->route('/protected/dashboard', function ($Request, $Response) {
 
 When both group and route-level middlewares are present, they are **merged** — group middlewares execute first, then route-level ones, forming a single onion pipeline around the handler.
 
-See [Middlewares](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares) for the full middleware pipeline documentation.
+See [Middlewares](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/overview/) for the full middleware pipeline documentation.
 
 ## Route List
 
@@ -514,7 +514,7 @@ The `Route` class (`Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Route`) exposes the
 |----------|------|-------------|
 | `path` | `string` | The path of the request that matched (`/user/42`), not the route pattern — without the query string or a trailing slash; `/` for the site root, however it is spelled (`/`, `/?q=1`, `//`) |
 | `Params` | `Params` | Route parameters container |
-| `Middlewares` | `array<Middleware>` | The middleware chain folded around the matched route (group entries first, then the route's own), present only while a middleware-bearing dispatch runs — the chain a deferred generation keeps for its `Recovering` boundaries (see [Middlewares](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares)) |
+| `Middlewares` | `array<Middleware>` | The middleware chain folded around the matched route (group entries first, then the route's own), present only while a middleware-bearing dispatch runs — the chain a deferred generation keeps for its `Recovering` boundaries (see [Middlewares](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/overview/)) |
 | `base` | `string` | The request base path (property hook) |
 
 ### Params Object

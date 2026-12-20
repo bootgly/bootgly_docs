@@ -1,3 +1,7 @@
+---
+desc: Demo ao vivo em PHP WebAssembly do componente Grid da CLI do Bootgly — layout de dashboard 2x2 com pesos inspirado no btop.
+---
+
 # Grid
 
 A demo oficial do Grid roda ao vivo abaixo — código real do framework em PHP 8.4 WebAssembly, no seu navegador. Use o botão de código-fonte no terminal para ler o arquivo PHP exato sendo executado.
@@ -12,4 +16,4 @@ Um layout 2×2 com pesos preenchendo o terminal: um graph braille de CPU e um me
 
 Em saída não interativa (pipes, CI) o mesmo código escreve um quadro de cada retângulo de forma plana.
 
-O componente está documentado no [overview do Grid](/manual/CLI/UI/Components/Grid/overview).
+O componente está documentado no [overview do Grid](/manual/CLI/UI/Components/Grid/overview/).

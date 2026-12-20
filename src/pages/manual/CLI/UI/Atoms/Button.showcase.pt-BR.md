@@ -1,3 +1,7 @@
+---
+desc: Demo interativa em PHP WebAssembly do átomo Button da CLI do Bootgly — botões com hover, estados de foco e ações de clique no terminal.
+---
+
 # Button
 
 O demo oficial de Button roda ao vivo abaixo — código real do framework em PHP 8.4 WebAssembly, no seu navegador. Use o botão de source no terminal para ler o arquivo PHP exato sendo executado.
@@ -12,4 +16,4 @@ Mova o mouse sobre os botões para o hover, clique para pressionar — ou Tab pa
 
 Em saída não interativa (pipes, CI) os mesmos botões renderizam de forma plana, em fluxo, com zero códigos de escape.
 
-O componente está documentado no [overview do Button](/manual/CLI/UI/Atoms/Button/overview).
+O componente está documentado no [overview do Button](/manual/CLI/UI/Atoms/Button/overview/).

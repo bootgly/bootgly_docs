@@ -1,3 +1,7 @@
+---
+desc: Live PHP WebAssembly demo of the Bootgly CLI Separator base component — titled full-width divider lines across terminal sections.
+---
+
 # Separator
 
 The official Separator demo runs live below — real framework code on PHP 8.4 WebAssembly, in your browser. Use the source button on the terminal to read the exact PHP file being executed.
@@ -12,4 +16,4 @@ Every line ends on the last column: titles are measured by the columns they show
 
 On non-interactive output (pipes, CI) the same lines render with zero escape codes.
 
-The component is documented in the [Separator overview](/manual/CLI/UI/Base/Separator/overview).
+The component is documented in the [Separator overview](/manual/CLI/UI/Base/Separator/overview/).

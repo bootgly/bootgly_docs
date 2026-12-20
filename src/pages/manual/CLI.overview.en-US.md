@@ -54,4 +54,4 @@ The CLI resolves its execution environment from a few well-known variables:
 
 When the cursor position cannot be queried (no TTY on stdin), components degrade gracefully: `Progress` anchors its rendering with ANSI cursor save/restore instead of absolute positioning, and `Select` renders its options once and returns the default selection when `BOOTGLY_TTY` resolves to false (pipes, CI).
 
-These are the mechanics that power the [live CLI showcase](/manual/CLI/showcase) — every demo there runs the real framework on PHP 8.4 WebAssembly in your browser.
+These are the mechanics that power the [live CLI showcase](/manual/CLI/showcase/) — every demo there runs the real framework on PHP 8.4 WebAssembly in your browser.

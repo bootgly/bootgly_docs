@@ -2,7 +2,7 @@
 
 The `Button` component renders a pressable one-row pill: an icon/emoji, a label, or both — with an optional background, a hover paint that lights the background up as the pointer passes, and a fully generic press trigger (a Closure) that can drive any other component: open a Dialog, feed a Prompt, quit a loop, anything.
 
-It is a **UI Atom** — a primitive with no dependency on other components. A live demo is available in the [showcase](/manual/CLI/UI/Atoms/Button/showcase).
+It is a **UI Atom** — a primitive with no dependency on other components. A live demo is available in the [showcase](/manual/CLI/UI/Atoms/Button/showcase/).
 
 ## Instance
 

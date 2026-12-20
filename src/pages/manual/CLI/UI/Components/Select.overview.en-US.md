@@ -2,7 +2,7 @@
 
 The `Select` component is the "choose and confirm" option list: **↑/↓** aim, **Space** toggles, **Enter** confirms. It selects **one** option by default — radio `●`/`○` marks — or **many** with `multiple` on — checkbox `◼`/`◻` marks. Long lists window around the aim, typing filters the options incrementally, and locked rows stay visible but out of reach.
 
-The rows are windowed and painted by the [Listbox](/manual/CLI/UI/Base/Listbox/overview) engine — its viewport, `↑/↓ N more` markers, right-edge scrollbar and query accent all ride along. State is per instance: two Selects never share a selection.
+The rows are windowed and painted by the [Listbox](/manual/CLI/UI/Base/Listbox/overview/) engine — its viewport, `↑/↓ N more` markers, right-edge scrollbar and query accent all ride along. State is per instance: two Selects never share a selection.
 
 ## Instance
 
@@ -134,7 +134,7 @@ $Select->Listbox->color = '@#Green:';
 
 ## See it live
 
-The official Select demos run in the [live showcase](/manual/CLI/UI/Components/Select/showcase) — real framework code on PHP 8.4 WebAssembly, in your browser, straight from this page.
+The official Select demos run in the [live showcase](/manual/CLI/UI/Components/Select/showcase/) — real framework code on PHP 8.4 WebAssembly, in your browser, straight from this page.
 
 ## Reference
 

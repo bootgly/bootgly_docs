@@ -1,8 +1,8 @@
 # Componente Prompt
 
-O componente `Prompt` fixa uma linha de entrada no rodapé do terminal enquanto o conteúdo rola acima — como Claude Code, Codex ou OpenCode. Por padrão a área de conteúdo é uma banda [Scrollarea](/manual/CLI/UI/Components/Scrollarea/overview) bufferizada: a roda do mouse e `PgUp`/`PgDn` a rolam, a scrollbar da borda direita aceita hover, clique e arrasto, e **`Ctrl+T` alterna o modo seleção** — libera o mouse para a seleção/cópia de texto nativa funcionar, e retoma no próximo toggle. Alternativamente, `buffered = false` troca para o fluxo nativo: o conteúdo entra no scrollback do terminal e tudo que envolve mouse permanece nativo, sem scrollbar interna. `prompting()` entrega cada linha submetida, com histórico `↑`/`↓` e entrada multilinha com `Shift+Enter` (o frame cresce uma linha por quebra). Qualquer símbolo (`/`, `@`, `!`, …) pode abrir um menu de contexto sobre o input — completions com descrições, hints de argumentos, estilização do frame por trigger e modos absorvidos — e `pick()` abre um bottom sheet sobre o rodapé inteiro, no estilo Claude Code. O frame também se re-ancora em resizes do terminal. Em entrada não interativa (pipes, CI) degrada para um loop simples de linhas do stdin — o código consumidor permanece idêntico.
+O componente `Prompt` fixa uma linha de entrada no rodapé do terminal enquanto o conteúdo rola acima — como Claude Code, Codex ou OpenCode. Por padrão a área de conteúdo é uma banda [Scrollarea](/manual/CLI/UI/Components/Scrollarea/overview/) bufferizada: a roda do mouse e `PgUp`/`PgDn` a rolam, a scrollbar da borda direita aceita hover, clique e arrasto, e **`Ctrl+T` alterna o modo seleção** — libera o mouse para a seleção/cópia de texto nativa funcionar, e retoma no próximo toggle. Alternativamente, `buffered = false` troca para o fluxo nativo: o conteúdo entra no scrollback do terminal e tudo que envolve mouse permanece nativo, sem scrollbar interna. `prompting()` entrega cada linha submetida, com histórico `↑`/`↓` e entrada multilinha com `Shift+Enter` (o frame cresce uma linha por quebra). Qualquer símbolo (`/`, `@`, `!`, …) pode abrir um menu de contexto sobre o input — completions com descrições, hints de argumentos, estilização do frame por trigger e modos absorvidos — e `pick()` abre um bottom sheet sobre o rodapé inteiro, no estilo Claude Code. O frame também se re-ancora em resizes do terminal. Em entrada não interativa (pipes, CI) degrada para um loop simples de linhas do stdin — o código consumidor permanece idêntico.
 
-Uma demo ao vivo está disponível no [showcase](/manual/CLI/UX/Components/Prompt/showcase).
+Uma demo ao vivo está disponível no [showcase](/manual/CLI/UX/Components/Prompt/showcase/).
 
 ## Instância
 
@@ -62,7 +62,7 @@ Slots `top`/`bottom` vazios pulam sua linha de texto — o frame encolhe e a reg
 
 ## Rolando o conteúdo
 
-**Banda bufferizada (padrão).** A área de conteúdo é uma banda [Scrollarea](/manual/CLI/UI/Components/Scrollarea/overview) (1000 linhas visuais por padrão; linhas longas quebram): `PgUp`/`PgDn` paginam, a **roda do mouse** rola três linhas por clique e a scrollbar da borda direita é interativa — o cursor destaca no hover e aceita clique e arrasto (clique no trilho salta a visão). Enquanto rolado para cima, novos feeds mantêm a posição; submeter uma linha (ou alcançar a última) gruda a visão de volta no rodapé. O frame de entrada nunca se move.
+**Banda bufferizada (padrão).** A área de conteúdo é uma banda [Scrollarea](/manual/CLI/UI/Components/Scrollarea/overview/) (1000 linhas visuais por padrão; linhas longas quebram): `PgUp`/`PgDn` paginam, a **roda do mouse** rola três linhas por clique e a scrollbar da borda direita é interativa — o cursor destaca no hover e aceita clique e arrasto (clique no trilho salta a visão). Enquanto rolado para cima, novos feeds mantêm a posição; submeter uma linha (ou alcançar a última) gruda a visão de volta no rodapé. O frame de entrada nunca se move.
 
 **Modo seleção (`Ctrl+T`).** O mouse reporting é global por design do terminal — enquanto ligado, a seleção de texto nativa pausa. `Ctrl+T` alterna o modo seleção: o mouse é liberado (um aviso aparece na borda inferior) e selecionar/copiar funciona nativamente — mova, clique e arraste à vontade; digitar continua funcionando e `PgUp`/`PgDn` seguem rolando a banda. `Ctrl+T` de novo retoma o mouse (roda + scrollbar). `Shift` também bypassa o reporting a qualquer momento; use `$Prompt->mouse = false;` para manter o mouse totalmente nativo na sessão inteira.
 
@@ -110,7 +110,7 @@ $Prompt->triggers = [
 ];
 ```
 
-Quando o token sob o cursor começa com um símbolo registrado, um painel de largura total abre rente ao frame do input — um [Listbox](/manual/CLI/UI/Base/Listbox/overview) dentro de uma caixa [Flyout](/manual/CLI/UI/Base/Flyout/overview) — filtrando as opções estáticas por prefixo (uma Closure filtra por conta própria) e acendendo o token digitado dentro de cada match. Uma regra cobre os dois mundos: `/comando` funciona no início do input e `@menção` funciona no meio da frase.
+Quando o token sob o cursor começa com um símbolo registrado, um painel de largura total abre rente ao frame do input — um [Listbox](/manual/CLI/UI/Base/Listbox/overview/) dentro de uma caixa [Flyout](/manual/CLI/UI/Base/Flyout/overview/) — filtrando as opções estáticas por prefixo (uma Closure filtra por conta própria) e acendendo o token digitado dentro de cada match. Uma regra cobre os dois mundos: `/comando` funciona no início do input e `@menção` funciona no meio da frase.
 
 ```text
 ┌──────────────────────────────────────────────────┐
@@ -173,7 +173,7 @@ Enter:send  Shift+Enter:break  Tab:complete  Esc:close
 
 ## Bottom sheet
 
-`pick()` abre um bottom sheet: o [Flyout](/manual/CLI/UI/Base/Flyout/overview) ancorado ao rodapé do terminal, **substituindo o frame do input inteiro** (input, bordas e atalhos ficam cobertos) enquanto um Listbox navega as opções dentro dele — com o hint esmaecido na última linha da tela, no estilo Claude Code. As opções usam a forma dos triggers, então os comandos de um trigger navegam diretamente. Chame-o entre os yields do `prompting()` — num handler de `/help`, tipicamente:
+`pick()` abre um bottom sheet: o [Flyout](/manual/CLI/UI/Base/Flyout/overview/) ancorado ao rodapé do terminal, **substituindo o frame do input inteiro** (input, bordas e atalhos ficam cobertos) enquanto um Listbox navega as opções dentro dele — com o hint esmaecido na última linha da tela, no estilo Claude Code. As opções usam a forma dos triggers, então os comandos de um trigger navegam diretamente. Chame-o entre os yields do `prompting()` — num handler de `/help`, tipicamente:
 
 ```php
 foreach ($Prompt->prompting() as $line) {
@@ -322,7 +322,7 @@ Config. A pintura da tecla de atalho (token de markup) — a ação fica esmaeci
 public private(set) Lines $Lines
 ```
 
-Data. O buffer de entrada multilinha ([Lines](/manual/CLI/Terminal/Input/Lines/overview)) — uma [Line](/manual/CLI/Terminal/Input/Line/overview) por linha, mais o índice da linha ativa e um cursor virtual que percorre o buffer inteiro.
+Data. O buffer de entrada multilinha ([Lines](/manual/CLI/Terminal/Input/Lines/overview/)) — uma [Line](/manual/CLI/Terminal/Input/Line/overview/) por linha, mais o índice da linha ativa e um cursor virtual que percorre o buffer inteiro.
 
 ```php
 public private(set) Scrollarea $Scrollarea
@@ -334,13 +334,13 @@ Data. A banda de conteúdo bufferizada acima do frame — as configs `capacity` 
 public private(set) Flyout $Flyout
 ```
 
-Data. O [Flyout](/manual/CLI/UI/Base/Flyout/overview) que encaixota os menus de trigger e o bottom sheet — com borda, largura total e fundo esmaecido por padrão; re-estilize-o aqui.
+Data. O [Flyout](/manual/CLI/UI/Base/Flyout/overview/) que encaixota os menus de trigger e o bottom sheet — com borda, largura total e fundo esmaecido por padrão; re-estilize-o aqui.
 
 ```php
 public private(set) Listbox $Listbox
 ```
 
-Data. O [Listbox](/manual/CLI/UI/Base/Listbox/overview) dentro dos menus de trigger — viewport 5, tint ciano, scrollbar e navegação circular por padrão; o `blink`, o `viewport` e as pinturas dele são alcançáveis aqui. O bottom sheet navega um clone dele, então a config visual se propaga.
+Data. O [Listbox](/manual/CLI/UI/Base/Listbox/overview/) dentro dos menus de trigger — viewport 5, tint ciano, scrollbar e navegação circular por padrão; o `blink`, o `viewport` e as pinturas dele são alcançáveis aqui. O bottom sheet navega um clone dele, então a config visual se propaga.
 
 ```php
 public private(set) array $entries

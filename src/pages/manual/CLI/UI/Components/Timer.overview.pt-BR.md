@@ -2,7 +2,7 @@
 
 O componente `Timer` renderiza uma contagem regressiva com callback de conclusão. O tempo restante sempre deriva do relógio de parede — nunca de contagem de ticks — então drift de `usleep` nunca o dessincroniza. Quando a contagem chega a zero, a Closure `Handler` dispara exatamente uma vez. Em saída não interativa (pipes, CI) renderiza apenas os frames inicial e final.
 
-Uma demo ao vivo está disponível no [showcase](/manual/CLI/UI/Components/Timer/showcase).
+Uma demo ao vivo está disponível no [showcase](/manual/CLI/UI/Components/Timer/showcase/).
 
 ## Instância
 

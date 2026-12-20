@@ -1,3 +1,7 @@
+---
+desc: Live PHP WebAssembly demo of the Bootgly CLI Timer component — terminal countdown timer with live ticks and completion callback.
+---
+
 # Timer
 
 The official Timer demo runs live below — real framework code on PHP 8.4 WebAssembly, in your browser. Use the source button on the terminal to read the exact PHP file being executed.
@@ -12,4 +16,4 @@ The demo runs a 5-second countdown: the remaining time and the percentage tick i
 
 On non-interactive output (pipes, CI) only the initial and the final frames render — deterministic logs.
 
-The component is documented in the [Timer overview](/manual/CLI/UI/Components/Timer/overview).
+The component is documented in the [Timer overview](/manual/CLI/UI/Components/Timer/overview/).

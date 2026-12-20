@@ -2,7 +2,7 @@
 
 `Separator` draws one full-width horizontal line, with an optional title placed left, centered or right. It separates sections of terminal output — build steps, test groups, report blocks — and is always exactly one row: the line spans the terminal width (80 columns when the terminal reports none) or a width you give, and a title too wide for it is cropped with an ellipsis, never wrapped.
 
-A live demo is available in the [showcase](/manual/CLI/UI/Base/Separator/showcase).
+A live demo is available in the [showcase](/manual/CLI/UI/Base/Separator/showcase/).
 
 ## Instance
 
@@ -57,7 +57,7 @@ When the line leaves an odd column around a centered title, the extra column goe
 
 ## Glyphs
 
-The line takes its glyph from the same border sets as [Frame](/manual/CLI/UI/Base/Frame) — `Borders::Sharp` (the default), `Round`, `Double`, `Heavy`, or `None` for a blank line — or from any string, which repeats as a pattern:
+The line takes its glyph from the same border sets as [Frame](/manual/CLI/UI/Base/Frame/overview/) — `Borders::Sharp` (the default), `Round`, `Double`, `Heavy`, or `None` for a blank line — or from any string, which repeats as a pattern:
 
 ```php
 use Bootgly\CLI\UI\Base\Frame\Borders;

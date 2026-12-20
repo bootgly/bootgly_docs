@@ -201,7 +201,7 @@ segunda chamada retorna o mesmo resource sem alterações. Em requisições HTTP
 `505` (respostas interim/streams sem tamanho são HTTP/1.1+).
 
 `$interval` aceita uma fração de segundo (`0.1` são 100 ms) até um milissegundo — a
-resolução dos [timers recorrentes](/guide/timers) da event loop. Um intervalo zero, negativo
+resolução dos [timers recorrentes](/guide/timers/overview/) da event loop. Um intervalo zero, negativo
 ou não finito significa um segundo; um maior do que a loop consegue agendar
 (`Select::HORIZON`, cerca de 31 anos) nunca vence, então o stream abre e segue aberto sem o
 seu `Tick`. Em uma event loop customizada sem timers recorrentes o

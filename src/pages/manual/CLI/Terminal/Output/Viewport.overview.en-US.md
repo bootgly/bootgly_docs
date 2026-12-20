@@ -59,4 +59,4 @@ On the other hand, scrolling with the mouse allows the user to scroll the Termin
 
 ## See it live
 
-The official Viewport demo runs in the [live showcase](/manual/CLI/Terminal/Output/Viewport/showcase) — real framework code on PHP 8.4 WebAssembly, in your browser, straight from this page.
+The official Viewport demo runs in the [live showcase](/manual/CLI/Terminal/Output/Viewport/showcase/) — real framework code on PHP 8.4 WebAssembly, in your browser, straight from this page.

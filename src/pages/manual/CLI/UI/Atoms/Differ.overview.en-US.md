@@ -2,7 +2,7 @@
 
 The `Differ` component renders the difference between two texts as colored terminal output — unified hunks by default, or side-by-side columns with line numbers and intra-line word highlight. It is powered by the framework's native diff engine (ABI `Differ`: LCS with automatic time/memory strategy selection), with zero third-party dependencies.
 
-It is a **UI Atom** — a primitive with no dependency on other components. A live demo is available in the [showcase](/manual/CLI/UI/Atoms/Differ/showcase).
+It is a **UI Atom** — a primitive with no dependency on other components. A live demo is available in the [showcase](/manual/CLI/UI/Atoms/Differ/showcase/).
 
 ## Instance
 

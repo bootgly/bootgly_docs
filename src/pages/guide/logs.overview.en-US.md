@@ -54,7 +54,7 @@ bootgly logs --project=Demo/HTTP_Server_CLI --since=2h
 bootgly logs --framework
 ```
 
-With the [AccessLog middleware](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares#accesslog) registered, the
+With the [AccessLog middleware](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/overview/#accesslog) registered, the
 `HTTP.Server.CLI.access` channel carries one line per request — status, duration, bytes, request id —
 cancelled requests included; `--level=warning` keeps only the 4xx/5xx lines.
 

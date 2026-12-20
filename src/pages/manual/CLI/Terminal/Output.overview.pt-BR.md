@@ -135,8 +135,8 @@ O `pad()` segue o mesmo contrato. O `write()` é o caminho raw: não renderiza m
 
 ## Veja ao vivo
 
-O demo oficial de Output roda no [showcase ao vivo](/manual/CLI/Terminal/Output/showcase) — código real do framework em PHP 8.4 WebAssembly, no seu navegador, direto desta página.
+O demo oficial de Output roda no [showcase ao vivo](/manual/CLI/Terminal/Output/showcase/) — código real do framework em PHP 8.4 WebAssembly, no seu navegador, direto desta página.
 
 ## Regiões aninhadas
 
-[`Output\Region`](/manual/CLI/Terminal/Output/Region/overview) é um Output que escreve dentro de uma área hospedeira: cada linha carrega um gutter esquerdo pintado e desloca à direita pela largura do gutter. Entregue uma Region a um componente no lugar deste Output e ele renderiza aninhado, sem alteração — o stream de bytes é traduzido em tempo real.
+[`Output\Region`](/manual/CLI/Terminal/Output/Region/overview/) é um Output que escreve dentro de uma área hospedeira: cada linha carrega um gutter esquerdo pintado e desloca à direita pela largura do gutter. Entregue uma Region a um componente no lugar deste Output e ele renderiza aninhado, sem alteração — o stream de bytes é traduzido em tempo real.

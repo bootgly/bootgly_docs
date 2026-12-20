@@ -1,3 +1,7 @@
+---
+desc: Demos interativas em PHP WebAssembly do componente Textbox da CLI do Bootgly — cinco variações de entrada de texto com foco no terminal.
+---
+
 # Textbox
 
 As cinco demos oficiais do Textbox rodam ao vivo abaixo — código real do framework em PHP 8.4 WebAssembly, no seu navegador, **totalmente interativas**. Clique em um terminal para dar o teclado a ele e use o botão de source para ler o arquivo PHP exato em execução.
@@ -42,4 +46,4 @@ Uma busca de componentes sobre opções estáticas (chaves string — a resposta
 Opções estáticas filtram aqui — sem diferenciar maiúsculas, casando em qualquer posição do label. Um `source` é re-consultado com o texto atual a cada edição e filtra por conta própria, então seus resultados são listados exatamente como retornados. O `viewport` limita as linhas visíveis e as bordas cortadas se anunciam com `↑ N more` / `↓ N more`.
 </d-block-terminal>
 
-O componente está documentado no [overview do Textbox](/manual/CLI/UI/Components/Textbox/overview).
+O componente está documentado no [overview do Textbox](/manual/CLI/UI/Components/Textbox/overview/).

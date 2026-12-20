@@ -1,6 +1,6 @@
 # Flyout
 
-`Flyout` is the generic anchored overlay — a delimited region a host opens against its own position: a context menu over an input, a completion panel, a bottom sheet. The content is arbitrary markup set by composition — a [Listbox](/manual/CLI/UI/Base/Listbox/overview) renders choices into it, but anything fits. Living in the `UI/Base` tier, any UI Component may legally mount on it — [Prompt](/manual/CLI/UX/Components/Prompt/overview) opens its trigger menus and its bottom sheet through it.
+`Flyout` is the generic anchored overlay — a delimited region a host opens against its own position: a context menu over an input, a completion panel, a bottom sheet. The content is arbitrary markup set by composition — a [Listbox](/manual/CLI/UI/Base/Listbox/overview/) renders choices into it, but anything fits. Living in the `UI/Base` tier, any UI Component may legally mount on it — [Prompt](/manual/CLI/UX/Components/Prompt/overview/) opens its trigger menus and its bottom sheet through it.
 
 There are two ways to place the block. `RETURN_OUTPUT` composes it as a string for hosts that splice it into their own frame — the placement is the splice point. `WRITE_OUTPUT` paints it **relative to the anchor row** (the cursor row at call time), above or below it, using relative movement only — and `close()` erases it.
 
@@ -31,7 +31,7 @@ Empty content renders nothing and reports a `height` of `0` — that is the clos
 
 ## Bordered box
 
-`bordered` wraps the content in a box and `title` labels it — the box itself is delegated to the [Fieldset](/manual/CLI/UI/Base/Fieldset/overview), and the two border rows count into `height`. `width` picks the inner columns: `null` (default) derives from the widest content line (autowide), `0` spans the full terminal width and `N` fixes the columns. `background` fills the box interior (a `@!color:` markup token, forwarded to the Fieldset):
+`bordered` wraps the content in a box and `title` labels it — the box itself is delegated to the [Fieldset](/manual/CLI/UI/Base/Fieldset/overview/), and the two border rows count into `height`. `width` picks the inner columns: `null` (default) derives from the widest content line (autowide), `0` spans the full terminal width and `N` fixes the columns. `background` fills the box interior (a `@!color:` markup token, forwarded to the Fieldset):
 
 ```php
 $Flyout->bordered = true;

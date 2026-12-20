@@ -1,3 +1,7 @@
+---
+desc: Live PHP WebAssembly demo of the Bootgly CLI Spinner component — animated indeterminate loading indicators during CLI tasks.
+---
+
 # Spinner
 
 The official Spinner demo runs live below — real framework code on PHP 8.4 WebAssembly, in your browser. Use the source button on the terminal to read the exact PHP file being executed.
@@ -32,4 +36,4 @@ Every builtin animation set in sequence — then a pulsed description with a dat
 
 On non-interactive output (pipes, CI) the description prints once and the resolution line closes it — no animation frames, status, tips or effects pollute the logs.
 
-The component is documented in the [Spinner overview](/manual/CLI/UI/Components/Spinner/overview).
+The component is documented in the [Spinner overview](/manual/CLI/UI/Components/Spinner/overview/).

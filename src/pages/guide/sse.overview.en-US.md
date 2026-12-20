@@ -197,7 +197,7 @@ second call returns the same resource untouched. On HTTP/1.0 requests it refuses
 `505` (interim/unbounded streams are HTTP/1.1+).
 
 `$interval` accepts a fraction of a second (`0.1` is 100 ms) down to one millisecond — the
-resolution of the event loop's [recurring timers](/guide/timers). A zero, negative or
+resolution of the event loop's [recurring timers](/guide/timers/overview/). A zero, negative or
 non-finite interval means one second; one longer than the loop can schedule
 (`Select::HORIZON`, about 31 years) never comes due, so the stream opens and stays open
 without its `Tick`. On a custom event loop without recurring timers the

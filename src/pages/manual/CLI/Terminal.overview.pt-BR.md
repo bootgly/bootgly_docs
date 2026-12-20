@@ -16,7 +16,7 @@ $Output = $Terminal->Output;  // tela / stdout
 $Mouse  = $Terminal->Mouse;   // mouse reporting
 ```
 
-Cada parte tem sua própria página no manual: [Input](/manual/CLI/Terminal/Input/overview), [Output](/manual/CLI/Terminal/Output/overview) e [Reporting](/manual/CLI/Terminal/Reporting/overview).
+Cada parte tem sua própria página no manual: [Input](/manual/CLI/Terminal/Input/overview/), [Output](/manual/CLI/Terminal/Output/overview/) e [Reporting](/manual/CLI/Terminal/Reporting/overview/).
 
 ## Tamanho do terminal
 
@@ -38,7 +38,7 @@ A ordem de resolução de cada dimensão é:
 2. `tput cols` / `tput lines`, quando a função `exec` está disponível;
 3. os padrões de `80` colunas × `30` linhas.
 
-Isso torna o tamanho confiável em qualquer runtime: TTYs interativos obtêm o tamanho real via `tput`, enquanto pipes, jobs de CI e runtimes embarcados (como o [showcase ao vivo](/manual/CLI/showcase) rodando em PHP WASM) podem definir o tamanho explicitamente:
+Isso torna o tamanho confiável em qualquer runtime: TTYs interativos obtêm o tamanho real via `tput`, enquanto pipes, jobs de CI e runtimes embarcados (como o [showcase ao vivo](/manual/CLI/showcase/) rodando em PHP WASM) podem definir o tamanho explicitamente:
 
 ```bash :toolbar="true";
 COLUMNS=100 LINES=40 bootgly demo 12
@@ -54,7 +54,7 @@ O `clear()` posiciona o cursor no início e apaga o display — o mesmo que o to
 
 ## Veja ao vivo
 
-Toda capacidade do Terminal documentada nesta seção roda ao vivo no [showcase do CLI](/manual/CLI/showcase) — código real do framework executando em PHP 8.4 WebAssembly no seu navegador.
+Toda capacidade do Terminal documentada nesta seção roda ao vivo no [showcase do CLI](/manual/CLI/showcase/) — código real do framework executando em PHP 8.4 WebAssembly no seu navegador.
 
 ## Reference
 

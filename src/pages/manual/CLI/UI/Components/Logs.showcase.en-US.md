@@ -1,3 +1,7 @@
+---
+desc: Interactive PHP WebAssembly demo of the Bootgly CLI Logs viewer — real-time worker log streaming with filtering and monitor mode.
+---
+
 # Logs
 
 The Logs viewer demo runs live below — real framework code on PHP 8.4 WebAssembly, in your browser, **fully interactive**.
@@ -17,4 +21,4 @@ When the stream settles, **click the terminal** and drive it with the footer key
 `Logs` fed with newline-delimited JSON records via `feed()`, rendered as a full-screen TUI (status bar, filtered log pane, keybindings footer) and driven by `control()` — the same viewer the Monitor mode uses to tail worker logs.
 </d-block-terminal>
 
-Use the source button on the terminal to read the exact PHP file being executed. The component is documented in the [Logs overview](/manual/CLI/UI/Components/Logs/overview).
+Use the source button on the terminal to read the exact PHP file being executed. The component is documented in the [Logs overview](/manual/CLI/UI/Components/Logs/overview/).

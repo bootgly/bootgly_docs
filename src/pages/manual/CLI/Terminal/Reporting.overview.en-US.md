@@ -6,7 +6,7 @@ Every reporter follows the same contract: it is built from the Terminal's `Input
 
 ## Turning a reporter on and off
 
-The first (and currently only) built-in reporter is the [Mouse](/manual/CLI/Terminal/Reporting/Mouse/overview) reporter, available directly on the Terminal:
+The first (and currently only) built-in reporter is the [Mouse](/manual/CLI/Terminal/Reporting/Mouse/overview/) reporter, available directly on the Terminal:
 
 ```php
 use const Bootgly\CLI;
@@ -18,11 +18,11 @@ $Mouse->report(true);   // terminal starts reporting mouse events on stdin
 $Mouse->report(false);  // terminal back to normal
 ```
 
-Higher-level helpers like `Mouse->reporting()` wrap this cycle for you: they enable reporting, decode each event into a [Mousestrokes](/manual/CLI/Terminal/Input/Mousestrokes/overview) case, invoke your callback and restore the terminal when the callback returns `false`.
+Higher-level helpers like `Mouse->reporting()` wrap this cycle for you: they enable reporting, decode each event into a [Mousestrokes](/manual/CLI/Terminal/Input/Mousestrokes/overview/) case, invoke your callback and restore the terminal when the callback returns `false`.
 
 ## See it live
 
-The [Mouse Reporting showcase](/manual/CLI/Terminal/Reporting/Mouse/showcase) runs the real reporter on PHP 8.4 WebAssembly — move, click and scroll over the terminal and watch each event be decoded by PHP.
+The [Mouse Reporting showcase](/manual/CLI/Terminal/Reporting/Mouse/showcase/) runs the real reporter on PHP 8.4 WebAssembly — move, click and scroll over the terminal and watch each event be decoded by PHP.
 
 ## Reference
 

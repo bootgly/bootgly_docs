@@ -1,3 +1,7 @@
+---
+desc: Interactive PHP WebAssembly demo of the Bootgly CLI Wizard UX component — declarative multi-step terminal onboarding flow.
+---
+
 # Wizard
 
 The official Wizard demo runs live below — real framework code on PHP 8.4 WebAssembly, in your browser. Use the source button on the terminal to read the exact PHP file being executed.
@@ -12,4 +16,4 @@ Four steps declared upfront — the timeline stays fixed at the top while each s
 
 On non-interactive output (pipes, CI) the same code appends one plain line per transition.
 
-The component is documented in the [Wizard overview](/manual/CLI/UX/Components/Wizard/overview).
+The component is documented in the [Wizard overview](/manual/CLI/UX/Components/Wizard/overview/).

@@ -1,3 +1,7 @@
+---
+desc: Live PHP WebAssembly demo of Bootgly Terminal Viewport — panning colored screen regions and managing visible terminal bounds.
+---
+
 # Viewport
 
 The Viewport panning demo runs live below — real framework code on PHP 8.4 WebAssembly, in your browser. Use the source button on the terminal to read the exact PHP file being executed.
@@ -10,4 +14,4 @@ A block of colored content lines is written, then the viewport pans **down** (th
 `$Output->Viewport->down(1)` and `up(1)` in animated steps — each call emits one scroll escape (`\e[1S` / `\e[1T`) and the terminal shifts the whole viewport.
 </d-block-terminal>
 
-The class is documented in the [Viewport overview](/manual/CLI/Terminal/Output/Viewport/overview).
+The class is documented in the [Viewport overview](/manual/CLI/Terminal/Output/Viewport/overview/).

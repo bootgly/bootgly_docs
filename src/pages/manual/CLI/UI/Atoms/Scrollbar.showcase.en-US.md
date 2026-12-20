@@ -1,3 +1,7 @@
+---
+desc: Live PHP WebAssembly demo of the Bootgly CLI Scrollbar atom — standalone vertical scrollbar strip tracking viewport offsets.
+---
+
 # Scrollbar
 
 The official Scrollbar demo runs live below — real framework code on PHP 8.4 WebAssembly, in your browser. Use the source button on the terminal to read the exact PHP file being executed.
@@ -12,4 +16,4 @@ Wheel scrolls · hover accents the thumb · click the track to jump · drag the 
 
 On non-interactive output (pipes, CI) the same strip renders its bare glyph rows in flow, with zero escape codes.
 
-The component is documented in the [Scrollbar overview](/manual/CLI/UI/Atoms/Scrollbar/overview).
+The component is documented in the [Scrollbar overview](/manual/CLI/UI/Atoms/Scrollbar/overview/).

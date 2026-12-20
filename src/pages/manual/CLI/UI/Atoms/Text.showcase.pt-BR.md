@@ -1,3 +1,7 @@
+---
+desc: Demo ao vivo em PHP WebAssembly do átomo Text de CLI UI do Bootgly — animações de digitação, fade-in e onda shimmer de cores.
+---
+
 # Text
 
 A demo oficial do Text roda ao vivo abaixo — código real do framework em PHP 8.4 WebAssembly, no seu navegador. Use o botão de source no terminal para ler o arquivo PHP exato em execução.
@@ -12,4 +16,4 @@ A demo encadeia os três efeitos: uma linha typewriter, uma linha com fade-in, e
 
 Em saída não interativa (pipes, CI) todo efeito renderiza apenas o frame final simples.
 
-O componente está documentado no [overview do Text](/manual/CLI/UI/Atoms/Text/overview).
+O componente está documentado no [overview do Text](/manual/CLI/UI/Atoms/Text/overview/).

@@ -42,9 +42,9 @@ return static function (Request $Request, Response $Response, Router $Router) us
 | `/tasks/:id` | PUT, PATCH | `update` |
 | `/tasks/:id` | DELETE     | `delete` |
 
-No form pages here — that's the MVC mapping of [Controllers::map](/manual/Web/App). Per-action middleware is two `map()` calls with `only`/`except`, as above.
+No form pages here — that's the MVC mapping of [Controllers::map](/manual/Web/App/overview/). Per-action middleware is two `map()` calls with `only`/`except`, as above.
 
-The router requires a route set once, when `App->load()` runs, so the JWT strategy is built at boot and every mutation route shares it. An HS256 secret shorter than 32 bytes — an unset `JWT_SECRET` included — makes `new JWT()` throw `InvalidArgumentException`, and the app stops there instead of running with a weak key. The `Demo/Tasks` example project is this route set plus a `POST /auth/token` route that issues a demo token; the guard and its policies are on [Authentication](/manual/WPI/HTTP/HTTP_Server_CLI/Authentication/#jwt-guard).
+The router requires a route set once, when `App->load()` runs, so the JWT strategy is built at boot and every mutation route shares it. An HS256 secret shorter than 32 bytes — an unset `JWT_SECRET` included — makes `new JWT()` throw `InvalidArgumentException`, and the app stops there instead of running with a weak key. The `Demo/Tasks` example project is this route set plus a `POST /auth/token` route that issues a demo token; the guard and its policies are on [Authentication](/manual/WPI/HTTP/HTTP_Server_CLI/Authentication/overview/#jwt-guard).
 
 ## Problems (RFC 9457)
 
@@ -90,7 +90,7 @@ public function delete (Request $Request, Response $Response): Response
 
 ### Validation errors
 
-Extension members carry what the standard ones cannot — the failed rules of a payload, for one. Run a [Validation](/manual/ADI/Validation) on the request fields and hand its `errors` over through `extensions:`:
+Extension members carry what the standard ones cannot — the failed rules of a payload, for one. Run a [Validation](/manual/ADI/Validation/overview/) on the request fields and hand its `errors` over through `extensions:`:
 
 ```php
 use Bootgly\ADI\Validation;
@@ -135,7 +135,7 @@ if ($Result->empty === true) {
 }
 ```
 
-The same call fits anywhere a Response is returned — the `fallback` of the core [Validator](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/#validator) middleware, for one, which otherwise answers a failed rule with plain `application/json`:
+The same call fits anywhere a Response is returned — the `fallback` of the core [Validator](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/overview/#validator) middleware, for one, which otherwise answers a failed rule with plain `application/json`:
 
 ```php
 use Bootgly\ADI\Validation;
@@ -162,7 +162,7 @@ $Payload = new Validator(
 
 Pass `$Payload` in the `middlewares:` of the route that receives that payload: a request that fails a rule gets the same `422` problem as the action above, and the action never runs.
 
-[RateLimit](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/#ratelimit) (`429`) and [CORS](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/#cors) (`403`) already answer `application/problem+json` automatically whenever the client's `Accept` header prefers JSON — keeping `Retry-After`, `X-RateLimit-*`, and `Vary` headers — and keep their default text body (`text/html; charset=UTF-8`) otherwise. When a JSON-only API wants a custom `Problem` regardless of `Accept`, return it directly from `Fallback` (`Fallback: static fn (Request $Request, Response $Response): Response => new Problem(429, detail: '...')->render($Response)`, which works regardless of middleware ordering) — or throw `new Problem(429, detail: '...')` when `Problems` wraps `RateLimit`/`CORS` in the middleware stack, preserving all headers already stamped on `$Response`.
+[RateLimit](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/overview/#ratelimit) (`429`) and [CORS](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/overview/#cors) (`403`) already answer `application/problem+json` automatically whenever the client's `Accept` header prefers JSON — keeping `Retry-After`, `X-RateLimit-*`, and `Vary` headers — and keep their default text body (`text/html; charset=UTF-8`) otherwise. When a JSON-only API wants a custom `Problem` regardless of `Accept`, return it directly from `Fallback` (`Fallback: static fn (Request $Request, Response $Response): Response => new Problem(429, detail: '...')->render($Response)`, which works regardless of middleware ordering) — or throw `new Problem(429, detail: '...')` when `Problems` wraps `RateLimit`/`CORS` in the middleware stack, preserving all headers already stamped on `$Response`.
 
 ## Resources (transformers)
 

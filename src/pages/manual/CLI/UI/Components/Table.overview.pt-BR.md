@@ -153,7 +153,7 @@ foreach ($alignments as $index => $alignment) {
 
 As larguras das colunas ficam guardadas na tabela e só crescem entre as chamadas: renderizar um conjunto de dados mais estreito pela mesma instância mantém a maior medição já feita. Construa uma nova `Table` quando os dados mudarem de formato.
 
-Como o `Output` é injetado, uma tabela pode ser renderizada em qualquer lugar aonde uma stream chegue — um [Frame](/manual/CLI/UI/Base/Frame/overview), um arquivo, `php://memory` para testes — e não somente no terminal:
+Como o `Output` é injetado, uma tabela pode ser renderizada em qualquer lugar aonde uma stream chegue — um [Frame](/manual/CLI/UI/Base/Frame/overview/), um arquivo, `php://memory` para testes — e não somente no terminal:
 
 ```php
 use Bootgly\CLI\Terminal\Output;
@@ -164,7 +164,7 @@ $Table->render();
 
 ## Veja ao vivo
 
-O demo oficial de Table roda no [showcase ao vivo](/manual/CLI/UI/Components/Table/showcase) — código real do framework em PHP 8.4 WebAssembly, no seu navegador, direto desta página.
+O demo oficial de Table roda no [showcase ao vivo](/manual/CLI/UI/Components/Table/showcase/) — código real do framework em PHP 8.4 WebAssembly, no seu navegador, direto desta página.
 
 ## Referência
 

@@ -4,7 +4,7 @@ The Chart family plots values as ANSI text. `Chart` is the abstract base — ser
 
 Sparkline, Bars and Meter render pure strings — no cursor movement, identical on interactive terminals and pipes. Graph additionally streams live: `feed()` slides a value history like a system monitor. The native `bootgly test benchmark` wires Bars to print the opponents' throughput after the marks table.
 
-This family is distinct from the SVG chart used by benchmark reports (`Bootgly\ACI\Tests\Benchmark\Chart`) — these live in the terminal. Live demos are available in the [showcase](/manual/CLI/UI/Components/Charts/showcase).
+This family is distinct from the SVG chart used by benchmark reports (`Bootgly\ACI\Tests\Benchmark\Chart`) — these live in the terminal. Live demos are available in the [showcase](/manual/CLI/UI/Components/Charts/showcase/).
 
 ## Instance
 

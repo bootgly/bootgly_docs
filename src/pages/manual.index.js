@@ -514,6 +514,10 @@ export default {
       icon: 'last_page',
       status: 'done',
       meta: {
+        title: {
+          'en-US': 'HTTP Server Request',
+          'pt-BR': 'Request do Servidor HTTP'
+        },
         description: {
           'en-US': 'Inspect HTTP request data, connection details and URL parts inside Bootgly handlers.',
           'pt-BR': 'Inspecione dados da requisição HTTP, detalhes da conexão e partes da URL dentro dos handlers do Bootgly.'
@@ -536,6 +540,10 @@ export default {
       status: 'done',
       updated: ['v1.4.9', 'v1.5.0'],
       meta: {
+        title: {
+          'en-US': 'HTTP Server Response',
+          'pt-BR': 'Response do Servidor HTTP'
+        },
         description: {
           'en-US': 'Compose HTTP responses with headers, body formats, files and protocol-aware delivery.',
           'pt-BR': 'Monte respostas HTTP com headers, formatos de body, arquivos e entrega consciente do protocolo.'
@@ -603,6 +611,10 @@ export default {
       status: 'done',
       updated: ['v1.4.0', 'v1.4.9'],
       meta: {
+        title: {
+          'en-US': 'HTTP Server Authentication',
+          'pt-BR': 'Autenticação no Servidor HTTP'
+        },
         description: {
           'en-US': 'Protect HTTP Server CLI routes with Basic, Bearer, JWT and Session authentication guards.',
           'pt-BR': 'Proteja rotas do HTTP Server CLI com guards de autenticação Basic, Bearer, JWT e Session.'
@@ -624,6 +636,10 @@ export default {
       icon: 'verified_user',
       status: 'done',
       meta: {
+        title: {
+          'en-US': 'HTTP Server Authorization',
+          'pt-BR': 'Autorização no Servidor HTTP'
+        },
         description: {
           'en-US': 'Require Scope, Role and Policy gates after HTTP authentication succeeds.',
           'pt-BR': 'Exija gates de Scope, Role e Policy depois que a autenticação HTTP passa.'
@@ -693,6 +709,10 @@ export default {
       icon: 'queue',
       status: 'done',
       meta: {
+        title: {
+          'en-US': 'HTTP Server Queues',
+          'pt-BR': 'Filas no Servidor HTTP'
+        },
         description: {
           'en-US': 'Enqueue background jobs from request handlers and process them with a queue worker.',
           'pt-BR': 'Enfileire jobs em background a partir dos route handlers e processe-os com um worker de fila.'
@@ -740,6 +760,10 @@ export default {
       icon: 'last_page',
       status: 'done',
       meta: {
+        title: {
+          'en-US': 'HTTP Client Request',
+          'pt-BR': 'Request do Cliente HTTP'
+        },
         description: {
           'en-US': 'Build outbound HTTP requests with methods, headers, body data and transport options.',
           'pt-BR': 'Monte requisições HTTP de saída com métodos, headers, dados de body e opções de transporte.'
@@ -761,6 +785,10 @@ export default {
       icon: 'first_page',
       status: 'done',
       meta: {
+        title: {
+          'en-US': 'HTTP Client Response',
+          'pt-BR': 'Response do Cliente HTTP'
+        },
         description: {
           'en-US': 'Read outbound HTTP responses, status codes, headers and payloads from Bootgly CLI clients.',
           'pt-BR': 'Leia respostas HTTP de saída, status codes, headers e payloads nos clientes CLI do Bootgly.'
@@ -891,6 +919,10 @@ export default {
       version: 'v0.19.0',
       updated: ['v1.0.0', 'v1.4.9', 'v1.5.0'],
       meta: {
+        title: {
+          'en-US': 'WebSocket Server Authentication',
+          'pt-BR': 'Autenticação no Servidor WebSocket'
+        },
         description: {
           'en-US': 'Authenticate the WebSocket handshake by reusing the HTTP Server CLI auth guards.',
           'pt-BR': 'Autentique o handshake WebSocket reaproveitando os guards de autenticação do HTTP Server CLI.'
@@ -1141,6 +1173,10 @@ export default {
       status: 'done',
       updated: ['v1.3.0', 'v1.5.0'],
       meta: {
+        title: {
+          'en-US': 'Select Event Loop (WPI)',
+          'pt-BR': 'Event Loop Select (WPI)'
+        },
         description: {
           'en-US': 'Handle POSIX signals on the worker event loop: handlers run between callbacks, one per signal, restored on release, with failures reported instead of stopping the loop.',
           'pt-BR': 'Trate sinais POSIX no event loop do worker: handlers rodam entre callbacks, um por sinal, restaurados ao liberar, com falhas reportadas em vez de parar o loop.'
@@ -1593,6 +1629,10 @@ export default {
     config: {
       icon: 'text_fields',
       meta: {
+        title: {
+          'en-US': 'Terminal Output Text (CLI)',
+          'pt-BR': 'Texto de Saída do Terminal (CLI)'
+        },
         description: {
           'en-US': 'Write styled text, clear lines and control output pacing in Bootgly terminal views.',
           'pt-BR': 'Escreva texto estilizado, limpe linhas e controle o ritmo da saída nas views de terminal do Bootgly.'
@@ -1850,6 +1890,10 @@ export default {
       version: 'v0.20.0',
       updated: ['v1.0.0'],
       meta: {
+        title: {
+          'en-US': 'Text Atom (CLI UI)',
+          'pt-BR': 'Átomo Text (CLI UI)'
+        },
         description: {
           'en-US': 'Animate terminal text: typewriter, fade-in and a shimmering color wave.',
           'pt-BR': 'Anime texto no terminal: typewriter, fade-in e uma onda de cor shimmer.'
@@ -2194,6 +2238,10 @@ export default {
       status: 'done',
       version: 'v1.0.0',
       meta: {
+        title: {
+          'en-US': 'Select Component (CLI UI)',
+          'pt-BR': 'Componente Select (CLI UI)'
+        },
         description: {
           'en-US': 'Pick one or many options from a windowed, filterable terminal list.',
           'pt-BR': 'Escolha uma ou várias opções em uma lista de terminal janelada e filtrável.'
@@ -3601,6 +3649,10 @@ export default {
       version: 'v0.15.0',
       updated: ['v0.23.0', 'v0.24.0', 'v1.1.0', 'v1.2.0'],
       meta: {
+        title: {
+          'en-US': 'ADI Validation',
+          'pt-BR': 'Validação (ADI)'
+        },
         description: {
           'en-US': 'The validation engine: run rules against an array, read valid and errors, blank values and implicit rules, every rule runs and nothing is converted, how messages are built and translated, writing a custom rule, and the Condition contract.',
           'pt-BR': 'O motor de validação: executar regras sobre um array, ler valid e errors, valores em branco e regras implícitas, toda regra roda e nada é convertido, como as mensagens são montadas e traduzidas, escrever uma regra customizada e o contrato Condition.'

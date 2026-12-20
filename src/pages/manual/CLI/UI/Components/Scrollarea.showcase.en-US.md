@@ -1,3 +1,7 @@
+---
+desc: Interactive PHP WebAssembly demo of the Bootgly CLI Scrollarea component — scrollable buffered content band inside a terminal viewport.
+---
+
 # Scrollarea
 
 The official Scrollarea demo runs live below — real framework code on PHP 8.4 WebAssembly, in your browser. Use the source button on the terminal to read the exact PHP file being executed.
@@ -12,4 +16,4 @@ Sixty rows are fed into a 12-row band pinned below the header — the view follo
 
 On non-interactive output (pipes, CI) the same code writes the rows plainly.
 
-The component is documented in the [Scrollarea overview](/manual/CLI/UI/Components/Scrollarea/overview).
+The component is documented in the [Scrollarea overview](/manual/CLI/UI/Components/Scrollarea/overview/).

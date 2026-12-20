@@ -1,3 +1,7 @@
+---
+desc: Demo ao vivo em PHP WebAssembly do átomo Statusbar da CLI do Bootgly — barras de status de linha única com segmentos alinhados e atalhos.
+---
+
 # Statusbar
 
 A demo oficial do Statusbar roda ao vivo abaixo — código real do framework em PHP 8.4 WebAssembly, no seu navegador. Use o botão de source no terminal para ler o arquivo PHP exato sendo executado.
@@ -12,4 +16,4 @@ Segmentos à esquerda separados por divisor, segmentos à direita alinhados à b
 
 Em saída não-interativa (pipes, CI) o mesmo render mantém o alinhamento com zero escape codes.
 
-O componente está documentado no [overview do Statusbar](/manual/CLI/UI/Atoms/Statusbar/overview).
+O componente está documentado no [overview do Statusbar](/manual/CLI/UI/Atoms/Statusbar/overview/).

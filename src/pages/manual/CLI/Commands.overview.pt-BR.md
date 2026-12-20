@@ -147,7 +147,7 @@ Os middlewares envolvem o comando em camadas, no modelo onion: o primeiro middle
 
 ## Veja ao vivo
 
-O comando `bootgly demo` — o que alimenta o [showcase do CLI](/manual/CLI/showcase) — é uma subclasse normal de `Command`, exatamente como as dos exemplos acima.
+O comando `bootgly demo` — o que alimenta o [showcase do CLI](/manual/CLI/showcase/) — é uma subclasse normal de `Command`, exatamente como as dos exemplos acima.
 
 ## Reference
 

@@ -1,3 +1,7 @@
+---
+desc: Demo interativa em PHP WebAssembly do componente Tree da CLI do Bootgly — seletor hierárquico no terminal com filhos carregados sob demanda.
+---
+
 # Tree
 
 A demo oficial do Tree roda ao vivo abaixo — código real do framework em PHP 8.4 WebAssembly, no seu navegador. Use o botão de código-fonte no terminal para ler o arquivo PHP exato sendo executado.
@@ -17,4 +21,4 @@ A mesma árvore comanda as duas saídas: um render estático seguro para relató
 
 Em saída não interativa (pipes, CI) o seletor degrada para um único dump estático.
 
-O componente está documentado no [overview do Tree](/manual/CLI/UI/Components/Tree/overview).
+O componente está documentado no [overview do Tree](/manual/CLI/UI/Components/Tree/overview/).

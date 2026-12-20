@@ -176,4 +176,4 @@ while ($working) {
 $Progress->finish(); // forces every track to 100%
 ```
 
-The per-track row is templated by the `track` property (`@description;`, `@bar;`, `@percent;`, `@current;`, `@total;` tokens). Without track Bars, the classic single-bar template renders — existing code is untouched. A live multi-bar demo is in the [showcase](/manual/CLI/UI/Components/Progress/showcase).
+The per-track row is templated by the `track` property (`@description;`, `@bar;`, `@percent;`, `@current;`, `@total;` tokens). Without track Bars, the classic single-bar template renders — existing code is untouched. A live multi-bar demo is in the [showcase](/manual/CLI/UI/Components/Progress/showcase/).

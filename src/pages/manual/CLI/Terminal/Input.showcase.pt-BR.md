@@ -1,3 +1,7 @@
+---
+desc: Exemplos práticos em PHP de leitura de entrada no terminal com Bootgly CLI Input, incluindo prompts interativos e streams.
+---
+
 # Terminal Input - showcase
 
 Aqui você encontra exemplos de uso da classe `Input` do `Terminal`.

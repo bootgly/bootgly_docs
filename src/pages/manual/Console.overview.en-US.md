@@ -1,8 +1,8 @@
 # Console Platform
 
-The Console platform (`bootgly/bootgly-console`) is Bootgly's **opinionated TUI layer** over the CLI interface: an application shell for full-screen terminal apps ([App](/manual/Console/App)) and a module for terminal games ([Game](/manual/Console/Game)).
+The Console platform (`bootgly/bootgly-console`) is Bootgly's **opinionated TUI layer** over the CLI interface: an application shell for full-screen terminal apps ([App](/manual/Console/App/overview/)) and a module for terminal games ([Game](/manual/Console/Game/overview/)).
 
-The starter kit tracks it, like Web, as a git submodule. A fresh kit sets every platform up without asking (`--platform=` narrows that first run); afterwards, a run only adds the platforms `--platform=` names — a platform you removed stays removed (see [Getting started](/guide/getting-started)).
+The starter kit tracks it, like Web, as a git submodule. A fresh kit sets every platform up without asking (`--platform=` narrows that first run); afterwards, a run only adds the platforms `--platform=` names — a platform you removed stays removed (see [Getting started](/guide/getting-started/overview/)).
 
 ## Installing the platform
 
@@ -107,7 +107,7 @@ The copy renames only its signature file: its classes still declare `Demo\Snake\
 
 ## Headless runs
 
-Interactivity is decided once, at boot, by `BOOTGLY_TTY`: true when **STDIN** is a terminal. Piping the output (`| head`) does not change it — the TUI still takes over the terminal. Set `BOOTGLY_TTY=0` to force a headless run: an [App](/manual/Console/App) renders one frame and returns, a [Game](/manual/Console/Game) runs one tick and draws one frame, and the command exits — the smoke test for scripts, CI and AI agents:
+Interactivity is decided once, at boot, by `BOOTGLY_TTY`: true when **STDIN** is a terminal. Piping the output (`| head`) does not change it — the TUI still takes over the terminal. Set `BOOTGLY_TTY=0` to force a headless run: an [App](/manual/Console/App/overview/) renders one frame and returns, a [Game](/manual/Console/Game/overview/) runs one tick and draws one frame, and the command exits — the smoke test for scripts, CI and AI agents:
 
 ```bash :toolbar="true";
 BOOTGLY_TTY=0 php bootgly project Demo/Snake start | head -40

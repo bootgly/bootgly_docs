@@ -6,7 +6,7 @@ Todo reporter segue o mesmo contrato: é construído a partir do `Input` e do `O
 
 ## Ligando e desligando um reporter
 
-O primeiro (e por enquanto único) reporter embutido é o reporter de [Mouse](/manual/CLI/Terminal/Reporting/Mouse/overview), disponível diretamente no Terminal:
+O primeiro (e por enquanto único) reporter embutido é o reporter de [Mouse](/manual/CLI/Terminal/Reporting/Mouse/overview/), disponível diretamente no Terminal:
 
 ```php
 use const Bootgly\CLI;
@@ -18,11 +18,11 @@ $Mouse->report(true);   // o terminal passa a reportar eventos de mouse no stdin
 $Mouse->report(false);  // terminal de volta ao normal
 ```
 
-Helpers de mais alto nível como o `Mouse->reporting()` encapsulam esse ciclo para você: habilitam o reporting, decodificam cada evento em um case de [Mousestrokes](/manual/CLI/Terminal/Input/Mousestrokes/overview), invocam seu callback e restauram o terminal quando o callback retorna `false`.
+Helpers de mais alto nível como o `Mouse->reporting()` encapsulam esse ciclo para você: habilitam o reporting, decodificam cada evento em um case de [Mousestrokes](/manual/CLI/Terminal/Input/Mousestrokes/overview/), invocam seu callback e restauram o terminal quando o callback retorna `false`.
 
 ## Veja ao vivo
 
-O [showcase de Mouse Reporting](/manual/CLI/Terminal/Reporting/Mouse/showcase) executa o reporter real em PHP 8.4 WebAssembly — mova, clique e role sobre o terminal e veja cada evento ser decodificado pelo PHP.
+O [showcase de Mouse Reporting](/manual/CLI/Terminal/Reporting/Mouse/showcase/) executa o reporter real em PHP 8.4 WebAssembly — mova, clique e role sobre o terminal e veja cada evento ser decodificado pelo PHP.
 
 ## Reference
 

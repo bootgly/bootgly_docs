@@ -1,12 +1,12 @@
 # Lines
 
-`Lines` é o motor de edição multilinha: uma [Line](/manual/CLI/Terminal/Input/Line/overview) por linha, mais o índice da linha sendo editada. Como a `Line`, ele é **estado puro** — sem I/O de stream, sem janelamento, sem decisões de renderização. Você é dono do laço de leitura, você decide qual tecla submete, e você renderiza as linhas.
+`Lines` é o motor de edição multilinha: uma [Line](/manual/CLI/Terminal/Input/Line/overview/) por linha, mais o índice da linha sendo editada. Como a `Line`, ele é **estado puro** — sem I/O de stream, sem janelamento, sem decisões de renderização. Você é dono do laço de leitura, você decide qual tecla submete, e você renderiza as linhas.
 
-É ele que sustenta o [Textarea](/manual/CLI/UI/Components/Textarea/overview) e a entrada multilinha do [Prompt](/manual/CLI/UX/Components/Prompt/overview).
+É ele que sustenta o [Textarea](/manual/CLI/UI/Components/Textarea/overview/) e a entrada multilinha do [Prompt](/manual/CLI/UX/Components/Prompt/overview/).
 
 ## Editando através das linhas
 
-Crie, entregue o que o [`listen()`](/manual/CLI/Terminal/Input/overview) devolver, e leia o valor de volta:
+Crie, entregue o que o [`listen()`](/manual/CLI/Terminal/Input/overview/) devolver, e leia o valor de volta:
 
 ```php
 use const Bootgly\CLI;

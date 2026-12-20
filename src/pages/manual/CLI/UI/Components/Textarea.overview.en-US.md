@@ -2,7 +2,7 @@
 
 The `Textarea` component edits multiline text in the terminal: Enter breaks lines, arrows navigate (wrapping at line edges), and **Ctrl+D submits**. The visible rows window slides with the cursor. On non-interactive input (pipes, CI) it reads stdin lines until EOF — heredoc-style, deterministic.
 
-A live demo is available in the [showcase](/manual/CLI/UI/Components/Textarea/showcase).
+A live demo is available in the [showcase](/manual/CLI/UI/Components/Textarea/showcase/).
 
 ## Instance
 
@@ -42,7 +42,7 @@ While editing, the whole line-editing vocabulary works on the active row — the
 | `Enter` | break the row at the cursor |
 | **`Ctrl+D`** | **submit** |
 
-The editing state lives in `Textarea->Lines`, a [Lines](/manual/CLI/Terminal/Input/Lines/overview) buffer holding one [Line](/manual/CLI/Terminal/Input/Line/overview) per row. The `lines`, `row` and `column` properties are read-only views over that buffer, so the edited content can be inspected at any time:
+The editing state lives in `Textarea->Lines`, a [Lines](/manual/CLI/Terminal/Input/Lines/overview/) buffer holding one [Line](/manual/CLI/Terminal/Input/Line/overview/) per row. The `lines`, `row` and `column` properties are read-only views over that buffer, so the edited content can be inspected at any time:
 
 ```php
 $Textarea->ask();
@@ -80,7 +80,7 @@ Config. Visible rows — the window slides with the cursor; a dim `↓ N more` i
 public private(set) Lines $Lines
 ```
 
-Data (read-only). The multiline buffer ([Lines](/manual/CLI/Terminal/Input/Lines/overview)) — one [Line](/manual/CLI/Terminal/Input/Line/overview) per row — holding the whole editing state.
+Data (read-only). The multiline buffer ([Lines](/manual/CLI/Terminal/Input/Lines/overview/)) — one [Line](/manual/CLI/Terminal/Input/Line/overview/) per row — holding the whole editing state.
 
 ```php
 public array $lines { get; }

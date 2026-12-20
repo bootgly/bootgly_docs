@@ -198,6 +198,10 @@ export default {
       version: 'v1.0.0',
       updated: ['v1.0.10', 'v1.1.0', 'v1.3.0'],
       meta: {
+        title: {
+          'en-US': 'Authentication Guide',
+          'pt-BR': 'Guia de Autenticação'
+        },
         description: {
           'en-US': 'Session/cookie authentication scaffolding: registration, e-mail verification, login + remember-me and password reset — argon2id + single-use selector/verifier tokens.',
           'pt-BR': 'Scaffolding de autenticação por sessão/cookie: registro, verificação de e-mail, login + remember-me e redefinição de senha — argon2id + tokens selector/verifier de uso único.'
@@ -224,6 +228,10 @@ export default {
       icon: 'verified_user',
       status: 'done',
       meta: {
+        title: {
+          'en-US': 'Authorization Guide',
+          'pt-BR': 'Guia de Autorização'
+        },
         description: {
           'en-US': 'Protect HTTP routes with Scope, Role, Policy and persisted RBAC authorization in Bootgly.',
           'pt-BR': 'Proteja rotas HTTP com Authorization por Scope, Role, Policy e RBAC persistido no Bootgly.'
@@ -503,6 +511,10 @@ export default {
       version: 'v0.17.0',
       updated: ['v0.19.0', 'v1.0.0', 'v1.1.0', 'v1.4.0', 'v1.5.0'],
       meta: {
+        title: {
+          'en-US': 'Queues Guide',
+          'pt-BR': 'Guia de Filas'
+        },
         description: {
           'en-US': 'Enqueue background jobs and run supervised multi-worker consumers — File, Redis and Sync test drivers, memory recycle, stop-when-empty, retry/backoff, dead-letter and lifecycle events.',
           'pt-BR': 'Enfileire jobs em background e rode workers supervisionados — drivers File, Redis e Sync para testes, reciclagem por memória, stop-when-empty, retry/backoff, dead-letter e eventos de ciclo de vida.'
@@ -835,6 +847,10 @@ export default {
       version: 'v0.15.0',
       updated: ['v0.23.0', 'v1.0.0', 'v1.0.6', 'v1.0.12', 'v1.1.0', 'v1.2.0'],
       meta: {
+        title: {
+          'en-US': 'Validation Guide',
+          'pt-BR': 'Guia de Validação'
+        },
         description: {
           'en-US': 'Standalone data validation with composable rule objects — the same rules validate HTTP requests, CLI input, jobs and seeders.',
           'pt-BR': 'Validação de dados standalone com objetos de regra componíveis — as mesmas regras validam requisições HTTP, input de CLI, jobs e seeders.'

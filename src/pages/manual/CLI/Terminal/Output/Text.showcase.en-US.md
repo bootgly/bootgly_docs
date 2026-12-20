@@ -1,3 +1,7 @@
+---
+desc: Live PHP WebAssembly demos of Bootgly Terminal Output Text — ANSI styling, colors, formatting and paced terminal writing.
+---
+
 # Class `Text`
 
 The official Text output demos run live below — real framework code on PHP 8.4 WebAssembly, in your browser.

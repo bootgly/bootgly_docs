@@ -109,7 +109,7 @@ The help overlay and the palette show each binding's keys as bound: a `Keystroke
 
 ## Chrome widgets
 
-The status row and the toast stack ARE the core components — the App composes the [Statusbar Atom](/manual/CLI/UI/Atoms/Statusbar) on the last row and merges the [Toasts](/manual/CLI/UX/Components/Toasts) stack through its `overlay()` seam (bordered boxes, screen positions, `Alert\Type` severity):
+The status row and the toast stack ARE the core components — the App composes the [Statusbar Atom](/manual/CLI/UI/Atoms/Statusbar/overview/) on the last row and merges the [Toasts](/manual/CLI/UX/Components/Toasts/overview/) stack through its `overlay()` seam (bordered boxes, screen positions, `Alert\Type` severity):
 
 ```php
 use Bootgly\CLI\UI\Components\Alert\Type;
@@ -125,7 +125,7 @@ The **Palette** (`Ctrl+P`) searches the labels of the **global** keymaps (`$App-
 
 ## A log pane with Tail
 
-`Console\App\Tail` is the core [Logs](/manual/CLI/UI/Components/Logs) pager — level, channel and text filters, pause and scroll, detail view — bound to a pull source: `follow()` takes a `function (): string|false` that returns the next chunk of newline-delimited JSON records (the lines the File log handler writes; `false` or `''` means drained for now), and `pull()` drains it into the pager.
+`Console\App\Tail` is the core [Logs](/manual/CLI/UI/Components/Logs/overview/) pager — level, channel and text filters, pause and scroll, detail view — bound to a pull source: `follow()` takes a `function (): string|false` that returns the next chunk of newline-delimited JSON records (the lines the File log handler writes; `false` or `''` means drained for now), and `pull()` drains it into the pager.
 
 The App has no slot for it. `render()` returns nothing — it writes a whole frame to the Tail's own `Output` — and the App never hands it a key. To show it on a screen, give it an in-memory `Output`, render it from the view and return what it wrote; to drive it, bind the keys you want on that screen and pass them to `control()`:
 
@@ -171,7 +171,7 @@ The core `Bootgly\CLI\UX\Components\Tail` is a different component: a full-scree
 
 ## Core widgets as screen content
 
-Any non-interactive core widget renders straight into a view — `RETURN_OUTPUT` hands the string to the frame. Help screens in [Markdown](/manual/CLI/UI/Components/Markdown), state dumps with the [Dumper](/manual/CLI/UI/Atoms/Dumper), banners with [Figlet](/manual/CLI/UI/Atoms/Figlet), code views with the [Highlighter](/manual/CLI/UI/Atoms/Highlighter), tables and charts — no glue needed:
+Any non-interactive core widget renders straight into a view — `RETURN_OUTPUT` hands the string to the frame. Help screens in [Markdown](/manual/CLI/UI/Components/Markdown/overview/), state dumps with the [Dumper](/manual/CLI/UI/Atoms/Dumper/overview/), banners with [Figlet](/manual/CLI/UI/Atoms/Figlet/overview/), code views with the [Highlighter](/manual/CLI/UI/Atoms/Highlighter/overview/), tables and charts — no glue needed:
 
 ```php
 // screens/State.php
@@ -239,7 +239,7 @@ $frame = (string) stream_get_contents($App->Output->stream, null, 0);
 
 ## Behavior notes
 
-- **Headless runs**: interactivity comes from `BOOTGLY_TTY` — true when STDIN is a terminal; `BOOTGLY_TTY=0` forces a headless run (see [Console platform](/manual/Console)). Headless, `boot()` only installs the default bindings and `run()` renders a single frame and returns — deterministic, the smoke test for scripts, CI and agents. Piping only the output (`| head`) still takes over the terminal.
+- **Headless runs**: interactivity comes from `BOOTGLY_TTY` — true when STDIN is a terminal; `BOOTGLY_TTY=0` forces a headless run (see [Console platform](/manual/Console/overview/)). Headless, `boot()` only installs the default bindings and `run()` renders a single frame and returns — deterministic, the smoke test for scripts, CI and agents. Piping only the output (`| head`) still takes over the terminal.
 - **One key per frame**, dispatched in order: active Palette → help overlay (any key dismisses it, and is consumed) → current Screen keymaps → global keymaps. A key no binding takes is dropped.
 - **Exit**: `run()` restores the terminal when its loop ends — after `quit()` or when the screen stack empties. With `pcntl`, `Ctrl+C` and `SIGTERM` exit through the shutdown restore armed by `boot()`.
 - **Resizes** (with `pcntl`): `boot()` follows `SIGWINCH` into `Terminal::$columns`/`$lines`/`$width`/`$height`, and the next frame fits the new size.
@@ -453,7 +453,7 @@ Chord window in milliseconds: a pending chord expires when its next key comes la
 
 ### Statusbar and Toasts
 
-The status row and the toast stack are the CORE components, composed by the App pinned to `RETURN_OUTPUT` — see the [Statusbar Atom](/manual/CLI/UI/Atoms/Statusbar) and [Toasts](/manual/CLI/UX/Components/Toasts) references. The App merges the toast boxes through `Toasts::overlay()` (absolute 1-based rows) and relies on `add()`'s plain classified streaming on non-interactive output.
+The status row and the toast stack are the CORE components, composed by the App pinned to `RETURN_OUTPUT` — see the [Statusbar Atom](/manual/CLI/UI/Atoms/Statusbar/overview/) and [Toasts](/manual/CLI/UX/Components/Toasts/overview/) references. The App merges the toast boxes through `Toasts::overlay()` (absolute 1-based rows) and relies on `add()`'s plain classified streaming on non-interactive output.
 
 ### Console\App\Palette
 
@@ -567,4 +567,4 @@ public int $rows = 0;
 
 The frame height in rows — `0` takes the terminal height; the record pane is two rows shorter (header and footer).
 
-Like the core pager, it exposes the buffered `$Records`, its filters — `$level`, `$channels`, `$search` — and its view state — `$paused`, `$searching`, `$cursor` and `$Detail`; see the [Logs](/manual/CLI/UI/Components/Logs) reference.
+Like the core pager, it exposes the buffered `$Records`, its filters — `$level`, `$channels`, `$search` — and its view state — `$paused`, `$searching`, `$cursor` and `$Detail`; see the [Logs](/manual/CLI/UI/Components/Logs/overview/) reference.

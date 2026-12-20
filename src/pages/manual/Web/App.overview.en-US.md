@@ -78,7 +78,7 @@ $App->configure(new Configs(
 
 A worker that reaches its limit answers the request in hand and finishes what is in flight, while the master forks its replacement at once — the slot never goes without a worker. `maxMemory` takes bytes or a size such as `'512M'`, and must lie between the memory a worker starts with and PHP's `memory_limit`: `start()` refuses to start otherwise, so raise `memory_limit` in `php.ini` first. A negative value, a `jitter` outside `0`–`1` or a size that does not parse throws `InvalidArgumentException` at `new Configs`.
 
-Two more worker bounds travel the same way: `headroom` (`32` by default) keeps that many selector entries of each worker free for its own database, KV and HTTP-client waits, and `maxWorkerPendingBytes` (64 MiB by default) is the memory budget that unfinished request bodies, the route cache and pending output share in each worker. Their full semantics are on the HTTP Server page: [Worker recycling](/manual/WPI/HTTP/HTTP_Server_CLI/#worker-recycling), [Connection limits](/manual/WPI/HTTP/HTTP_Server_CLI/#connection-limits) and [Memory budget](/manual/WPI/HTTP/HTTP_Server_CLI/#memory-budget).
+Two more worker bounds travel the same way: `headroom` (`32` by default) keeps that many selector entries of each worker free for its own database, KV and HTTP-client waits, and `maxWorkerPendingBytes` (64 MiB by default) is the memory budget that unfinished request bodies, the route cache and pending output share in each worker. Their full semantics are on the HTTP Server page: [Worker recycling](/manual/WPI/HTTP/HTTP_Server_CLI/overview/#worker-recycling), [Connection limits](/manual/WPI/HTTP/HTTP_Server_CLI/overview/#connection-limits) and [Memory budget](/manual/WPI/HTTP/HTTP_Server_CLI/overview/#memory-budget).
 
 ## Controllers
 
@@ -182,7 +182,7 @@ These rules hold on every request: the file is read through the one handle the c
 
 The one public dot-directory is `.well-known/` ([RFC 8615](https://www.rfc-editor.org/rfc/rfc8615)), as the first segment only: `/statics/.well-known/security.txt` and `/statics/.well-known/assetlinks.json` are served, while a dotfile below it (`/.well-known/.env`) and a nested `a/.well-known/` stay refused. Other server-side leftovers — `.inc` includes, `.bak` copies, editor swap files — are served like any other unknown extension: keeping them out of the public folder is the deployer's call.
 
-`Statics` caches eligible assets (up to `maxFileSize`, 512 KiB by default) in a bounded per-worker LRU memory cache (`maxMemory`, 16 MiB by default) and reads larger files on demand — right for stylesheets, scripts, images and fonts, wrong for video or multi-megabyte downloads (use `Response->upload()` or a CDN). Add `middlewares: [new ETag, new Compression]` for `304` revalidation and gzip; [Static Files](/manual/WPI/HTTP/HTTP_Server_CLI/#static-files) in the HTTP Server CLI manual walks through the setup and the production trade-offs.
+`Statics` caches eligible assets (up to `maxFileSize`, 512 KiB by default) in a bounded per-worker LRU memory cache (`maxMemory`, 16 MiB by default) and reads larger files on demand — right for stylesheets, scripts, images and fonts, wrong for video or multi-megabyte downloads (use `Response->upload()` or a CDN). Add `middlewares: [new ETag, new Compression]` for `304` revalidation and gzip; [Static Files](/manual/WPI/HTTP/HTTP_Server_CLI/overview/#static-files) in the HTTP Server CLI manual walks through the setup and the production trade-offs.
 
 ### Pre-compressed assets
 
@@ -505,7 +505,7 @@ Extends `HTTP_Server_CLI\Configs` and carries every one of its options — the w
 | `secure` | `null\|array` | `null` | Secure SSL/TLS stream context options; switches the scheme to `https://`. Mutually exclusive with `AutoTLS`. |
 | `user` | `null\|string` | `null` | POSIX user name to demote the process to after binding. |
 | `group` | `null\|string` | `null` | POSIX group name to demote the process to after binding. |
-| `AutoTLS` | `null\|AutoTLS` | `null` | Automatic HTTPS via Let's Encrypt (ACME). Mutually exclusive with `secure`. See the [Auto-TLS](/guide/auto-tls) guide. |
+| `AutoTLS` | `null\|AutoTLS` | `null` | Automatic HTTPS via Let's Encrypt (ACME). Mutually exclusive with `secure`. See the [Auto-TLS](/guide/auto-tls/overview/) guide. |
 | `protocols` | `null\|Protocols` | `null` (= `Protocols::Auto`) | Served HTTP protocol mode (`Protocols::Auto`, `Protocols::HTTP1`, or `Protocols::HTTP2`). |
 | `enableHTTP2` | `null\|bool` | `null` | Deprecated (`1.5.0`, removed in `2.0.0`): use `protocols`. `false` maps to `Protocols::HTTP1`; passing both throws `InvalidArgumentException`. |
 | `health` | `null\|string` | `'/health'` | Built-in health-check endpoint, answered before any middleware. `null` disables it. |
@@ -518,14 +518,14 @@ Extends `HTTP_Server_CLI\Configs` and carries every one of its options — the w
 | `jitter` | `float` | `0.1` | Spread of each worker's own limit around `maxRequests` (`0.1` = ±10%), so workers do not recycle together; from `0` to `1`. |
 | `maxMemory` | `int\|string` | `0` | Real memory (`memory_get_usage(true)`) past which a worker recycles — bytes, or a size such as `'512M'`. Must lie between what a worker starts with and `memory_limit`, or `start()` refuses to start; `0` keeps it off. |
 | `collectors` | `bool` | `false` | Transport and event-loop-lag metrics in each worker; implied by `metrics`. |
-| `metrics` | `null\|string` | `null` | Built-in metrics endpoint path (e.g. `'/metrics'`), answered before any middleware with every worker's metrics in Prometheus text, to the scrapers `Access` allows. `null` keeps it off. See the [HTTP server](/manual/WPI/HTTP/HTTP_Server_CLI/) manual. |
+| `metrics` | `null\|string` | `null` | Built-in metrics endpoint path (e.g. `'/metrics'`), answered before any middleware with every worker's metrics in Prometheus text, to the scrapers `Access` allows. `null` keeps it off. See the [HTTP server](/manual/WPI/HTTP/HTTP_Server_CLI/overview/) manual. |
 | `Access` | `null\|Access` | `null` (= loopback, no token) | Who may scrape `metrics` — socket peers and an optional Bearer token. Only with `metrics`. |
-| `Listeners` | `list<Listener>` | `[]` | Additional HTTP listeners (`Bootgly\WPI\Nodes\HTTP_Server_CLI\Configs\Listener`) served under the same master and worker pool (plain, TLS, `AutoTLS`, and per-listener `Protocols`). See [Multiple listeners](/manual/WPI/HTTP/HTTP_Server_CLI/#multiple-listeners). |
+| `Listeners` | `list<Listener>` | `[]` | Additional HTTP listeners (`Bootgly\WPI\Nodes\HTTP_Server_CLI\Configs\Listener`) served under the same master and worker pool (plain, TLS, `AutoTLS`, and per-listener `Protocols`). See [Multiple listeners](/manual/WPI/HTTP/HTTP_Server_CLI/overview/#multiple-listeners). |
 | `Middlewares` | `null\|array<int,Middleware>` | `null` | Replaces the default middleware stack wholesale; `null` keeps it. |
 | `Resources` | `null\|array<string,Closure>` | `null` | Extra response resources (name => factory), merged with the automatic Database/KV — explicit entries win. |
 | `deferredTimeout` | `null\|int\|float` | `null` (= server default) | Seconds a deferred response may take before it is cancelled. |
 
-The server options are the same as the node's — their full semantics are on the [HTTP Server](/manual/WPI/HTTP/HTTP_Server_CLI/) page.
+The server options are the same as the node's — their full semantics are on the [HTTP Server](/manual/WPI/HTTP/HTTP_Server_CLI/overview/) page.
 
 ### Web\App\Controller
 

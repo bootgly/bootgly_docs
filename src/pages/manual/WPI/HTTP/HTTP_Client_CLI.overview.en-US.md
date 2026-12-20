@@ -361,7 +361,7 @@ $Client->Redirection = static fn (string $host, int $port, bool $secure): bool =
 ```
 
 `pin()` installs the policy that keeps the client on the origin it is configured for — the exact
-scheme, host and port. It is what the embedded [HTTP response resource](/manual/WPI/HTTP/HTTP_Server_CLI/Response/Resources/) applies by default:
+scheme, host and port. It is what the embedded [HTTP response resource](/manual/WPI/HTTP/HTTP_Server_CLI/Response/Resources/overview/) applies by default:
 
 ```php
 $Client->pin();
@@ -423,7 +423,7 @@ Event-driven mode is per instance too, and it is exclusive with reactor adoption
 
 ## Dialing a name
 
-The client dials an address, never a name: it resolves `host` through the [`DNS_Client_CLI`](/manual/WPI/DNS/DNS_Client_CLI/) node and connects to what comes back. The name itself stays everywhere else — the `Host:` header (`:authority` on HTTP/2), redirects, and TLS: the server name sent (SNI) and the name the certificate must carry are `host`, not the address. An IP literal — `192.0.2.10`, `[2001:db8::1]` or a bare `2001:db8::1` — is dialed as given, with no lookup.
+The client dials an address, never a name: it resolves `host` through the [`DNS_Client_CLI`](/manual/WPI/DNS/DNS_Client_CLI/overview/) node and connects to what comes back. The name itself stays everywhere else — the `Host:` header (`:authority` on HTTP/2), redirects, and TLS: the server name sent (SNI) and the name the certificate must carry are `host`, not the address. An IP literal — `192.0.2.10`, `[2001:db8::1]` or a bare `2001:db8::1` — is dialed as given, with no lookup.
 
 ```php
 $Client->configure(new Configs(host: 'api.example.com', port: 443, secure: []));
@@ -442,7 +442,7 @@ One `connectTimeout` covers the whole dial, lookup included: it is taken before 
 
 On a worker, inside `defer()`, the lookup parks like the rest of the dial (see [What parks](#what-parks)). Anywhere else the lookup asks the system resolver — the answer PHP's own dial would get — and blocks, as the dial always did. Off a worker, a name the system resolver did not resolve is asked again on the next dial; on a worker its failure is kept for 5 seconds, so a name that does not resolve does not block every request.
 
-The lookup is the client's `$Resolution` closure, inherited from [`TCP_Client_CLI`](/manual/WPI/TCP/TCP_Client_CLI/#dialing-a-name), where its contract is described. Setting it to `null` dials the name the way PHP does: a blocking lookup, and only its first address.
+The lookup is the client's `$Resolution` closure, inherited from [`TCP_Client_CLI`](/manual/WPI/TCP/TCP_Client_CLI/overview/#dialing-a-name), where its contract is described. Setting it to `null` dials the name the way PHP does: a blocking lookup, and only its first address.
 
 ## Timeouts
 
@@ -613,7 +613,7 @@ return $Response->defer(function (Response $Response) {
 
 If a throw cuts that park — the deferral `Timeout`, say — `drain()` still ends batch mode on its way out, so a job that catches it can keep using the client. The interrupted batch's requests stay pending: the next `request()` or `drain()` waits for them too, unless `abort()` drops them first.
 
-The dial parks too, from the name on: the host name is resolved by the [`DNS_Client_CLI`](/manual/WPI/DNS/DNS_Client_CLI/) node on the worker's loop, then opening the connection parks on write readiness and the TLS handshake parks on read readiness, in 1-second slices bounded by the dial deadline. So a slow nameserver, or an unreachable or silent upstream, costs the worker nothing but a query and a dialing socket — the reactor keeps ticking and the other connections keep being served. How the name's addresses are tried is under [Dialing a name](#dialing-a-name).
+The dial parks too, from the name on: the host name is resolved by the [`DNS_Client_CLI`](/manual/WPI/DNS/DNS_Client_CLI/overview/) node on the worker's loop, then opening the connection parks on write readiness and the TLS handshake parks on read readiness, in 1-second slices bounded by the dial deadline. So a slow nameserver, or an unreachable or silent upstream, costs the worker nothing but a query and a dialing socket — the reactor keeps ticking and the other connections keep being served. How the name's addresses are tried is under [Dialing a name](#dialing-a-name).
 
 ### One Fiber owns one client
 
@@ -668,7 +668,7 @@ $Response->defer(function (Response $Response) {
 });
 ```
 
-It wires `MODE_EMBEDDED`, `react()` and `schedule()` for you, and it releases the client when the deferral settles. Reach for the hand-rolled recipe only when you need a client the resource does not give you. See the [Response Resources](/manual/WPI/HTTP/HTTP_Server_CLI/Response/Resources/) page.
+It wires `MODE_EMBEDDED`, `react()` and `schedule()` for you, and it releases the client when the deferral settles. Reach for the hand-rolled recipe only when you need a client the resource does not give you. See the [Response Resources](/manual/WPI/HTTP/HTTP_Server_CLI/Response/Resources/overview/) page.
 
 The **[MCP client](/manual/API/RPC/MCP_Client/overview/)**'s HTTP transport
 (**[`MCP_Client_CLI`](/manual/WPI/HTTP/HTTP_Client_CLI/MCP/overview/)**)
@@ -707,7 +707,7 @@ Each client instance owns a `Select` reactor of its own — the same reactor cla
 
 ### `Bootgly\WPI\Nodes\HTTP_Client_CLI`
 
-`react()`, `schedule()`, `$Event`, `$owned`, `$Wait` and `MODE_EMBEDDED` are inherited unchanged from [`TCP_Client_CLI`](/manual/WPI/TCP/TCP_Client_CLI/) and are not repeated below.
+`react()`, `schedule()`, `$Event`, `$owned`, `$Wait` and `MODE_EMBEDDED` are inherited unchanged from [`TCP_Client_CLI`](/manual/WPI/TCP/TCP_Client_CLI/overview/) and are not repeated below.
 
 ```php
 public function configure (Bootgly\ABI\Configs ...$Configs): self

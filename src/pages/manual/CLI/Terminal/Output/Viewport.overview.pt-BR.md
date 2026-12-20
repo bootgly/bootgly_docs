@@ -59,4 +59,4 @@ Por outro lado, a rolagem com o scroll do mouse permite que o usuário role o co
 
 ## Veja ao vivo
 
-O demo oficial de Viewport roda no [showcase ao vivo](/manual/CLI/Terminal/Output/Viewport/showcase) — código real do framework em PHP 8.4 WebAssembly, no seu navegador, direto desta página.
+O demo oficial de Viewport roda no [showcase ao vivo](/manual/CLI/Terminal/Output/Viewport/showcase/) — código real do framework em PHP 8.4 WebAssembly, no seu navegador, direto desta página.

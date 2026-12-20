@@ -102,7 +102,7 @@ Ela se comporta como um `route()` com um handler que retorna `$Response(body: $b
 - `$middlewares` (e os middlewares de grupo via `intercept()`) continuam rodando em toda requisição.
 - Uma rota estática sem middlewares pula a chamada de handler por completo: a string armazenada é copiada direto para a resposta.
 
-`$body` é o próprio conteúdo da resposta, fixado quando as rotas são registradas — **não** é um caminho de arquivo: `serve('/logo', 'statics/logo.png')` responde com o texto `statics/logo.png`. Para enviar um arquivo, use [`Response::upload()`](/manual/WPI/HTTP/HTTP_Server_CLI/Response/#enviando-arquivos) (download) ou [leia-o num handler](/manual/WPI/HTTP/HTTP_Server_CLI/Response/#enviar-o-conteúdo-de-um-arquivo-inline) (inline). Para conteúdo que muda a cada requisição, use `route()`.
+`$body` é o próprio conteúdo da resposta, fixado quando as rotas são registradas — **não** é um caminho de arquivo: `serve('/logo', 'statics/logo.png')` responde com o texto `statics/logo.png`. Para enviar um arquivo, use [`Response::upload()`](/manual/WPI/HTTP/HTTP_Server_CLI/Response/overview/#enviando-arquivos) (download) ou [leia-o num handler](/manual/WPI/HTTP/HTTP_Server_CLI/Response/overview/#enviar-o-conteúdo-de-um-arquivo-inline) (inline). Para conteúdo que muda a cada requisição, use `route()`.
 
 ## Parâmetros de Rota
 
@@ -354,7 +354,7 @@ Navegadores enviam os seus cookies em toda requisição ao seu site, então em u
 site que usa Session o cache atende apenas clientes sem cookie. Ele serve para
 respostas de API públicas buscadas por clientes sem cookies; para assets
 estáticos, conte com `Cache-Control` e um CDN — veja
-[Arquivos Estáticos](/manual/WPI/HTTP/HTTP_Server_CLI/#arquivos-estáticos).
+[Arquivos Estáticos](/manual/WPI/HTTP/HTTP_Server_CLI/overview/#arquivos-estáticos).
 
 ### Escopo e limites
 
@@ -364,7 +364,7 @@ armazenadas uma vez por segundo. Não há compartilhamento entre workers: cada
 worker aquece a própria entrada dentro de uma janela de `TTL`. Os bytes
 armazenados de um worker são limitados a 64 MiB
 (`HTTP_Server_CLI\Cache::$maxBytes`, definido antes de o servidor iniciar), e as
-entradas também usam o [orçamento de memória](/manual/WPI/HTTP/HTTP_Server_CLI/#orçamento-de-memória)
+entradas também usam o [orçamento de memória](/manual/WPI/HTTP/HTTP_Server_CLI/overview/#orçamento-de-memória)
 do worker: pelo que o alocador gasta para mantê-las, no máximo um quarto dele —
 16 MiB por padrão, então 8 entradas de cerca de 1 MiB (cada uma custa um chunk
 inteiro de 2 MiB) ou muitas mais, se pequenas. Um armazenamento que não cabe
@@ -402,7 +402,7 @@ yield $Router->route('/protegido/dashboard', function ($Request, $Response) {
 
 Quando middlewares de grupo e de rota estão presentes, eles são **mesclados** — middlewares de grupo executam primeiro, depois os de rota, formando um único pipeline onion ao redor do handler.
 
-Veja [Middlewares](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares) para a documentação completa do pipeline de middlewares.
+Veja [Middlewares](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/overview/) para a documentação completa do pipeline de middlewares.
 
 ## Lista de Rotas
 
@@ -519,7 +519,7 @@ A classe `Route` (`Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Route`) expõe as se
 |-------------|------|-----------|
 | `path` | `string` | O caminho da requisição que casou (`/user/42`), não o padrão da rota — sem a query string nem a barra final; `/` para a raiz do site, qualquer que seja a grafia (`/`, `/?q=1`, `//`) |
 | `Params` | `Params` | Container dos parâmetros da rota |
-| `Middlewares` | `array<Middleware>` | A cadeia de middlewares dobrada em volta da rota casada (entradas do grupo primeiro, depois as da própria rota), presente só enquanto um dispatch com middleware roda — a cadeia que uma geração deferred mantém para suas fronteiras `Recovering` (veja [Middlewares](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares)) |
+| `Middlewares` | `array<Middleware>` | A cadeia de middlewares dobrada em volta da rota casada (entradas do grupo primeiro, depois as da própria rota), presente só enquanto um dispatch com middleware roda — a cadeia que uma geração deferred mantém para suas fronteiras `Recovering` (veja [Middlewares](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/overview/)) |
 | `base` | `string` | O caminho base da requisição (property hook) |
 
 ### Objeto Params

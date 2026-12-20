@@ -1,6 +1,6 @@
 # Mousestrokes
 
-Quando o [Mouse Reporting](/manual/CLI/Terminal/Reporting/Mouse/overview) está habilitado, o terminal codifica cada evento de mouse como uma sequência de escape SGR no stream de entrada:
+Quando o [Mouse Reporting](/manual/CLI/Terminal/Reporting/Mouse/overview/) está habilitado, o terminal codifica cada evento de mouse como uma sequência de escape SGR no stream de entrada:
 
 ```text
 \e[<{action};{column};{row}{state}
@@ -44,7 +44,7 @@ $Action = Mousestrokes::tryFrom('35'); // Mousestrokes::NONE_CLICK_WITH_MOVEMENT
 
 ## Veja ao vivo
 
-O [showcase de Mouse Reporting](/manual/CLI/Terminal/Reporting/Mouse/showcase) decodifica essas sequências em tempo real em PHP 8.4 WebAssembly — cada nome de case abaixo aparece na tela conforme você move, clica e rola.
+O [showcase de Mouse Reporting](/manual/CLI/Terminal/Reporting/Mouse/showcase/) decodifica essas sequências em tempo real em PHP 8.4 WebAssembly — cada nome de case abaixo aparece na tela conforme você move, clica e rola.
 
 ## Reference
 

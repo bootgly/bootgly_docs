@@ -1,10 +1,10 @@
 # Dialog Component
 
-The `Dialog` component is a modal box painted **over** the running interface: the body renders through an internal [Frame](/manual/CLI/UI/Base/Frame/overview) at absolute coordinates while an interactive session owns every keystroke — nothing else reads stdin until it closes. Closing restores the screen by repainting the [Boxing](/manual/CLI/UI/Base/Frame/overview) components it covered — or the whole main buffer, when the session wraps the alternate screen. Ready-made variants answer the common cases: `confirm()`, `alert()` and `prompt()`.
+The `Dialog` component is a modal box painted **over** the running interface: the body renders through an internal [Frame](/manual/CLI/UI/Base/Frame/overview/) at absolute coordinates while an interactive session owns every keystroke — nothing else reads stdin until it closes. Closing restores the screen by repainting the [Boxing](/manual/CLI/UI/Base/Frame/overview/) components it covered — or the whole main buffer, when the session wraps the alternate screen. Ready-made variants answer the common cases: `confirm()`, `alert()` and `prompt()`.
 
-It is different from the inline [Alert](/manual/CLI/UI/Components/Alert/overview) UI component: an `Alert` is a typed banner written into the normal output flow (non-blocking, non-positioned), while `Dialog::alert()` blocks over the interface until acknowledged and restores what it covered.
+It is different from the inline [Alert](/manual/CLI/UI/Components/Alert/overview/) UI component: an `Alert` is a typed banner written into the normal output flow (non-blocking, non-positioned), while `Dialog::alert()` blocks over the interface until acknowledged and restores what it covered.
 
-A live demo is available in the [showcase](/manual/CLI/UX/Components/Dialog/showcase).
+A live demo is available in the [showcase](/manual/CLI/UX/Components/Dialog/showcase/).
 
 ## Instance
 
@@ -85,7 +85,7 @@ A variant called between `open()` and `close()` reuses the open box, restores th
 
 ## Standalone sessions
 
-Over free-flowing scrolled output there are no components to cover. Set `screen` and the session wraps the [alternate screen buffer](/manual/CLI/Terminal/overview): the terminal itself preserves and restores the whole main screen:
+Over free-flowing scrolled output there are no components to cover. Set `screen` and the session wraps the [alternate screen buffer](/manual/CLI/Terminal/overview/): the terminal itself preserves and restores the whole main screen:
 
 ```php
 $Dialog->screen = true;
@@ -105,7 +105,7 @@ $Terminal->Screen->watch($Dialog->resize(...));
 
 ## Non-interactive output
 
-On pipes and CI no box is painted: `confirm()` and `prompt()` keep the [Textbox](/manual/CLI/UI/Components/Textbox/overview) semantics (one stdin line; EOF and empty answers assume the default) and `alert()` writes the message plainly. The same code runs interactively and in scripts.
+On pipes and CI no box is painted: `confirm()` and `prompt()` keep the [Textbox](/manual/CLI/UI/Components/Textbox/overview/) semantics (one stdin line; EOF and empty answers assume the default) and `alert()` writes the message plainly. The same code runs interactively and in scripts.
 
 ## Reference
 

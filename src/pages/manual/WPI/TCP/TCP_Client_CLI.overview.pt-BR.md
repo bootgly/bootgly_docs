@@ -171,7 +171,7 @@ O bridge é uma closure que recebe um `Readiness` — ou um resource raw, ou `nu
 
 Com um bridge instalado, e apenas enquanto a chamada roda sobre uma Fiber, as esperas bloqueantes de um dial viram parks:
 
-- **O lookup do nome faz park** quando `$Resolution` é o nó [`DNS_Client_CLI`](/manual/WPI/DNS/DNS_Client_CLI/) e o cliente roda sobre o reactor de um worker do servidor: as consultas saem e a Fiber espera no loop do worker (veja [Discando um nome](#discando-um-nome)).
+- **O lookup do nome faz park** quando `$Resolution` é o nó [`DNS_Client_CLI`](/manual/WPI/DNS/DNS_Client_CLI/overview/) e o cliente roda sobre o reactor de um worker do servidor: as consultas saem e a Fiber espera no loop do worker (veja [Discando um nome](#discando-um-nome)).
 - **`connect()` faz park em write readiness.** Primeiro vem uma sondagem não bloqueante, para que um dial que já resolveu não pague uma ida e volta ao reactor. Depois, fatias finitas de 1 s: cada fatia reprova o deadline do dial — `connectTimeout`, estreitado por `$deadline` e `$monotonicDeadline` quando definidos — nos dois relógios, o de parede e o monotônico, e cada acordar ressonda o socket sem bloquear.
 - **O handshake TLS faz park em read readiness**, nas mesmas fatias de 1 s contra os mesmos dois deadlines, entre as tentativas de `stream_socket_enable_crypto()`.
 
@@ -184,7 +184,7 @@ A falha continua determinística — o cliente nunca entra em spin:
 | O bridge lança qualquer outra coisa | A exceção propaga para o chamador. No handshake ela é relançada depois que a conexão é fechada, nunca disfarçada de falha de TLS. |
 | A Fiber é desenrolada no meio do dial | O socket é fechado em um `finally`. Ele ainda não está registrado em reactor nenhum, então nada mais o fecharia. |
 
-A adoção e o bridge são o mecanismo, não a API do dia a dia. As formas prontas são o [`HTTP_Client_CLI`](/manual/WPI/HTTP/HTTP_Client_CLI/) em modo embarcado e o response resource HTTP alcançado como `$Response->Upstream`, que já ligam `react()` e `schedule()` por você — veja as páginas deles. Use o `TCP_Client_CLI` diretamente apenas quando estiver embarcando um protocolo TCP raw dentro de um runtime hospedeiro.
+A adoção e o bridge são o mecanismo, não a API do dia a dia. As formas prontas são o [`HTTP_Client_CLI`](/manual/WPI/HTTP/HTTP_Client_CLI/overview/) em modo embarcado e o response resource HTTP alcançado como `$Response->Upstream`, que já ligam `react()` e `schedule()` por você — veja as páginas deles. Use o `TCP_Client_CLI` diretamente apenas quando estiver embarcando um protocolo TCP raw dentro de um runtime hospedeiro.
 
 ```php
 use Bootgly\WPI\Interfaces\TCP_Client_CLI;
@@ -264,7 +264,7 @@ use Bootgly\WPI\Nodes\DNS_Client_CLI;
 $Client->Resolution = new DNS_Client_CLI()->resolve(...);
 ```
 
-[`HTTP_Client_CLI`](/manual/WPI/HTTP/HTTP_Client_CLI/#discando-um-nome) e `WS_Client_CLI` instalam esse resolvedor por padrão. Com ele, `connect()`:
+[`HTTP_Client_CLI`](/manual/WPI/HTTP/HTTP_Client_CLI/overview/#discando-um-nome) e `WS_Client_CLI` instalam esse resolvedor por padrão. Com ele, `connect()`:
 
 - disca um literal IP — `192.0.2.10`, `[2001:db8::1]`, um `2001:db8::1` sem colchetes — como foi dado, sem perguntar ao resolvedor;
 - resolve um nome e disca `tcp://{endereço}:{porta}` (um endereço IPv6 entre colchetes), enquanto o TLS continua verificando o nome: com `secure` definido, `peer_name` assume `host` por padrão, então o nome de servidor enviado (SNI) e o nome que o certificado precisa ter são o nome configurado, nunca o endereço;

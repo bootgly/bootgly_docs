@@ -11,7 +11,7 @@ O instalador:
 1. Verifica seu ambiente (`git` + PHP **8.5+**);
 2. Clona o template inicial [bootgly.kit](https://github.com/bootgly/bootgly.kit) em `./bootgly.kit` (passe outro nome com `curl -fsSL https://bootgly.com/install | bash -s -- meudir`);
 3. Inicializa a **plataforma Bootgly** (git submodule);
-4. Faz "boot" de [diretórios recurso](https://docs.bootgly.com/manual/Bootgly/basic/directory_structure/overview/#resource-dirs) (`bootgly kit boot`);
+4. Faz "boot" de [diretórios recurso](/manual/Bootgly/basic/directory_structure/overview/#resource-dirs) (`bootgly kit boot`);
 5. Opcionalmente instala a **CLI do Bootgly globalmente** (`php bootgly setup`) — assim todo comando funciona como `bootgly ...` em vez de `php bootgly ...`;
 6. Abre o **wizard de projetos** (`php bootgly projects create`).
 
@@ -248,7 +248,7 @@ O `configure()` recebe **objetos Configs tipados**, um por assunto, e valida o c
 | `Request\Configs` | Limites da requisição: `maxBodySize`, `maxFileSize`, `maxHeaderFields` e os limites de multipart |
 | `Response\Configs` | `Resources` (serviços expostos na Response) e `deferredTimeout` |
 
-Os três aceitam apenas named arguments. Deixe de fora os que você não precisa — toda opção tem um default. A lista completa de opções está no manual do [HTTP Server CLI](/manual/WPI/HTTP/HTTP_Server_CLI).
+Os três aceitam apenas named arguments. Deixe de fora os que você não precisa — toda opção tem um default. A lista completa de opções está no manual do [HTTP Server CLI](/manual/WPI/HTTP/HTTP_Server_CLI/overview/).
 
 ### Rotas
 
@@ -284,7 +284,7 @@ return static function (Request $Request, Response $Response, Router $Router): G
 };
 ```
 
-Para adicionar um conjunto de rotas, crie o arquivo dele e liste o nome no manifesto. Parâmetros, grupos, métodos e middlewares estão no manual do [Router](/manual/WPI/HTTP/HTTP_Server_CLI/Router).
+Para adicionar um conjunto de rotas, crie o arquivo dele e liste o nome no manifesto. Parâmetros, grupos, métodos e middlewares estão no manual do [Router](/manual/WPI/HTTP/HTTP_Server_CLI/Router/overview/).
 
 ### O banco de dados
 
@@ -307,7 +307,7 @@ return new Config(scope: 'database')
       ->up();
 ```
 
-Cada `bind()` lê a sua `key` do ambiente (ou do `.env` do projeto) e cai no `default`. PostgreSQL e MySQL, pools e réplicas de leitura estão no guia [Database DBAL](/guide/database-dbal); escopos de config em geral, em [Configuração](/guide/configuration).
+Cada `bind()` lê a sua `key` do ambiente (ou do `.env` do projeto) e cai no `default`. PostgreSQL e MySQL, pools e réplicas de leitura estão no guia [Database DBAL](/guide/database-dbal/overview/); escopos de config em geral, em [Configuração](/guide/configuration/overview/).
 
 O wizard gera a assinatura e um conjunto de rotas `Welcome`; o escopo de banco você adiciona. Apenas caminhos de projeto registrados em `projects/Bootgly.projects.php` podem ser iniciados — o wizard os registra para você.
 
@@ -431,7 +431,7 @@ $Server->configure(
 );
 ```
 
-O servidor faz o bind na hora com um certificado autoassinado temporário e depois troca para o certificado emitido, sem reiniciar. A validação (`HTTP-01`) chega pela porta 80, que o próprio servidor atende. Todo scaffold de projeto WPI já traz esse bloco comentado no seu `configure()` — defina o seu domínio e descomente. O fluxo completo (porta 80, renovação, armazenamento) está no guia [Auto-TLS](/guide/auto-tls).
+O servidor faz o bind na hora com um certificado autoassinado temporário e depois troca para o certificado emitido, sem reiniciar. A validação (`HTTP-01`) chega pela porta 80, que o próprio servidor atende. Todo scaffold de projeto WPI já traz esse bloco comentado no seu `configure()` — defina o seu domínio e descomente. O fluxo completo (porta 80, renovação, armazenamento) está no guia [Auto-TLS](/guide/auto-tls/overview/).
 
 ### Usando o seu próprio certificado
 

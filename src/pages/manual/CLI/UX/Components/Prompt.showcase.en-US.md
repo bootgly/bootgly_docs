@@ -1,3 +1,7 @@
+---
+desc: Interactive PHP WebAssembly demo of the Bootgly CLI Prompt UX component — bottom-fixed mini REPL input bar inside the terminal.
+---
+
 # Prompt
 
 The official Prompt demo runs live below — real framework code on PHP 8.4 WebAssembly, in your browser. Use the source button on the terminal to read the exact PHP file being executed.
@@ -14,4 +18,4 @@ In a real terminal, `Shift+Enter` also breaks the line: the input frame grows on
 
 On non-interactive input (pipes, CI) the same code degrades to a plain stdin line loop.
 
-The component is documented in the [Prompt overview](/manual/CLI/UX/Components/Prompt/overview).
+The component is documented in the [Prompt overview](/manual/CLI/UX/Components/Prompt/overview/).

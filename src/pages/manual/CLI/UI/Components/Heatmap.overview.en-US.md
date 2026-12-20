@@ -2,7 +2,7 @@
 
 `Heatmap` renders a dense wrapped grid of state-colored cells — one `■` per entry, in execution order. Optional corner labels frame the grid: `heading`/`summary` above (left/right), `caption`/`note` below. Colors are truecolor (with an automatic 256-color fallback), cells map states through a configurable palette, and frames are cursor-free strings — identical on terminals, pipes and CI logs. On interactive terminals the grid can also stream live as cells arrive.
 
-It is the assertions grid of `bootgly test --view=heatmap`, where every assertion becomes a cell. Live demos are available in the [showcase](/manual/CLI/UI/Components/Heatmap/showcase).
+It is the assertions grid of `bootgly test --view=heatmap`, where every assertion becomes a cell. Live demos are available in the [showcase](/manual/CLI/UI/Components/Heatmap/showcase/).
 
 ## Instance
 
@@ -77,13 +77,13 @@ Streaming engages on interactive terminals only — plain output (pipes, CI) sta
 
 ## The test dashboard
 
-The test runner composes its heatmap view from three pieces: a [Fieldset](/manual/CLI/UI/Base/Fieldset) boxes a Charts [Meter](/manual/CLI/UI/Components/Charts) (cases progress) and this Heatmap (one cell per assertion), repainting the card live per case:
+The test runner composes its heatmap view from three pieces: a [Fieldset](/manual/CLI/UI/Base/Fieldset/overview/) boxes a Charts [Meter](/manual/CLI/UI/Components/Charts/overview/) (cases progress) and this Heatmap (one cell per assertion), repainting the card live per case:
 
 ```bash
 php bootgly test --view=heatmap
 ```
 
-See [Running Tests](/testing/basic/running-tests) for the runner-side behavior.
+See [Running Tests](/testing/basic/running-tests/overview/) for the runner-side behavior.
 
 ## Reference
 

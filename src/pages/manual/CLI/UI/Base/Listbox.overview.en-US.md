@@ -1,6 +1,6 @@
 # Listbox
 
-`Listbox` is the windowed, aimed option list — the rows a host offers when it has choices: completions, slash-commands, matches. It composes the rows and reports their `height`; **where** they land is the host's business — spliced into a frame, handed to a [Flyout](/manual/CLI/UI/Base/Flyout/overview) as overlay content, or written directly. Living in the `UI/Base` tier, any UI Component may legally mount on it — [Textbox](/manual/CLI/UI/Components/Textbox/overview) lists its completions with it, and [Prompt](/manual/CLI/UX/Components/Prompt/overview) fills its trigger menus and its bottom sheet with it.
+`Listbox` is the windowed, aimed option list — the rows a host offers when it has choices: completions, slash-commands, matches. It composes the rows and reports their `height`; **where** they land is the host's business — spliced into a frame, handed to a [Flyout](/manual/CLI/UI/Base/Flyout/overview/) as overlay content, or written directly. Living in the `UI/Base` tier, any UI Component may legally mount on it — [Textbox](/manual/CLI/UI/Components/Textbox/overview/) lists its completions with it, and [Prompt](/manual/CLI/UX/Components/Prompt/overview/) fills its trigger menus and its bottom sheet with it.
 
 Options are plain text: markup is **not** resolved in them, so the measured widths stay honest. Rows are composed as plain strings, cursor-free — the host positions, composes or repaints them.
 
@@ -80,7 +80,7 @@ The `↑ N more` / `↓ N more` markers are rows of their own: the render above 
 
 ## Scrollbar
 
-With `scrollbar` on, a right-edge bar replaces the `N more` markers on clipped lists — the window height stays exactly `viewport` rows. The bar is the [Scrollbar Atom](/manual/CLI/UI/Atoms/Scrollbar/overview) (the same one behind the [Scrollarea](/manual/CLI/UI/Components/Scrollarea/overview) band), exposed as `$Listbox->Scrollbar` for restyling, and `width` gives it a column to align on:
+With `scrollbar` on, a right-edge bar replaces the `N more` markers on clipped lists — the window height stays exactly `viewport` rows. The bar is the [Scrollbar Atom](/manual/CLI/UI/Atoms/Scrollbar/overview/) (the same one behind the [Scrollarea](/manual/CLI/UI/Components/Scrollarea/overview/) band), exposed as `$Listbox->Scrollbar` for restyling, and `width` gives it a column to align on:
 
 ```php
 $Listbox->options = ['/one', '/two', '/three', '/four', '/five', '/six'];
@@ -254,7 +254,7 @@ Metadata (read-only). The visible-slice calculator — `render()` sizes it from 
 public private(set) Scrollbar $Scrollbar;
 ```
 
-Metadata (read-only reference). The right-edge [Scrollbar Atom](/manual/CLI/UI/Atoms/Scrollbar/overview) — restyle its glyphs and paints through it.
+Metadata (read-only reference). The right-edge [Scrollbar Atom](/manual/CLI/UI/Atoms/Scrollbar/overview/) — restyle its glyphs and paints through it.
 
 ```php
 public private(set) int $height;

@@ -1,8 +1,8 @@
 # Toasts Component
 
-The `Toasts` component shows transient, **non-modal** notifications: each toast is an auto-sized bordered box stacked in a screen corner, alive until its deadline. The stack is tick-driven — `add()` enqueues, the app loop calls `render()` every frame and expired toasts dismiss themselves, blanking their cells and repainting the covered components (a terminal cannot read its own cells back). Unlike a [Dialog](/manual/CLI/UX/Components/Dialog/overview), a toast never traps the keyboard: the app keeps running while notifications come and go.
+The `Toasts` component shows transient, **non-modal** notifications: each toast is an auto-sized bordered box stacked in a screen corner, alive until its deadline. The stack is tick-driven — `add()` enqueues, the app loop calls `render()` every frame and expired toasts dismiss themselves, blanking their cells and repainting the covered components (a terminal cannot read its own cells back). Unlike a [Dialog](/manual/CLI/UX/Components/Dialog/overview/), a toast never traps the keyboard: the app keeps running while notifications come and go.
 
-A live demo is available in the [showcase](/manual/CLI/UX/Components/Toasts/showcase).
+A live demo is available in the [showcase](/manual/CLI/UX/Components/Toasts/showcase/).
 
 ## Instance
 
@@ -49,7 +49,7 @@ $Toasts->flash('Deploy complete!');
 
 ## Severity
 
-The second argument is the [Alert](/manual/CLI/UI/Components/Alert/overview) `Type` — the border color and the leading glyph follow it:
+The second argument is the [Alert](/manual/CLI/UI/Components/Alert/overview/) `Type` — the border color and the leading glyph follow it:
 
 ```php
 use Bootgly\CLI\UI\Components\Alert\Type;

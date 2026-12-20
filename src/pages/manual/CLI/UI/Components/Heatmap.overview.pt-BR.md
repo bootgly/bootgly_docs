@@ -2,7 +2,7 @@
 
 O `Heatmap` renderiza uma grade densa de células coloridas por estado, com quebra automática de linha — um `■` por entrada, em ordem de execução. Labels de canto opcionais emolduram a grade: `heading`/`summary` acima (esquerda/direita), `caption`/`note` abaixo. As cores são truecolor (com fallback automático para 256 cores), as células mapeiam estados por uma paleta configurável, e os frames são strings sem cursor — idênticos em terminais, pipes e logs de CI. Em terminais interativos a grade também pode pintar ao vivo conforme as células chegam.
 
-É a grade de assertions do `bootgly test --view=heatmap`, onde cada assertion vira uma célula. Demos ao vivo estão disponíveis no [showcase](/manual/CLI/UI/Components/Heatmap/showcase).
+É a grade de assertions do `bootgly test --view=heatmap`, onde cada assertion vira uma célula. Demos ao vivo estão disponíveis no [showcase](/manual/CLI/UI/Components/Heatmap/showcase/).
 
 ## Instância
 
@@ -77,13 +77,13 @@ O streaming só engata em terminais interativos — em saída plana (pipes, CI) 
 
 ## O dashboard de testes
 
-O runner de testes compõe a view heatmap com três peças: um [Fieldset](/manual/CLI/UI/Base/Fieldset) encaixota um [Meter](/manual/CLI/UI/Components/Charts) de Charts (progresso por cases) e este Heatmap (uma célula por assertion), repintando o card ao vivo a cada case:
+O runner de testes compõe a view heatmap com três peças: um [Fieldset](/manual/CLI/UI/Base/Fieldset/overview/) encaixota um [Meter](/manual/CLI/UI/Components/Charts/overview/) de Charts (progresso por cases) e este Heatmap (uma célula por assertion), repintando o card ao vivo a cada case:
 
 ```bash
 php bootgly test --view=heatmap
 ```
 
-Veja [Executando Testes](/testing/basic/running-tests) para o comportamento do lado do runner.
+Veja [Executando Testes](/testing/basic/running-tests/overview/) para o comportamento do lado do runner.
 
 ## Referência
 

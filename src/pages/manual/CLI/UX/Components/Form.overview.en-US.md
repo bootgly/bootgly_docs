@@ -1,8 +1,8 @@
 # Form Component
 
-The `Form` component asks a declarative list of fields, one at a time. On interactive terminals every field is edited inside a **fieldset frame** — the label as the legend on the top border, the editor inside: a raw line editor for `Text`/`Secret` fields (the frame repaints per keystroke, always complete) and a radio list for `Select`/`Confirm` fields. Answered fields settle as dim frames that stay on screen. It supports going back to the previous field (`↑` + Enter) and ends with a [Fieldset](/manual/CLI/UI/Base/Fieldset/overview) summary plus a confirm Select — any field can be edited before submitting. On non-interactive input (pipes, CI) it reads exactly one stdin line per field, deterministically — plain editors, no frames.
+The `Form` component asks a declarative list of fields, one at a time. On interactive terminals every field is edited inside a **fieldset frame** — the label as the legend on the top border, the editor inside: a raw line editor for `Text`/`Secret` fields (the frame repaints per keystroke, always complete) and a radio list for `Select`/`Confirm` fields. Answered fields settle as dim frames that stay on screen. It supports going back to the previous field (`↑` + Enter) and ends with a [Fieldset](/manual/CLI/UI/Base/Fieldset/overview/) summary plus a confirm Select — any field can be edited before submitting. On non-interactive input (pipes, CI) it reads exactly one stdin line per field, deterministically — plain editors, no frames.
 
-A live demo is available in the [showcase](/manual/CLI/UX/Components/Form/showcase).
+A live demo is available in the [showcase](/manual/CLI/UX/Components/Form/showcase/).
 
 ## Instance
 
@@ -121,7 +121,7 @@ enum Bootgly\CLI\UX\Components\Form\Controls
 }
 ```
 
-The field control — decides the editor inside the frame: `Text`/`Secret` → raw line editor (masked echo on `Secret`), `Select` → radio list, `Confirm` → Yes/No radio with `y`/`n` hotkeys. On non-interactive input all controls read one stdin line (`Text`/`Secret` via [Textbox](/manual/CLI/UI/Components/Textbox/overview), `Confirm` via `Textbox->confirm()`).
+The field control — decides the editor inside the frame: `Text`/`Secret` → raw line editor (masked echo on `Secret`), `Select` → radio list, `Confirm` → Yes/No radio with `y`/`n` hotkeys. On non-interactive input all controls read one stdin line (`Text`/`Secret` via [Textbox](/manual/CLI/UI/Components/Textbox/overview/), `Confirm` via `Textbox->confirm()`).
 
 ### Form properties
 

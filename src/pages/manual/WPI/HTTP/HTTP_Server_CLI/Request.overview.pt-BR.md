@@ -389,7 +389,7 @@ $Request->claims; // ['sub' => 'user-1', 'scope' => 'demo:read']
 
 > Um dump de debug da requisição (`var_dump`, `print_r`, `Dumper`) mascara o password Basic, o token Bearer, os campos de header de credencial, o bloco raw de headers e os cookies. Ler `$Request->password`, `$Request->token` ou um header continua retornando o valor real. Veja [Redação](/manual/Bootgly/essential/debugging/overview/#redação).
 
-Veja [Authentication](/manual/WPI/HTTP/HTTP_Server_CLI/Authentication/) para exemplos com guards Basic, Bearer, JWT e Session.
+Veja [Authentication](/manual/WPI/HTTP/HTTP_Server_CLI/Authentication/overview/) para exemplos com guards Basic, Bearer, JWT e Session.
 
 ## HTTP Content Negotiation
 
@@ -713,7 +713,7 @@ O Bootgly valida os dados da requisição com objetos de regra combináveis ante
 
 - [`Bootgly\ADI\Validation`](/manual/ADI/Validation/overview/) — a engine standalone: executa um conjunto de regras contra um array de dados de entrada, acumulando erros por campo. Ela vive na camada ADI, então as mesmas regras validam input de CLI, jobs e seeders.
 - [`Bootgly\ADI\Validators\*`](/manual/ADI/Validators/overview/) — classes de regra built-in (`Required`, `Boolean`, `Integer`, `Minimum`, `Maximum`, `In`, `Email`, `URL`, `Date`, `Confirmed`, `Regex`, `Size`, `MIME`, `Extension`).
-- Middleware `Validator` — aplica validação a uma fonte do Request e falha rapidamente (padrão `422 Unprocessable Entity`) se inválido. Veja [Middlewares → Validator](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/#validator).
+- Middleware `Validator` — aplica validação a uma fonte do Request e falha rapidamente (padrão `422 Unprocessable Entity`) se inválido. Veja [Middlewares → Validator](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/overview/#validator).
 
 ### Validação Standalone
 
@@ -789,7 +789,7 @@ yield $Router->route('/users', function (Request $Request, Response $Response) {
 ]);
 ```
 
-Veja [Middlewares → Validator](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/#validator) para a referência completa do middleware (status code, erros em JSON, fallback closure).
+Veja [Middlewares → Validator](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/overview/#validator) para a referência completa do middleware (status code, erros em JSON, fallback closure).
 
 ### Exemplo End-to-End
 
@@ -889,7 +889,7 @@ yield $Router->route('/validation/custom', function (Request $Request, Response 
 ]);
 ```
 
-Na rota de upload, o `BodyParser` recebe um `maxSize` acima do limite de `Size`, porque o corpo multipart também carrega os boundaries e os headers das parts. Com o padrão de 1 MiB, ele responderia `413` a qualquer upload acima de 1 MiB antes que `Size` pudesse rodar — veja [Middlewares → BodyParser](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/#bodyparser).
+Na rota de upload, o `BodyParser` recebe um `maxSize` acima do limite de `Size`, porque o corpo multipart também carrega os boundaries e os headers das parts. Com o padrão de 1 MiB, ele responderia `413` a qualquer upload acima de 1 MiB antes que `Size` pudesse rodar — veja [Middlewares → BodyParser](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/overview/#bodyparser).
 
 ## Referência
 

@@ -2,7 +2,7 @@
 
 The `Scrollbar` component renders the vertical bar strip: a thumb sliding over a track, derived from the three view numbers every scrollable host owns — `total` content rows, `height` visible rows and the `first` visible index. The `Scrollarea` band and the `Listbox` window both mount on this Atom, and any component with a windowed view can too.
 
-It is a **UI Atom** — a primitive with no dependency on other components. A live demo is available in the [showcase](/manual/CLI/UI/Atoms/Scrollbar/showcase).
+It is a **UI Atom** — a primitive with no dependency on other components. A live demo is available in the [showcase](/manual/CLI/UI/Atoms/Scrollbar/showcase/).
 
 ## Instance
 

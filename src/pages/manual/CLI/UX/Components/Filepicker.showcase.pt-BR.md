@@ -1,3 +1,7 @@
+---
+desc: Demo interativa em PHP WebAssembly do componente UX Filepicker da CLI do Bootgly — navegador de arquivos com leitura sob demanda.
+---
+
 # Filepicker
 
 A demo oficial do Filepicker roda ao vivo abaixo — código real do framework em PHP 8.4 WebAssembly, no seu navegador. Use o botão de código-fonte no terminal para ler o arquivo PHP exato sendo executado.
@@ -17,4 +21,4 @@ Um Tree pré-configurado para o sistema de arquivos: varreduras lazy com Directo
 
 Em saída não interativa (pipes, CI) o seletor degrada para uma linha de caminho digitada.
 
-O componente está documentado no [overview do Filepicker](/manual/CLI/UX/Components/Filepicker/overview).
+O componente está documentado no [overview do Filepicker](/manual/CLI/UX/Components/Filepicker/overview/).

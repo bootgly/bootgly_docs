@@ -195,7 +195,7 @@ The SSL stream-context options for the server socket — the installed certifica
 public function configure (Bootgly\ABI\Configs ...$Configs): self
 ```
 
-Takes one Configs per concern, in any order — Auto-TLS belongs to the server Configs. See [HTTP Server CLI](/manual/WPI/HTTP/HTTP_Server_CLI/#reference) for the whole configuration model.
+Takes one Configs per concern, in any order — Auto-TLS belongs to the server Configs. See [HTTP Server CLI](/manual/WPI/HTTP/HTTP_Server_CLI/overview/#reference) for the whole configuration model.
 
 ```php
 new Bootgly\WPI\Nodes\HTTP_Server_CLI\Configs(

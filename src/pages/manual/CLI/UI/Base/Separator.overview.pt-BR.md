@@ -2,7 +2,7 @@
 
 `Separator` desenha uma linha horizontal de largura total, com um título opcional posicionado à esquerda, ao centro ou à direita. Ele separa seções da saída do terminal — etapas de build, grupos de testes, blocos de relatório — e ocupa sempre exatamente uma linha: a linha cobre a largura do terminal (80 colunas quando o terminal não informa nenhuma) ou a largura que você der, e um título largo demais é cortado com reticências, nunca quebrado.
 
-Uma demo ao vivo está disponível no [showcase](/manual/CLI/UI/Base/Separator/showcase).
+Uma demo ao vivo está disponível no [showcase](/manual/CLI/UI/Base/Separator/showcase/).
 
 ## Instância
 
@@ -57,7 +57,7 @@ Quando a linha deixa uma coluna ímpar em volta de um título centralizado, a co
 
 ## Glifos
 
-A linha usa o glifo dos mesmos conjuntos de borda do [Frame](/manual/CLI/UI/Base/Frame) — `Borders::Sharp` (o padrão), `Round`, `Double`, `Heavy`, ou `None` para uma linha em branco — ou de qualquer string, que se repete como padrão:
+A linha usa o glifo dos mesmos conjuntos de borda do [Frame](/manual/CLI/UI/Base/Frame/overview/) — `Borders::Sharp` (o padrão), `Round`, `Double`, `Heavy`, ou `None` para uma linha em branco — ou de qualquer string, que se repete como padrão:
 
 ```php
 use Bootgly\CLI\UI\Base\Frame\Borders;

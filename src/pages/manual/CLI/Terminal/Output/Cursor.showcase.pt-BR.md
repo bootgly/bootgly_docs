@@ -1,3 +1,7 @@
+---
+desc: Demos ao vivo em PHP WebAssembly do Bootgly Terminal Cursor — posicionamento, movimentação, visibilidade e controle ANSI no navegador.
+---
+
 # Classe `Cursor`
 
 Segue abaixo exemplos de uso da classe Cursor do Terminal Output.

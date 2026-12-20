@@ -361,7 +361,7 @@ $Client->Redirection = static fn (string $host, int $port, bool $secure): bool =
 ```
 
 `pin()` instala a política que mantém o cliente na origem para a qual ele está configurado — o
-esquema, o host e a porta exatos. É o que o [resource HTTP da resposta](/manual/WPI/HTTP/HTTP_Server_CLI/Response/Resources/) embarcado aplica por padrão:
+esquema, o host e a porta exatos. É o que o [resource HTTP da resposta](/manual/WPI/HTTP/HTTP_Server_CLI/Response/Resources/overview/) embarcado aplica por padrão:
 
 ```php
 $Client->pin();
@@ -423,7 +423,7 @@ O modo event-driven também é por instância, e é exclusivo com a adoção de 
 
 ## Discando um nome
 
-O cliente disca um endereço, nunca um nome: ele resolve `host` pelo nó [`DNS_Client_CLI`](/manual/WPI/DNS/DNS_Client_CLI/) e conecta ao que volta. O nome em si continua em todo o resto — o header `Host:` (`:authority` no HTTP/2), os redirects e o TLS: o nome de servidor enviado (SNI) e o nome que o certificado precisa ter são `host`, não o endereço. Um literal IP — `192.0.2.10`, `[2001:db8::1]` ou um `2001:db8::1` sem colchetes — é discado como foi dado, sem lookup.
+O cliente disca um endereço, nunca um nome: ele resolve `host` pelo nó [`DNS_Client_CLI`](/manual/WPI/DNS/DNS_Client_CLI/overview/) e conecta ao que volta. O nome em si continua em todo o resto — o header `Host:` (`:authority` no HTTP/2), os redirects e o TLS: o nome de servidor enviado (SNI) e o nome que o certificado precisa ter são `host`, não o endereço. Um literal IP — `192.0.2.10`, `[2001:db8::1]` ou um `2001:db8::1` sem colchetes — é discado como foi dado, sem lookup.
 
 ```php
 $Client->configure(new Configs(host: 'api.example.com', port: 443, secure: []));
@@ -442,7 +442,7 @@ Um único `connectTimeout` cobre a discagem inteira, lookup incluído: ele é to
 
 Num worker, dentro de `defer()`, o lookup faz park como o resto da discagem (veja [O que faz park](#o-que-faz-park)). Em qualquer outro lugar o lookup pergunta ao resolvedor do sistema — a resposta que a própria discagem do PHP teria — e bloqueia, como a discagem sempre fez. Fora de um worker, um nome que o resolvedor do sistema não resolveu é perguntado de novo na próxima discagem; num worker a falha dele é guardada por 5 segundos, para que um nome que não resolve não bloqueie toda requisição.
 
-O lookup é a closure `$Resolution` do cliente, herdada de [`TCP_Client_CLI`](/manual/WPI/TCP/TCP_Client_CLI/#discando-um-nome), onde o seu contrato é descrito. Defini-la como `null` disca o nome do jeito do PHP: um lookup bloqueante, e só o primeiro endereço.
+O lookup é a closure `$Resolution` do cliente, herdada de [`TCP_Client_CLI`](/manual/WPI/TCP/TCP_Client_CLI/overview/#discando-um-nome), onde o seu contrato é descrito. Defini-la como `null` disca o nome do jeito do PHP: um lookup bloqueante, e só o primeiro endereço.
 
 ## Timeouts
 
@@ -613,7 +613,7 @@ return $Response->defer(function (Response $Response) {
 
 Se um throw interrompe esse park — o `Timeout` do deferral, por exemplo — `drain()` ainda encerra o modo batch na saída, então um job que o captura pode continuar usando o cliente. As requisições do batch interrompido continuam pendentes: o próximo `request()` ou `drain()` espera por elas também, a menos que `abort()` as descarte antes.
 
-A discagem também faz park, a partir do nome: o nome do host é resolvido pelo nó [`DNS_Client_CLI`](/manual/WPI/DNS/DNS_Client_CLI/) no loop do worker, depois abrir a conexão faz park sobre readiness de escrita e o handshake TLS faz park sobre readiness de leitura, em fatias de 1 segundo limitadas pelo deadline de discagem. Assim, um nameserver lento, ou um upstream inalcançável ou silencioso, não custa nada ao worker além de uma consulta e um socket discando — o reactor continua ticando e as outras conexões continuam sendo servidas. Como os endereços do nome são tentados está em [Discando um nome](#discando-um-nome).
+A discagem também faz park, a partir do nome: o nome do host é resolvido pelo nó [`DNS_Client_CLI`](/manual/WPI/DNS/DNS_Client_CLI/overview/) no loop do worker, depois abrir a conexão faz park sobre readiness de escrita e o handshake TLS faz park sobre readiness de leitura, em fatias de 1 segundo limitadas pelo deadline de discagem. Assim, um nameserver lento, ou um upstream inalcançável ou silencioso, não custa nada ao worker além de uma consulta e um socket discando — o reactor continua ticando e as outras conexões continuam sendo servidas. Como os endereços do nome são tentados está em [Discando um nome](#discando-um-nome).
 
 ### Uma Fiber é dona de um cliente
 
@@ -668,7 +668,7 @@ $Response->defer(function (Response $Response) {
 });
 ```
 
-Ele monta `MODE_EMBEDDED`, `react()` e `schedule()` por você, e libera o cliente quando a deferral se resolve. Recorra à receita feita à mão apenas quando você precisar de um cliente que o resource não dá. Veja a página [Response Resources](/manual/WPI/HTTP/HTTP_Server_CLI/Response/Resources/).
+Ele monta `MODE_EMBEDDED`, `react()` e `schedule()` por você, e libera o cliente quando a deferral se resolve. Recorra à receita feita à mão apenas quando você precisar de um cliente que o resource não dá. Veja a página [Response Resources](/manual/WPI/HTTP/HTTP_Server_CLI/Response/Resources/overview/).
 
 O transporte HTTP do **[cliente MCP](/manual/API/RPC/MCP_Client/overview/)**
 (**[`MCP_Client_CLI`](/manual/WPI/HTTP/HTTP_Client_CLI/MCP/overview/)**) é
@@ -707,7 +707,7 @@ Cada instância de cliente é dona de um reactor `Select` próprio — a mesma c
 
 ### `Bootgly\WPI\Nodes\HTTP_Client_CLI`
 
-`react()`, `schedule()`, `$Event`, `$owned`, `$Wait` e `MODE_EMBEDDED` são herdados sem alteração de [`TCP_Client_CLI`](/manual/WPI/TCP/TCP_Client_CLI/) e não são repetidos abaixo.
+`react()`, `schedule()`, `$Event`, `$owned`, `$Wait` e `MODE_EMBEDDED` são herdados sem alteração de [`TCP_Client_CLI`](/manual/WPI/TCP/TCP_Client_CLI/overview/) e não são repetidos abaixo.
 
 ```php
 public function configure (Bootgly\ABI\Configs ...$Configs): self

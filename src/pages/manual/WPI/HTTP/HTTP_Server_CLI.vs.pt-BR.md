@@ -1,3 +1,7 @@
+---
+desc: Compare o Bootgly HTTP Server CLI com Workerman, Swoole, FrankenPHP, RoadRunner, ReactPHP e Nginx+FPM em recursos e benchmarks.
+---
+
 O HTTP Server CLI do Bootgly é um servidor orientado a eventos em PHP puro (workers +
 fibers, sem extensão C). Esta página o compara com as alternativas medidas no
 [`bootgly_benchmarks`](https://github.com/bootgly/bootgly_benchmarks) em recursos, desempenho e
@@ -50,7 +54,7 @@ _Legenda: ✓ nativo · ➕ pacote oficial/companheiro · ✗ não fornecido_
 | Downloads de arquivo (range / streaming) | ✓ | ✓ | ✓ | ➕ | ➕ | ✓ |
 | Dispatch de fila | ✓ | ✗ | ✓ | ➕ | ➕ | ✓ |
 | Cliente HTTP | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| [Auto-TLS](/guide/auto-tls) (Let's Encrypt / ACME, renovação automática) | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ |
+| [Auto-TLS](/guide/auto-tls/overview/) (Let's Encrypt / ACME, renovação automática) | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ |
 
 **Auto-TLS** — o servidor do Bootgly obtém o próprio certificado HTTPS no Let's Encrypt (ACME v2)
 e o renova sozinho, trocando-o sem reiniciar: sem certbot, sem cron, sem proxy reverso. Os outros

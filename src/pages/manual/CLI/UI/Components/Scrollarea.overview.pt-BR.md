@@ -1,8 +1,8 @@
 # Componente Scrollarea
 
-O componente `Scrollarea` armazena conteúdo em uma banda fixa da tela com rolagem própria — independente do scrollback nativo do terminal. Linhas alimentadas são quebradas em linhas visuais e mantidas em um buffer limitado; a banda segue as linhas mais novas enquanto grudada no rodapé, mantém a posição enquanto rolada para cima e renderiza uma scrollbar na borda direita. É o engine de conteúdo por trás da banda REPL do [Prompt](/manual/CLI/UX/Components/Prompt/overview). Em saída não interativa (pipes, CI) degrada para escritas planas.
+O componente `Scrollarea` armazena conteúdo em uma banda fixa da tela com rolagem própria — independente do scrollback nativo do terminal. Linhas alimentadas são quebradas em linhas visuais e mantidas em um buffer limitado; a banda segue as linhas mais novas enquanto grudada no rodapé, mantém a posição enquanto rolada para cima e renderiza uma scrollbar na borda direita. É o engine de conteúdo por trás da banda REPL do [Prompt](/manual/CLI/UX/Components/Prompt/overview/). Em saída não interativa (pipes, CI) degrada para escritas planas.
 
-Uma demo ao vivo está disponível no [showcase](/manual/CLI/UI/Components/Scrollarea/showcase).
+Uma demo ao vivo está disponível no [showcase](/manual/CLI/UI/Components/Scrollarea/showcase/).
 
 ## Instância
 
@@ -39,13 +39,13 @@ $Scrollarea->scroll(+11);  // uma página para baixo
 $Scrollarea->stick();      // seguir as linhas mais novas de novo
 ```
 
-O componente é somente de renderização: ligue as teclas no seu próprio loop de leitura (o [Prompt](/manual/CLI/UX/Components/Prompt/overview) faz isso com `PgUp`/`PgDn` e o mouse).
+O componente é somente de renderização: ligue as teclas no seu próprio loop de leitura (o [Prompt](/manual/CLI/UX/Components/Prompt/overview/) faz isso com `PgUp`/`PgDn` e o mouse).
 
 ## Scrollbar
 
 Quando o buffer excede a banda, a coluna da borda direita renderiza um trilho (`│`) com um cursor (`█`) proporcional à fatia visível — o conteúdo quebra uma coluna antes para reservá-la. Desative com `$Scrollarea->scrollbar = false;`.
 
-A barra é o [Atom Scrollbar](/manual/CLI/UI/Atoms/Scrollbar/overview), exposto como `$Scrollarea->Scrollbar` — restilize seus glyphs e pinturas através dele:
+A barra é o [Atom Scrollbar](/manual/CLI/UI/Atoms/Scrollbar/overview/), exposto como `$Scrollarea->Scrollbar` — restilize seus glyphs e pinturas através dele:
 
 ```php
 $Scrollarea->Scrollbar->thumb = '┃';
@@ -66,7 +66,7 @@ match ($Scrollarea->hit($column, $line)) {
 $Scrollarea->hover($Scrollarea->hit($column, $line) === 'thumb');
 ```
 
-O [Prompt](/manual/CLI/UX/Components/Prompt/overview) já liga tudo (roda do mouse, hover, clique e arrasto); a demo do showcase conduz standalone.
+O [Prompt](/manual/CLI/UX/Components/Prompt/overview/) já liga tudo (roda do mouse, hover, clique e arrasto); a demo do showcase conduz standalone.
 
 ## Saída não interativa
 
@@ -134,7 +134,7 @@ Metadata (somente leitura). Se o ponteiro está sobre o cursor da scrollbar (ren
 public private(set) Scrollbar $Scrollbar
 ```
 
-Metadata (referência somente leitura). O [Atom Scrollbar](/manual/CLI/UI/Atoms/Scrollbar/overview) da borda direita — restilize seus glyphs e pinturas através dele.
+Metadata (referência somente leitura). O [Atom Scrollbar](/manual/CLI/UI/Atoms/Scrollbar/overview/) da borda direita — restilize seus glyphs e pinturas através dele.
 
 ### feed()
 

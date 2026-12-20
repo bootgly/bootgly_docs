@@ -1,8 +1,8 @@
 # Tabs Component
 
-The `Tabs` component is a [Frame](/manual/CLI/UI/Base/Frame/overview) multiplexer: N labeled tab Frames share one screen rectangle and only the active one renders — btop/lazygit feel. The tab bar rides the active frame's top border (the labels strip becomes its title, with the active label highlighted), so it costs zero extra rows. Inactive tabs keep buffering their isolated Outputs — drained and bounded on every render — and reveal their accumulated tail when visited.
+The `Tabs` component is a [Frame](/manual/CLI/UI/Base/Frame/overview/) multiplexer: N labeled tab Frames share one screen rectangle and only the active one renders — btop/lazygit feel. The tab bar rides the active frame's top border (the labels strip becomes its title, with the active label highlighted), so it costs zero extra rows. Inactive tabs keep buffering their isolated Outputs — drained and bounded on every render — and reveal their accumulated tail when visited.
 
-A live demo is available in the [showcase](/manual/CLI/UI/Base/Tabs/showcase).
+A live demo is available in the [showcase](/manual/CLI/UI/Base/Tabs/showcase/).
 
 ## Instance
 
@@ -65,7 +65,7 @@ foreach ($Tabs->switching() as $tab) {
 
 The pointer rides along: `switching()` enables SGR mouse tracking for the session — plain movement hovers the bar labels (accented with `$hover`, underline by default), a left press on a label switches to it and the wheel cycles the tabs over the bar row. Tracking is disabled with the terminal restore on exit.
 
-On non-interactive output (pipes, CI) it renders once and returns. For btop-style dashboards that own their loop (or Tabs placed in a [Grid](/manual/CLI/UI/Components/Grid/overview)), skip the generator: wire the keys yourself — or feed the raw sequences to `control()` — and call `render()` per tick.
+On non-interactive output (pipes, CI) it renders once and returns. For btop-style dashboards that own their loop (or Tabs placed in a [Grid](/manual/CLI/UI/Components/Grid/overview/)), skip the generator: wire the keys yourself — or feed the raw sequences to `control()` — and call `render()` per tick.
 
 ## The tab bar
 

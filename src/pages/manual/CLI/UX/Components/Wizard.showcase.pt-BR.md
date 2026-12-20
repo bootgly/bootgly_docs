@@ -1,3 +1,7 @@
+---
+desc: Demo interativa em PHP WebAssembly do componente UX Wizard da CLI do Bootgly — fluxo declarativo de múltiplas etapas no terminal.
+---
+
 # Wizard
 
 A demo oficial do Wizard roda ao vivo abaixo — código real do framework em PHP 8.4 WebAssembly, no seu navegador. Use o botão de código-fonte no terminal para ler o arquivo PHP exato em execução.
@@ -12,4 +16,4 @@ Quatro steps declarados antecipadamente — a timeline fica fixa no topo enquant
 
 Na saída não-interativa (pipes, CI) o mesmo código anexa uma linha simples por transição.
 
-O componente está documentado no [overview do Wizard](/manual/CLI/UX/Components/Wizard/overview).
+O componente está documentado no [overview do Wizard](/manual/CLI/UX/Components/Wizard/overview/).

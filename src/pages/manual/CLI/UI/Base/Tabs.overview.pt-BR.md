@@ -1,8 +1,8 @@
 # Componente Tabs
 
-O componente `Tabs` é um multiplexador de [Frames](/manual/CLI/UI/Base/Frame/overview): N frames de aba rotulados compartilham um retângulo de tela e apenas o ativo renderiza — a sensação do btop/lazygit. A barra de abas vive na borda superior do frame ativo (a faixa de labels vira o título dele, com o label ativo destacado), custando zero linhas extras. Abas inativas continuam bufferizando seus Outputs isolados — drenadas e limitadas a cada render — e revelam o acumulado ao serem visitadas.
+O componente `Tabs` é um multiplexador de [Frames](/manual/CLI/UI/Base/Frame/overview/): N frames de aba rotulados compartilham um retângulo de tela e apenas o ativo renderiza — a sensação do btop/lazygit. A barra de abas vive na borda superior do frame ativo (a faixa de labels vira o título dele, com o label ativo destacado), custando zero linhas extras. Abas inativas continuam bufferizando seus Outputs isolados — drenadas e limitadas a cada render — e revelam o acumulado ao serem visitadas.
 
-Uma demo ao vivo está disponível no [showcase](/manual/CLI/UI/Base/Tabs/showcase).
+Uma demo ao vivo está disponível no [showcase](/manual/CLI/UI/Base/Tabs/showcase/).
 
 ## Instância
 
@@ -65,7 +65,7 @@ foreach ($Tabs->switching() as $tab) {
 
 O ponteiro vem junto: `switching()` habilita o rastreamento SGR do mouse pela sessão — movimento puro faz hover nos labels da barra (acentuados com `$hover`, sublinhado por padrão), um clique esquerdo num label troca para ele e a roda cicla as abas sobre a linha da barra. O rastreamento é desabilitado na restauração do terminal ao sair.
 
-Em saída não interativa (pipes, CI) ele renderiza uma vez e retorna. Para dashboards estilo btop que possuem o próprio loop (ou Tabs dentro de um [Grid](/manual/CLI/UI/Components/Grid/overview)), dispense o gerador: conecte as teclas você mesmo — ou alimente as sequências cruas ao `control()` — e chame `render()` por tick.
+Em saída não interativa (pipes, CI) ele renderiza uma vez e retorna. Para dashboards estilo btop que possuem o próprio loop (ou Tabs dentro de um [Grid](/manual/CLI/UI/Components/Grid/overview/)), dispense o gerador: conecte as teclas você mesmo — ou alimente as sequências cruas ao `control()` — e chame `render()` por tick.
 
 ## A barra de abas
 

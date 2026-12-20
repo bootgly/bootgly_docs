@@ -1,3 +1,7 @@
+---
+desc: Demo interativa em PHP WebAssembly do componente UX Prompt da CLI do Bootgly — barra de entrada estilo mini REPL fixa na base do terminal.
+---
+
 # Prompt
 
 A demo oficial do Prompt roda ao vivo abaixo — código real do framework em PHP 8.4 WebAssembly, no seu navegador. Use o botão de source no terminal para ler o arquivo PHP exato em execução.
@@ -14,4 +18,4 @@ Em um terminal real, o `Shift+Enter` também quebra a linha: o frame de entrada 
 
 Em entrada não interativa (pipes, CI) o mesmo código degrada para um loop simples de linhas do stdin.
 
-O componente está documentado no [overview do Prompt](/manual/CLI/UX/Components/Prompt/overview).
+O componente está documentado no [overview do Prompt](/manual/CLI/UX/Components/Prompt/overview/).

@@ -4,7 +4,7 @@ Construa apps de terminal full-screen — dashboards, ferramentas e até jogos �
 
 ## Configure
 
-O [instalador canônico](/guide/getting-started) já a configura na hora — toda plataforma vem instalada, sem nenhuma pergunta:
+O [instalador canônico](/guide/getting-started/overview/) já a configura na hora — toda plataforma vem instalada, sem nenhuma pergunta:
 
 ```bash :toolbar="true";
 curl -fsSL https://bootgly.com/install | bash
@@ -92,7 +92,7 @@ Eles são referências compactas para o módulo **Game**: loop de timestep fixo,
 
 ## Indo mais fundo
 
-- [Console](/manual/Console) — como a plataforma boota e como projetos se vinculam a ela.
-- [App](/manual/Console/App) — o shell de app: Screens + Router, Keymaps, Statusbar, Toasts, Palette, Tail.
-- [Game](/manual/Console/Game) — o shell de jogo: Loop, Canvas (Block/Half/Braille), Keyboard, Scenes.
+- [Console](/manual/Console/overview/) — como a plataforma boota e como projetos se vinculam a ela.
+- [App](/manual/Console/App/overview/) — o shell de app: Screens + Router, Keymaps, Statusbar, Toasts, Palette, Tail.
+- [Game](/manual/Console/Game/overview/) — o shell de jogo: Loop, Canvas (Block/Half/Braille), Keyboard, Scenes.
 - Cookbook — construa o [Monitor](/cookbook/console/monitor/overview/), um dashboard de sistema ao vivo no shell App, e o [Breakout](/cookbook/console/breakout/overview/), um jogo no shell Game, passo a passo.

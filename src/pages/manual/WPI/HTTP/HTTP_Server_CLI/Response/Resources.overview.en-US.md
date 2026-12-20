@@ -11,7 +11,7 @@ Built-in resources are available lazily on every response:
 - `$Response->Plaintext` - sends plain text and sets the `text/plain` media type.
 - `$Response->Pre` - formats debug output for preformatted HTML.
 - `$Response->SSE` - opens a `text/event-stream` and pushes events; its `Tick` interval accepts
-  fractions of a second. See the [SSE guide](/guide/sse).
+  fractions of a second. See the [SSE guide](/guide/sse/overview/).
 - `$Response->View` - renders project views.
 
 Project resources are registered once — through a `Response\Configs` handed to
@@ -164,7 +164,7 @@ return $Response->defer(function (Response $Response): void {
 
 A wait that does not come back does not strand its connection. When the selector refuses it
 (`Fiber I/O resource failed selector admission.` — see `headroom` in
-[Connection limits](/manual/WPI/HTTP/HTTP_Server_CLI/#connection-limits)), a `defer()` timeout
+[Connection limits](/manual/WPI/HTTP/HTTP_Server_CLI/overview/#connection-limits)), a `defer()` timeout
 interrupts it, or the client disconnects and the request Fiber is destroyed, the operations it
 was waiting for are withdrawn locally — see `withdraw()` in
 [Withdrawn operations](/manual/ADI/Database/Pool/overview/#withdrawn-operations) — and the pool takes their slot back instead of
@@ -794,17 +794,17 @@ factory:
 
 `$HTTP->Client->Redirection = null` follows any http(s) target. Either way, a hop to another
 origin carries only the client's `crossOriginHeaders` — never `Authorization`, cookies or API keys
-(see [Redirect Handling](/manual/WPI/HTTP/HTTP_Client_CLI/#redirect-handling)). Inside `batch()`
+(see [Redirect Handling](/manual/WPI/HTTP/HTTP_Client_CLI/overview/#redirect-handling)). Inside `batch()`
 the pin refuses the same hops; a same-origin hop that needs another connection comes back as the
 final 3xx, since a batch never re-dials.
 
 Every leg of the exchange parks the deferred Fiber instead of pumping a private event loop: the
 wait for the response, the lookup of the upstream's name (through
-[`DNS_Client_CLI`](/manual/WPI/DNS/DNS_Client_CLI/)), the dial that opens the connection, and the
+[`DNS_Client_CLI`](/manual/WPI/DNS/DNS_Client_CLI/overview/)), the dial that opens the connection, and the
 TLS handshake. The worker keeps serving its other connections throughout, and a slow nameserver or
 an unreachable upstream costs it nothing but a query and the dialing socket. The client dials the
 name's addresses in turn and still checks TLS against the name — see
-[Dialing a name](/manual/WPI/HTTP/HTTP_Client_CLI/#dialing-a-name). The two deadlines split
+[Dialing a name](/manual/WPI/HTTP/HTTP_Client_CLI/overview/#dialing-a-name). The two deadlines split
 accordingly: `connectTimeout` alone bounds the lookup, the dial **and** the handshake, while
 `timeout` arms only the response window, after the connection is up.
 `connectTimeout: 0` means no connect deadline at all — a peer that accepts TCP but never
@@ -920,7 +920,7 @@ The embedded client — knob surface only. Every knob the constructor does not c
 
 ## Register the S3 resource
 
-`S3` stores objects in the bucket of an S3 [Storage](/guide/storage) disk from inside a deferred
+`S3` stores objects in the bucket of an S3 [Storage](/guide/storage/overview/) disk from inside a deferred
 request. It speaks to the same bucket, under the same prefix and with the same signatures as the
 blocking `s3` driver of that disk, but sends its requests through an `HTTP_Client_CLI` embedded on
 the worker reactor: while the store answers, the deferred Fiber parks and the worker keeps serving
@@ -1090,7 +1090,7 @@ case is refused with `LogicException` — outside `defer()`:
 the signed headers, and a dump of the resource shows neither them, the secret nor a session token.
 
 **Names.** The endpoint host is resolved when a connection opens, through
-[`DNS_Client_CLI`](/manual/WPI/DNS/DNS_Client_CLI/): the lookup parks like the rest of the dial,
+[`DNS_Client_CLI`](/manual/WPI/DNS/DNS_Client_CLI/overview/): the lookup parks like the rest of the dial,
 and the signed `Host` stays the endpoint's name.
 
 ## S3 methods
@@ -1206,7 +1206,7 @@ formatter's `send()`, a wait — is a **detached stand-in** instead:
   answers does;
 - never adopted as the worker's `Response`, which keeps its configured resources and Header presets;
 - a `Recovering` middleware that returns it declines — the next boundary out, or the server's own
-  error response, answers instead (see [Middlewares](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares)).
+  error response, answers instead (see [Middlewares](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/overview/)).
 
 A late call never throws, so the mistake is silent. Read resources from the `$Response` the work
 receives, every time:

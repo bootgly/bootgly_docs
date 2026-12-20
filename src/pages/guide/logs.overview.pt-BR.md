@@ -53,7 +53,7 @@ bootgly logs --project=Demo/HTTP_Server_CLI --since=2h
 bootgly logs --framework
 ```
 
-Com o [middleware AccessLog](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares#accesslog) registrado, o canal
+Com o [middleware AccessLog](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/overview/#accesslog) registrado, o canal
 `HTTP.Server.CLI.access` carrega uma linha por requisição — status, duração, bytes, id da requisição —
 requisições canceladas incluídas; `--level=warning` fica só com as linhas 4xx/5xx.
 

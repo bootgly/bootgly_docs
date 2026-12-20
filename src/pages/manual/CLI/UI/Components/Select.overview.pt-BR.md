@@ -2,7 +2,7 @@
 
 O componente `Select` é a lista de opções "escolha e confirme": **↑/↓** miram, **Espaço** alterna, **Enter** confirma. Ele seleciona **uma** opção por padrão — marcas radio `●`/`○` — ou **várias** com `multiple` ligado — marcas checkbox `◼`/`◻`. Listas longas se janelam em torno da mira, digitar filtra as opções incrementalmente, e linhas travadas ficam visíveis mas fora de alcance.
 
-As linhas são janeladas e pintadas pelo motor [Listbox](/manual/CLI/UI/Base/Listbox/overview) — o viewport, os marcadores `↑/↓ N more`, a scrollbar da borda direita e o acento de busca vêm juntos. O estado é por instância: dois Selects nunca compartilham uma seleção.
+As linhas são janeladas e pintadas pelo motor [Listbox](/manual/CLI/UI/Base/Listbox/overview/) — o viewport, os marcadores `↑/↓ N more`, a scrollbar da borda direita e o acento de busca vêm juntos. O estado é por instância: dois Selects nunca compartilham uma seleção.
 
 ## Instância
 
@@ -134,7 +134,7 @@ $Select->Listbox->color = '@#Green:';
 
 ## Veja ao vivo
 
-Os demos oficiais do Select rodam no [showcase ao vivo](/manual/CLI/UI/Components/Select/showcase) — código real do framework em PHP 8.4 WebAssembly, no seu navegador, direto desta página.
+Os demos oficiais do Select rodam no [showcase ao vivo](/manual/CLI/UI/Components/Select/showcase/) — código real do framework em PHP 8.4 WebAssembly, no seu navegador, direto desta página.
 
 ## Referência
 

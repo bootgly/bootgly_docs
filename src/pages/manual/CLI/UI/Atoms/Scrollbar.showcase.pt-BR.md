@@ -1,3 +1,7 @@
+---
+desc: Demo ao vivo em PHP WebAssembly do átomo Scrollbar da CLI do Bootgly — barra de rolagem vertical independente acompanhando a posição.
+---
+
 # Scrollbar
 
 O demo oficial de Scrollbar roda ao vivo abaixo — código real do framework em PHP 8.4 WebAssembly, no seu navegador. Use o botão de source no terminal para ler o arquivo PHP exato sendo executado.
@@ -12,4 +16,4 @@ Wheel rola · hover acentua o thumb · clique no trilho para saltar · arraste o
 
 Em saída não interativa (pipes, CI) a mesma faixa renderiza suas linhas de glyph puras em fluxo, com zero códigos de escape.
 
-O componente está documentado no [overview do Scrollbar](/manual/CLI/UI/Atoms/Scrollbar/overview).
+O componente está documentado no [overview do Scrollbar](/manual/CLI/UI/Atoms/Scrollbar/overview/).

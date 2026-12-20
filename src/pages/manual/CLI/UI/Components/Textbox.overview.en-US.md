@@ -4,7 +4,7 @@ The `Textbox` component is the single-line text input of the Console platform: a
 
 On interactive terminals every mode edits inside the same framed input. On non-interactive input (pipes, CI) it reads a plain stdin line, unframed — consumer code stays identical either way.
 
-Transcript-style examples are available in the [showcase](/manual/CLI/UI/Components/Textbox/showcase).
+Transcript-style examples are available in the [showcase](/manual/CLI/UI/Components/Textbox/showcase/).
 
 ## Instance
 
@@ -34,7 +34,7 @@ An empty answer (just Enter) or EOF returns `'8080'`. The interactive editor ren
 
 ## Validating answers
 
-Assign a Closure to `Validator` — it receives the candidate answer and returns `true` to accept it or an error message string to reject it. The error is rendered as a Failure [Alert](/manual/CLI/UI/Components/Alert/overview) and the question is asked again:
+Assign a Closure to `Validator` — it receives the candidate answer and returns `true` to accept it or an error message string to reject it. The error is rendered as a Failure [Alert](/manual/CLI/UI/Components/Alert/overview/) and the question is asked again:
 
 ```php
 $Textbox->prompt = 'Server port';
@@ -114,7 +114,7 @@ $editor = $Textbox->ask(); // free text wins — the options only assist
 | `Esc` | close the option list, keeping the typed text |
 | `Enter` | submit |
 
-Every other key edits the buffer through the [Line](/manual/CLI/Terminal/Input/Line/overview) editor (`←`/`→`, `Home`/`End`, `Backspace`/`Delete`, `Ctrl+U`/`Ctrl+K`…), and any edit re-queries the options with the new text — the previous aim means nothing after it, so the list re-aims its first row.
+Every other key edits the buffer through the [Line](/manual/CLI/Terminal/Input/Line/overview/) editor (`←`/`→`, `Home`/`End`, `Backspace`/`Delete`, `Ctrl+U`/`Ctrl+K`…), and any edit re-queries the options with the new text — the previous aim means nothing after it, so the list re-aims its first row.
 
 The `viewport` property caps how many option rows are visible (`5` by default); longer lists window around the aim and announce the clipped edges with `↑ N more` / `↓ N more` markers.
 
@@ -172,11 +172,11 @@ if ($confirmed === false) {
 }
 ```
 
-This is how the `bootgly projects create` wizard asks its final confirmation — and how the [Form](/manual/CLI/UX/Components/Form/overview) `Confirm` control works.
+This is how the `bootgly projects create` wizard asks its final confirmation — and how the [Form](/manual/CLI/UX/Components/Form/overview/) `Confirm` control works.
 
 ## The interactive frame
 
-On interactive terminals the input is always framed: the `marker` is drawn before the prompt in every mode, and the `border` draws a rule above and below the input. The `hint` rides the bottom rule, interrupting it like a legend, so it reads right under what it explains, and the option list (a [Listbox](/manual/CLI/UI/Base/Listbox/overview)) drops below it:
+On interactive terminals the input is always framed: the `marker` is drawn before the prompt in every mode, and the `border` draws a rule above and below the input. The `hint` rides the bottom rule, interrupting it like a legend, so it reads right under what it explains, and the option list (a [Listbox](/manual/CLI/UI/Base/Listbox/overview/)) drops below it:
 
 ```php
 $Textbox->marker = '@#Cyan:❯@; '; // default
@@ -194,7 +194,7 @@ $Textbox->hint = '(type to filter, ↑/↓ aim, Enter confirm)';
    Tree
 ```
 
-Both are markup-aware and both accept `''` to disable — an empty `marker` drops the `❯`, an empty `border` drops the two rules (the hint then renders as a dim line right below the prompt). Inside a host that already frames its content — a [Wizard](/manual/CLI/UX/Components/Wizard/overview) step, for instance — set `border = ''` so two containers do not nest.
+Both are markup-aware and both accept `''` to disable — an empty `marker` drops the `❯`, an empty `border` drops the two rules (the hint then renders as a dim line right below the prompt). Inside a host that already frames its content — a [Wizard](/manual/CLI/UX/Components/Wizard/overview/) step, for instance — set `border = ''` so two containers do not nest.
 
 Once the answer is submitted, the option list is cleared and the settled frame keeps only the prompt and the captured value.
 

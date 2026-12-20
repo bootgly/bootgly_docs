@@ -1,10 +1,10 @@
 # Web Platform
 
-The Web platform (`bootgly/bootgly-web`) is Bootgly's **opinionated web layer** over the WPI interface: an application shell for MVC projects ([App](/manual/Web/App)) and a set of REST conventions ([API](/manual/Web/API)).
+The Web platform (`bootgly/bootgly-web`) is Bootgly's **opinionated web layer** over the WPI interface: an application shell for MVC projects ([App](/manual/Web/App/overview/)) and a set of REST conventions ([API](/manual/Web/API/overview/)).
 
 WPI itself stays deliberately low-level — the platform is where the opinions live: controllers, resource routing, problem+json errors, static assets and view conventions. Everything it wires remains plain WPI underneath.
 
-It ships as a git submodule of the starter kit, which tracks it beside the Console platform: a fresh kit sets up every platform with no question asked (see [Getting started](/guide/getting-started)), and a later run of the project wizard sets up only the platforms `--platform=` names — `--platform=web` brings this one back to a kit it was removed from. To build a first app and a REST API step by step, follow the [Web Platform](/guide/web-platform) guide; this manual covers each piece in depth.
+It ships as a git submodule of the starter kit, which tracks it beside the Console platform: a fresh kit sets up every platform with no question asked (see [Getting started](/guide/getting-started/overview/)), and a later run of the project wizard sets up only the platforms `--platform=` names — `--platform=web` brings this one back to a kit it was removed from. To build a first app and a REST API step by step, follow the [Web Platform](/guide/web-platform/overview/) guide; this manual covers each piece in depth.
 
 ## Installing the platform
 
@@ -56,7 +56,7 @@ return [
 ];
 ```
 
-And give it a `.Project.php` signature whose `boot` closure runs the [App shell](/manual/Web/App):
+And give it a `.Project.php` signature whose `boot` closure runs the [App shell](/manual/Web/App/overview/):
 
 ```php
 use Bootgly\API\Endpoints\Server\Modes;

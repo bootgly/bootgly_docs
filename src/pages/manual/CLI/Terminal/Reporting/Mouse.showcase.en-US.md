@@ -1,3 +1,7 @@
+---
+desc: Interactive PHP WebAssembly demo of Bootgly Mouse Reporting — live SGR mouse click, drag and scroll decoding in the browser terminal.
+---
+
 # Mouse Reporting
 
 The manual's `Mouse->reporting()` example runs live below — real framework code on PHP 8.4 WebAssembly, in your browser. The terminal enables SGR mouse tracking, and every event the browser terminal reports is decoded by PHP in real time.
@@ -16,4 +20,4 @@ Press Run, then **click the terminal once** to give it focus — from there, eve
 2. `$Mouse->reporting($callback)` parses each sequence and invokes the callback with the `Mousestrokes` action, the `[col, row]` coordinates and the pressed state.
 3. Returning `false` from the callback stops the loop; `report(false)` restores normal terminal behavior.
 
-Use the source button on the terminal to read the exact PHP file being executed — the same flow documented in the [Mouse Reporting overview](/manual/CLI/Terminal/Reporting/Mouse/overview).
+Use the source button on the terminal to read the exact PHP file being executed — the same flow documented in the [Mouse Reporting overview](/manual/CLI/Terminal/Reporting/Mouse/overview/).

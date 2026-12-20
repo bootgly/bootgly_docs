@@ -1,10 +1,10 @@
 # Line
 
-`Line` is the single-line editor engine behind Bootgly's interactive inputs — a pure key/buffer state machine with a virtual cursor. It performs **no stream I/O**: your code owns the read loop, feeds printable bytes in, forwards control keys, and writes the rendered frame out. That purity is what makes it unit-testable and reusable — the [Textbox](/manual/CLI/UI/Components/Textbox/overview) editor, the [Textarea](/manual/CLI/UI/Components/Textarea/overview) rows and the [Prompt](/manual/CLI/UX/Components/Prompt/overview) input line are all driven by it. Multiline hosts compose one per row through [Lines](/manual/CLI/Terminal/Input/Lines/overview).
+`Line` is the single-line editor engine behind Bootgly's interactive inputs — a pure key/buffer state machine with a virtual cursor. It performs **no stream I/O**: your code owns the read loop, feeds printable bytes in, forwards control keys, and writes the rendered frame out. That purity is what makes it unit-testable and reusable — the [Textbox](/manual/CLI/UI/Components/Textbox/overview/) editor, the [Textarea](/manual/CLI/UI/Components/Textarea/overview/) rows and the [Prompt](/manual/CLI/UX/Components/Prompt/overview/) input line are all driven by it. Multiline hosts compose one per row through [Lines](/manual/CLI/Terminal/Input/Lines/overview/).
 
 ## Editing a line
 
-Put the [Input](/manual/CLI/Terminal/Input/overview) in raw mode and pump keys into the engine — printables go to `feed()`, everything else to `control()`, and each iteration repaints with `render()`:
+Put the [Input](/manual/CLI/Terminal/Input/overview/) in raw mode and pump keys into the engine — printables go to `feed()`, everything else to `control()`, and each iteration repaints with `render()`:
 
 ```php
 use const Bootgly\CLI;
@@ -37,7 +37,7 @@ $Output->write("\nYou typed: {$Line->value}\n");
 
 `feed()` is UTF-8 aware — it inserts complete characters at the cursor and silently ignores control bytes, so it is safe to pass it whatever `control()` did not consume. `render()` marks the cursor cell in inverse video and, when the value overflows `width`, keeps the cursor inside a sliding window with a dim `…` on each truncated edge.
 
-The engine understands the usual line-editing vocabulary from [Keystrokes](/manual/CLI/Terminal/Input/Keystrokes/overview):
+The engine understands the usual line-editing vocabulary from [Keystrokes](/manual/CLI/Terminal/Input/Keystrokes/overview/):
 
 | Keys | Action |
 |---|---|

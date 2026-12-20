@@ -1,3 +1,7 @@
+---
+desc: Interactive PHP WebAssembly demo of the Bootgly CLI Tree component — hierarchical terminal picker with expandable lazy child nodes.
+---
+
 # Tree
 
 The official Tree demo runs live below — real framework code on PHP 8.4 WebAssembly, in your browser. Use the source button on the terminal to read the exact PHP file being executed.
@@ -17,4 +21,4 @@ The same tree drives both outputs: a report-safe static render and a raw-input n
 
 On non-interactive output (pipes, CI) the picker degrades to a single static dump.
 
-The component is documented in the [Tree overview](/manual/CLI/UI/Components/Tree/overview).
+The component is documented in the [Tree overview](/manual/CLI/UI/Components/Tree/overview/).

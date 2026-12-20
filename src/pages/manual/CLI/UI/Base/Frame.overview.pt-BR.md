@@ -2,7 +2,7 @@
 
 Um building block da camada **UI Base** — infraestrutura de layout sobre a qual outros componentes e a camada UX montam. O componente `Frame` é um iframe para o seu terminal: uma região retangular da tela com seu próprio **Output isolado/individual**. Tudo o que é escrito em `$Frame->Output` é bufferizado, recortado (ou quebrado) para o interior do frame e pintado no lugar — independente dos frames vizinhos, como as caixinhas de um dashboard btop. Em terminais interativos, apenas as linhas que mudaram desde o último render são repintadas (diff blit), e escapes de apagamento nunca são emitidos — frames adjacentes ficam intactos.
 
-Uma demo ao vivo está disponível no [showcase](/manual/CLI/UI/Base/Frame/showcase).
+Uma demo ao vivo está disponível no [showcase](/manual/CLI/UI/Base/Frame/showcase/).
 
 ## Instância
 
@@ -183,7 +183,7 @@ Metadata (somente leitura). A altura interna, em linhas (`height` menos as borda
 public function drain (): void
 ```
 
-Puxa as escritas pendentes do Output isolado para o buffer de linhas sem pintar — sanitizadas, divididas em linhas lógicas e limitadas à capacidade. Coordenadores (como o [Tabs](/manual/CLI/UI/Base/Tabs/overview)) drenam frames inativos para manter seus streams limitados; `render()` sempre drena primeiro, então chamadas diretas só são necessárias para frames escondidos.
+Puxa as escritas pendentes do Output isolado para o buffer de linhas sem pintar — sanitizadas, divididas em linhas lógicas e limitadas à capacidade. Coordenadores (como o [Tabs](/manual/CLI/UI/Base/Tabs/overview/)) drenam frames inativos para manter seus streams limitados; `render()` sempre drena primeiro, então chamadas diretas só são necessárias para frames escondidos.
 
 ### clear()
 

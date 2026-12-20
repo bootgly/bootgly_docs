@@ -2,7 +2,7 @@
 
 A **UI Base** building block — layout infrastructure other components and the UX layer mount on. The `Frame` component is an iframe for your terminal: a rectangular screen region with its own **isolated/individual Output**. Anything written into `$Frame->Output` is buffered, clipped (or wrapped) to the frame interior and painted in place — independent of sibling frames, like the boxes of a btop dashboard. On interactive terminals only the rows that changed since the last render are repainted (diff blit), and erase escapes are never emitted, so adjacent frames stay intact.
 
-A live demo is available in the [showcase](/manual/CLI/UI/Base/Frame/showcase).
+A live demo is available in the [showcase](/manual/CLI/UI/Base/Frame/showcase/).
 
 ## Instance
 
@@ -183,7 +183,7 @@ Metadata (read-only). The inner height, in lines (`height` minus the borders).
 public function drain (): void
 ```
 
-Pulls the pending isolated-Output writes into the line buffer without painting — sanitized, split into logical lines and capped to the capacity. Coordinators (like [Tabs](/manual/CLI/UI/Base/Tabs/overview)) drain inactive frames to keep their streams bounded; `render()` always drains first, so direct calls are only needed for hidden frames.
+Pulls the pending isolated-Output writes into the line buffer without painting — sanitized, split into logical lines and capped to the capacity. Coordinators (like [Tabs](/manual/CLI/UI/Base/Tabs/overview/)) drain inactive frames to keep their streams bounded; `render()` always drains first, so direct calls are only needed for hidden frames.
 
 ### clear()
 

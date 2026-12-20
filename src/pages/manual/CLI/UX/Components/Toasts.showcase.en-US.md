@@ -1,3 +1,7 @@
+---
+desc: Live PHP WebAssembly demo of the Bootgly CLI Toasts UX component — non-blocking corner toast notifications layered over a dashboard.
+---
+
 # Toasts
 
 The official Toasts demo runs live below — real framework code on PHP 8.4 WebAssembly, in your browser. Use the source button on the terminal to read the exact PHP file being executed.
@@ -17,4 +21,4 @@ A dashboard frame keeps running its tick loop while toasts of every severity joi
 
 On non-interactive output (pipes, CI) each toast streams one plain classified line — `[SUCCESS] Cache warmed`.
 
-The component is documented in the [Toasts overview](/manual/CLI/UX/Components/Toasts/overview).
+The component is documented in the [Toasts overview](/manual/CLI/UX/Components/Toasts/overview/).

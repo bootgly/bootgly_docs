@@ -1,3 +1,7 @@
+---
+desc: Live PHP WebAssembly demos of the Bootgly CLI Progress bar — high-throughput determinate and indeterminate terminal progress bars.
+---
+
 # Progress
 
 Both official Progress demos run live below — real framework code on PHP 8.4 WebAssembly, in your browser. Use the source button on the terminal to read the exact PHP file being executed.

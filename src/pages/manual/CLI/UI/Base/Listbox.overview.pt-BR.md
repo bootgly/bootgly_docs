@@ -1,6 +1,6 @@
 # Listbox
 
-O `Listbox` é a lista de opções janelada e mirada — as linhas que um host oferece quando tem escolhas: completions, slash-commands, matches. Ele compõe as linhas e reporta o `height`; **onde** elas caem é assunto do host — emendadas num frame, entregues a um [Flyout](/manual/CLI/UI/Base/Flyout/overview) como conteúdo de overlay, ou escritas diretamente. Vivendo no tier `UI/Base`, qualquer UI Component pode legalmente montar sobre ele — o [Textbox](/manual/CLI/UI/Components/Textbox/overview) lista suas completions com ele, e o [Prompt](/manual/CLI/UX/Components/Prompt/overview) preenche seus menus de trigger e seu bottom sheet com ele.
+O `Listbox` é a lista de opções janelada e mirada — as linhas que um host oferece quando tem escolhas: completions, slash-commands, matches. Ele compõe as linhas e reporta o `height`; **onde** elas caem é assunto do host — emendadas num frame, entregues a um [Flyout](/manual/CLI/UI/Base/Flyout/overview/) como conteúdo de overlay, ou escritas diretamente. Vivendo no tier `UI/Base`, qualquer UI Component pode legalmente montar sobre ele — o [Textbox](/manual/CLI/UI/Components/Textbox/overview/) lista suas completions com ele, e o [Prompt](/manual/CLI/UX/Components/Prompt/overview/) preenche seus menus de trigger e seu bottom sheet com ele.
 
 Opções são texto puro: markup **não** é resolvido nelas, então as larguras medidas permanecem honestas. As linhas são compostas como strings puras, sem cursor — o host as posiciona, compõe ou repinta.
 
@@ -80,7 +80,7 @@ Os marcadores `↑ N more` / `↓ N more` são linhas próprias: o render acima 
 
 ## Scrollbar
 
-Com `scrollbar` ligado, uma barra na borda direita substitui os marcadores `N more` em listas cortadas — a altura da janela fica exatamente em `viewport` linhas. A barra é o [Atom Scrollbar](/manual/CLI/UI/Atoms/Scrollbar/overview) (o mesmo por trás do band do [Scrollarea](/manual/CLI/UI/Components/Scrollarea/overview)), exposto como `$Listbox->Scrollbar` para restilizar, e `width` dá a ela uma coluna para alinhar:
+Com `scrollbar` ligado, uma barra na borda direita substitui os marcadores `N more` em listas cortadas — a altura da janela fica exatamente em `viewport` linhas. A barra é o [Atom Scrollbar](/manual/CLI/UI/Atoms/Scrollbar/overview/) (o mesmo por trás do band do [Scrollarea](/manual/CLI/UI/Components/Scrollarea/overview/)), exposto como `$Listbox->Scrollbar` para restilizar, e `width` dá a ela uma coluna para alinhar:
 
 ```php
 $Listbox->options = ['/one', '/two', '/three', '/four', '/five', '/six'];
@@ -254,7 +254,7 @@ Metadata (somente leitura). O calculador da fatia visível — `render()` o dime
 public private(set) Scrollbar $Scrollbar;
 ```
 
-Metadata (referência somente leitura). O [Atom Scrollbar](/manual/CLI/UI/Atoms/Scrollbar/overview) da borda direita — restilize seus glyphs e pinturas através dele.
+Metadata (referência somente leitura). O [Atom Scrollbar](/manual/CLI/UI/Atoms/Scrollbar/overview/) da borda direita — restilize seus glyphs e pinturas através dele.
 
 ```php
 public private(set) int $height;

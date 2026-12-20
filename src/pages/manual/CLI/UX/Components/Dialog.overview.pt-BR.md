@@ -1,10 +1,10 @@
 # Componente Dialog
 
-O componente `Dialog` é uma caixa modal pintada **sobre** a interface em execução: o corpo renderiza através de um [Frame](/manual/CLI/UI/Base/Frame/overview) interno em coordenadas absolutas enquanto uma sessão interativa é dona de cada tecla — nada mais lê o stdin até ela fechar. Ao fechar, a tela é restaurada repintando os componentes [Boxing](/manual/CLI/UI/Base/Frame/overview) que ele cobria — ou o buffer principal inteiro, quando a sessão envolve a tela alternativa. Variantes prontas respondem os casos comuns: `confirm()`, `alert()` e `prompt()`.
+O componente `Dialog` é uma caixa modal pintada **sobre** a interface em execução: o corpo renderiza através de um [Frame](/manual/CLI/UI/Base/Frame/overview/) interno em coordenadas absolutas enquanto uma sessão interativa é dona de cada tecla — nada mais lê o stdin até ela fechar. Ao fechar, a tela é restaurada repintando os componentes [Boxing](/manual/CLI/UI/Base/Frame/overview/) que ele cobria — ou o buffer principal inteiro, quando a sessão envolve a tela alternativa. Variantes prontas respondem os casos comuns: `confirm()`, `alert()` e `prompt()`.
 
-Ele é diferente do componente UI [Alert](/manual/CLI/UI/Components/Alert/overview), que é inline: um `Alert` é um banner tipado escrito no fluxo normal de saída (não bloqueante, não posicionado), enquanto `Dialog::alert()` bloqueia sobre a interface até ser reconhecido e restaura o que cobria.
+Ele é diferente do componente UI [Alert](/manual/CLI/UI/Components/Alert/overview/), que é inline: um `Alert` é um banner tipado escrito no fluxo normal de saída (não bloqueante, não posicionado), enquanto `Dialog::alert()` bloqueia sobre a interface até ser reconhecido e restaura o que cobria.
 
-Uma demo ao vivo está disponível no [showcase](/manual/CLI/UX/Components/Dialog/showcase).
+Uma demo ao vivo está disponível no [showcase](/manual/CLI/UX/Components/Dialog/showcase/).
 
 ## Instância
 
@@ -85,7 +85,7 @@ Uma variante chamada entre `open()` e `close()` reusa a caixa aberta, restaura o
 
 ## Sessões standalone
 
-Sobre saída rolada em fluxo livre não há componentes para cobrir. Defina `screen` e a sessão envolve o [buffer de tela alternativa](/manual/CLI/Terminal/overview): o próprio terminal preserva e restaura a tela principal inteira:
+Sobre saída rolada em fluxo livre não há componentes para cobrir. Defina `screen` e a sessão envolve o [buffer de tela alternativa](/manual/CLI/Terminal/overview/): o próprio terminal preserva e restaura a tela principal inteira:
 
 ```php
 $Dialog->screen = true;
@@ -105,7 +105,7 @@ $Terminal->Screen->watch($Dialog->resize(...));
 
 ## Saída não interativa
 
-Em pipes e CI nenhuma caixa é pintada: `confirm()` e `prompt()` mantêm a semântica do [Textbox](/manual/CLI/UI/Components/Textbox/overview) (uma linha do stdin; EOF e respostas vazias assumem o padrão) e `alert()` escreve a mensagem diretamente. O mesmo código roda interativamente e em scripts.
+Em pipes e CI nenhuma caixa é pintada: `confirm()` e `prompt()` mantêm a semântica do [Textbox](/manual/CLI/UI/Components/Textbox/overview/) (uma linha do stdin; EOF e respostas vazias assumem o padrão) e `alert()` escreve a mensagem diretamente. O mesmo código roda interativamente e em scripts.
 
 ## Referência
 

@@ -1,3 +1,7 @@
+---
+desc: Live PHP WebAssembly demos of the Bootgly CLI Heatmap component — static and live color-intensity cell grids in the terminal.
+---
+
 # Heatmap
 
 The official Heatmap demo runs live below — real framework code on PHP 8.4 WebAssembly, in your browser. Use the source button on the terminal to read the exact PHP file being executed.
@@ -10,4 +14,4 @@ Three demos: the static grids (a bare `http` grid, a labeled `websocket` grid wi
 The render is cursor-free; in live mode `start()`/`feed()`/`finish()` repaint the grid in place as cells arrive, and the corner labels are plain properties the host updates mid-stream. The test runner mounts this grid inside its `bootgly test --view=heatmap` card — one cell per assertion, streaming on interactive terminals.
 </d-block-terminal>
 
-The component is documented in the [Heatmap overview](/manual/CLI/UI/Components/Heatmap/overview).
+The component is documented in the [Heatmap overview](/manual/CLI/UI/Components/Heatmap/overview/).

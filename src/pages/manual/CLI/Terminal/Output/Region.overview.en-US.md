@@ -1,8 +1,8 @@
 # Region
 
-`Region` is an [Output](/manual/CLI/Terminal/Output/overview) that writes **inside** a host area: every row it emits carries a painted left gutter and is shifted right by the gutter width. Components render through it exactly as they always do — a `\n` here, a `Cursor->up()` there, a `Text->clear()` to repaint — and land nested inside the region without a single line of change, never aware they are embedded.
+`Region` is an [Output](/manual/CLI/Terminal/Output/overview/) that writes **inside** a host area: every row it emits carries a painted left gutter and is shifted right by the gutter width. Components render through it exactly as they always do — a `\n` here, a `Cursor->up()` there, a `Text->clear()` to repaint — and land nested inside the region without a single line of change, never aware they are embedded.
 
-The [Wizard](/manual/CLI/UX/Components/Wizard/overview) is built on it: each step's content renders behind the `│` guide of the timeline, between the active step and the upcoming ones.
+The [Wizard](/manual/CLI/UX/Components/Wizard/overview/) is built on it: each step's content renders behind the `│` guide of the timeline, between the active step and the upcoming ones.
 
 ## Nesting a component
 
@@ -45,7 +45,7 @@ finally {
 }
 ```
 
-The [Textbox](/manual/CLI/UI/Components/Textbox/overview) renders nested, guide and all:
+The [Textbox](/manual/CLI/UI/Components/Textbox/overview/) renders nested, guide and all:
 
 ```
 Host
@@ -85,11 +85,11 @@ The region tracks its current row as the line breaks pass through it. On the bre
 
 With `rows` left at its `0` default, growth is off — the region never touches what follows it, and content taller than the host's area simply overwrites it.
 
-**The count only sees line breaks.** A row *wider* than the region wraps in the terminal into a second physical row the region never saw: the growth stays one row short and everything below drifts up. Components rendered inside a region must crop their output to the terminal width — the [Alert](/manual/CLI/UI/Components/Alert/overview) crops its message for exactly this reason — and that width must be the narrowed one.
+**The count only sees line breaks.** A row *wider* than the region wraps in the terminal into a second physical row the region never saw: the growth stays one row short and everything below drifts up. Components rendered inside a region must crop their output to the terminal width — the [Alert](/manual/CLI/UI/Components/Alert/overview/) crops its message for exactly this reason — and that width must be the narrowed one.
 
 ## Width inside a region
 
-A region is narrower than the terminal by its `offset`. Components that fit their output to `Terminal::$width` — [Select](/manual/CLI/UI/Components/Select/overview), [Textarea](/manual/CLI/UI/Components/Textarea/overview), [Tree](/manual/CLI/UI/Components/Tree/overview) — must see the narrowed width, otherwise their rows wrap. And a wrapped row is fatal to a nested repaint: `Cursor->up()` and `Text->clear(lines: N)` count **logical** lines, so one row spilling into two physical rows drifts everything below it.
+A region is narrower than the terminal by its `offset`. Components that fit their output to `Terminal::$width` — [Select](/manual/CLI/UI/Components/Select/overview/), [Textarea](/manual/CLI/UI/Components/Textarea/overview/), [Tree](/manual/CLI/UI/Components/Tree/overview/) — must see the narrowed width, otherwise their rows wrap. And a wrapped row is fatal to a nested repaint: `Cursor->up()` and `Text->clear(lines: N)` count **logical** lines, so one row spilling into two physical rows drifts everything below it.
 
 Shrink the width around the nested render and always restore it (a `finally`, as above): components read `Terminal::$width` when they are constructed, so build them inside the shrunk window.
 

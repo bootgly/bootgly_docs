@@ -1,3 +1,7 @@
+---
+desc: Demos ao vivo em PHP WebAssembly da barra Progress da CLI do Bootgly — barras de progresso determinadas e indeterminadas de alta vazão.
+---
+
 # Progress
 
 Os dois demos oficiais do Progress executam ao vivo abaixo — código real do framework em PHP 8.4 WebAssembly, no seu navegador. Use o botão de código-fonte no terminal para ler o arquivo PHP exato sendo executado.

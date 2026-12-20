@@ -2,7 +2,7 @@
 
 O componente `Text` anima texto no terminal. `Typewriter` e `Fade` são efeitos one-shot tocados sincronamente; `Shimmer` — uma onda de cor passando letra por letra, da esquerda para a direita, como a status line do Claude Code — é contínuo e guiado por tick a partir do seu loop de espera. Em saída não interativa (pipes, CI) todo efeito renderiza apenas o frame final simples, como o ROADMAP exige.
 
-É um **UI Atom** — primitiva tipográfica sem dependência de outros componentes. Os helpers de escape de baixo nível `Terminal/Output/Text` (cores/estilos) são outra classe; importe `Bootgly\CLI\UI\Atoms\Text` explicitamente. Uma demo ao vivo está disponível no [showcase](/manual/CLI/UI/Atoms/Text/showcase).
+É um **UI Atom** — primitiva tipográfica sem dependência de outros componentes. Os helpers de escape de baixo nível `Terminal/Output/Text` (cores/estilos) são outra classe; importe `Bootgly\CLI\UI\Atoms\Text` explicitamente. Uma demo ao vivo está disponível no [showcase](/manual/CLI/UI/Atoms/Text/showcase/).
 
 ## Instância
 

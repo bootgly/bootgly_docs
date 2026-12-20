@@ -11,7 +11,7 @@ Resources built-in ficam disponíveis de forma lazy em toda resposta:
 - `$Response->Plaintext` - envia texto puro e define o media type `text/plain`.
 - `$Response->Pre` - formata saída de debug em HTML preformatado.
 - `$Response->SSE` - abre um `text/event-stream` e envia eventos; o intervalo do `Tick` aceita
-  frações de segundo. Veja o [guia de SSE](/guide/sse).
+  frações de segundo. Veja o [guia de SSE](/guide/sse/overview/).
 - `$Response->View` - renderiza views do projeto.
 
 Resources de projeto são registrados uma vez — por um `Response\Configs` entregue ao
@@ -166,7 +166,7 @@ return $Response->defer(function (Response $Response): void {
 
 Uma espera que não volta não deixa a conexão presa. Quando o selector a recusa
 (`Fiber I/O resource failed selector admission.` — veja `headroom` em
-[Limites de conexão](/manual/WPI/HTTP/HTTP_Server_CLI/#limites-de-conexão)), um timeout do
+[Limites de conexão](/manual/WPI/HTTP/HTTP_Server_CLI/overview/#limites-de-conexão)), um timeout do
 `defer()` a interrompe, ou o cliente desconecta e o Fiber da requisição é destruído, as operações
 que ela aguardava são retiradas localmente — veja `withdraw()` em
 [Operações retiradas](/manual/ADI/Database/Pool/overview/#operações-retiradas) — e o pool retoma a vaga delas em vez de deixar a
@@ -803,17 +803,17 @@ para outro lugar — uma CDN, um host de arquivos —, troque a política na fac
 
 `$HTTP->Client->Redirection = null` segue qualquer alvo http(s). De todo modo, um salto para outra
 origem leva só os `crossOriginHeaders` do client — nunca `Authorization`, cookies ou chaves de API
-(veja [Tratamento de Redirects](/manual/WPI/HTTP/HTTP_Client_CLI/#tratamento-de-redirects)). Dentro de
+(veja [Tratamento de Redirects](/manual/WPI/HTTP/HTTP_Client_CLI/overview/#tratamento-de-redirects)). Dentro de
 `batch()` o pino recusa os mesmos saltos; um salto para a mesma origem que precisa de outra conexão
 volta como o 3xx final, já que um batch nunca redisca.
 
 Toda perna do exchange estaciona o Fiber deferido em vez de girar um event loop privado: a espera
 pela resposta, o lookup do nome do upstream (pelo
-[`DNS_Client_CLI`](/manual/WPI/DNS/DNS_Client_CLI/)), a discagem que abre a conexão e o handshake
+[`DNS_Client_CLI`](/manual/WPI/DNS/DNS_Client_CLI/overview/)), a discagem que abre a conexão e o handshake
 TLS. O worker continua atendendo suas outras conexões o tempo todo, e um nameserver lento ou um
 upstream inalcançável não custa a ele nada além de uma consulta e do socket em discagem. O cliente
 disca os endereços do nome um de cada vez e continua verificando o TLS contra o nome — veja
-[Discando um nome](/manual/WPI/HTTP/HTTP_Client_CLI/#discando-um-nome). Os dois deadlines se
+[Discando um nome](/manual/WPI/HTTP/HTTP_Client_CLI/overview/#discando-um-nome). Os dois deadlines se
 dividem de acordo: o `connectTimeout` sozinho limita o lookup, a discagem **e** o handshake,
 enquanto o `timeout` arma apenas a janela de resposta, depois que a conexão está de pé. `connectTimeout: 0` significa nenhum deadline de conexão — um peer que aceita o TCP
 mas nunca negocia mantém o Fiber e o socket dele estacionados até a geração do próprio deferral
@@ -930,7 +930,7 @@ aqui: `retryOn`, `retryDelay`, `retryMaxDelay`, `retryTimeout`, `retryJitter`,
 
 ## Registrar o resource S3
 
-`S3` grava objetos no bucket de um disco S3 do [Storage](/guide/storage) de dentro de um request
+`S3` grava objetos no bucket de um disco S3 do [Storage](/guide/storage/overview/) de dentro de um request
 deferido. Ele fala com o mesmo bucket, sob o mesmo prefixo e com as mesmas assinaturas do driver
 `s3` bloqueante daquele disco, mas envia seus requests por um `HTTP_Client_CLI` embarcado no
 reactor do worker: enquanto o store responde, o Fiber deferido estaciona e o worker continua
@@ -1101,7 +1101,7 @@ caso é recusado com `LogicException` — fora de `defer()`:
 os headers assinados, e um dump do resource não mostra eles, o secret nem um token de sessão.
 
 **Nomes.** O host do endpoint é resolvido quando uma conexão abre, pelo
-[`DNS_Client_CLI`](/manual/WPI/DNS/DNS_Client_CLI/): o lookup faz park como o resto da discagem, e
+[`DNS_Client_CLI`](/manual/WPI/DNS/DNS_Client_CLI/overview/): o lookup faz park como o resto da discagem, e
 o `Host` assinado continua sendo o nome do endpoint.
 
 ## Métodos do S3
@@ -1221,7 +1221,7 @@ de um formatador, uma espera — é uma **substituta desacoplada** (detached sta
   Header;
 - um middleware `Recovering` que a retorna recusa (decline) — a próxima fronteira para fora, ou a
   resposta de erro do próprio servidor, responde no lugar (veja
-  [Middlewares](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares)).
+  [Middlewares](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/overview/)).
 
 Uma chamada tardia nunca lança exceção, então o erro é silencioso. Leia os resources da `$Response`
 que o trabalho recebe, toda vez:

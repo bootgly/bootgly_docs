@@ -153,7 +153,7 @@ foreach ($alignments as $index => $alignment) {
 
 Column widths are kept by the table and only ever grow between calls: rendering a narrower dataset through the same instance keeps the widest measurement taken so far. Build a new `Table` when the data changes shape.
 
-Because the `Output` is injected, a table can be rendered anywhere a stream goes — a [Frame](/manual/CLI/UI/Base/Frame/overview), a file, `php://memory` for tests — and not only to the terminal:
+Because the `Output` is injected, a table can be rendered anywhere a stream goes — a [Frame](/manual/CLI/UI/Base/Frame/overview/), a file, `php://memory` for tests — and not only to the terminal:
 
 ```php
 use Bootgly\CLI\Terminal\Output;
@@ -164,7 +164,7 @@ $Table->render();
 
 ## See it live
 
-The official Table demo runs in the [live showcase](/manual/CLI/UI/Components/Table/showcase) — real framework code on PHP 8.4 WebAssembly, in your browser, straight from this page.
+The official Table demo runs in the [live showcase](/manual/CLI/UI/Components/Table/showcase/) — real framework code on PHP 8.4 WebAssembly, in your browser, straight from this page.
 
 ## Reference
 

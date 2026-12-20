@@ -1,3 +1,7 @@
+---
+desc: Live PHP WebAssembly demo of the Bootgly CLI Highlighter atom — syntax-highlighted PHP code blocks rendered in the terminal.
+---
+
 # Highlighter
 
 The official Highlighter demo runs live below — real framework code on PHP 8.4 WebAssembly, in your browser. Use the source button on the terminal to read the exact PHP file being executed.
@@ -12,4 +16,4 @@ PHP source colorized by the native tokenizer: declarations in magenta, variables
 
 On non-interactive output (pipes, CI) the same render keeps its structure with zero escape codes.
 
-The component is documented in the [Highlighter overview](/manual/CLI/UI/Atoms/Highlighter/overview).
+The component is documented in the [Highlighter overview](/manual/CLI/UI/Atoms/Highlighter/overview/).

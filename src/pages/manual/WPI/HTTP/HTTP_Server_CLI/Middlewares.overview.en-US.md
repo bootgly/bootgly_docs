@@ -108,7 +108,7 @@ class Errors implements Recovering
 }
 ```
 
-Register it exactly like any other middleware — global, group or route level. When deferred work throws, the route's middlewares are asked in order, **innermost first** (the route-level ones before the group's `intercept()` entries), and then the global `SAPI::$Middlewares` pipeline, last entry first. The first `Response` returned is sent as-is; return `null` to decline. A deferred `Response` bound to no request — the detached stand-in a resource kept past its own deferred job answers with (see [Response Resources](/manual/WPI/HTTP/HTTP_Server_CLI/Response/Resources)) — is no answer: returning it declines too, and so does a fresh `Response` the boundary flagged deferred itself (`$Response->deferred = true`; `defer()` on a Response bound to no request throws a `LogicException`). A `recover()` that throws hands its **new** `Throwable` to the boundaries further out, exactly as a rethrow inside `process()` reaches the enclosing middleware. When nobody answers, the server's own error response is sent. A `Response\Timeout` is offered as well: it is a server budget, not an application error — it is logged as a warning before any boundary is consulted, whichever answer wins — decline it to keep the `503`, or answer with an explicit unavailability of your own.
+Register it exactly like any other middleware — global, group or route level. When deferred work throws, the route's middlewares are asked in order, **innermost first** (the route-level ones before the group's `intercept()` entries), and then the global `SAPI::$Middlewares` pipeline, last entry first. The first `Response` returned is sent as-is; return `null` to decline. A deferred `Response` bound to no request — the detached stand-in a resource kept past its own deferred job answers with (see [Response Resources](/manual/WPI/HTTP/HTTP_Server_CLI/Response/Resources/overview/)) — is no answer: returning it declines too, and so does a fresh `Response` the boundary flagged deferred itself (`$Response->deferred = true`; `defer()` on a Response bound to no request throws a `LogicException`). A `recover()` that throws hands its **new** `Throwable` to the boundaries further out, exactly as a rethrow inside `process()` reaches the enclosing middleware. When nobody answers, the server's own error response is sent. A `Response\Timeout` is offered as well: it is a server budget, not an application error — it is logged as a warning before any boundary is consulted, whichever answer wins — decline it to keep the `503`, or answer with an explicit unavailability of your own.
 
 Reporting follows the answer. The framework's single `Throwables::notify()` intake runs when the built-in error response answers an application error — so a boundary that answers a generic `Throwable` owns the report too, and must call `Throwables::notify()` itself if it wants the `exceptions` channel, the `exceptions_total` counter and your reporters to see the failure. This is the same rule a synchronous `catch` around `$next()` has always followed (a `Response\Timeout` is never reported either way: it is a server budget, logged as a warning). The built-in `Web\API\Problems` already does this in Production/Staging.
 
@@ -201,7 +201,7 @@ use Bootgly\API\Workables\Server as SAPI;
 SAPI::$Middlewares->pipe(new AccessLog, new TrustedProxy(proxies: [/* ... */]), new RequestId);
 ```
 
-That is total coverage traded against the [route response cache](/manual/WPI/HTTP/HTTP_Server_CLI/Router): a global pipeline with any middleware in it makes every response non-cacheable and skips replay, so `cache:` routes stop storing while this middleware is installed globally. `$Router->intercept(new AccessLog)` registers a **route-scoped** instance instead — it logs only the routes declared after it, and, like any route middleware, it makes those routes ineligible for the cache too.
+That is total coverage traded against the [route response cache](/manual/WPI/HTTP/HTTP_Server_CLI/Router/overview/): a global pipeline with any middleware in it makes every response non-cacheable and skips replay, so `cache:` routes stop storing while this middleware is installed globally. `$Router->intercept(new AccessLog)` registers a **route-scoped** instance instead — it logs only the routes declared after it, and, like any route middleware, it makes those routes ineligible for the cache too.
 
 Every request then writes one line, whatever its outcome — and only one:
 
@@ -269,7 +269,7 @@ $Bearer = new Authenticating(
 yield $Router->route('/private', $Handler, GET, middlewares: [new Authentication($Bearer)]);
 ```
 
-See the [Authentication](/manual/WPI/HTTP/HTTP_Server_CLI/Authentication/) page for Bearer, JWT, Basic, Session, middleware-owned challenges, and demo routes. When a guard must wait for I/O — a token stored in a database —, pass `deferred: true`: the guards and the handler then run inside a deferral of the request (see *Guards that wait for I/O* on that page).
+See the [Authentication](/manual/WPI/HTTP/HTTP_Server_CLI/Authentication/overview/) page for Bearer, JWT, Basic, Session, middleware-owned challenges, and demo routes. When a guard must wait for I/O — a token stored in a database —, pass `deferred: true`: the guards and the handler then run inside a deferral of the request (see *Guards that wait for I/O* on that page).
 
 **Phase:** Pre-processing — rejects unauthenticated requests before the handler runs.
 
@@ -289,7 +289,7 @@ $Authorizing = new Authorizing(new Scope('demo:read'));
 yield $Router->route('/private', $Handler, GET, middlewares: [new Authorization($Authorizing)]);
 ```
 
-See the [Authorization](/manual/WPI/HTTP/HTTP_Server_CLI/Authorization/) page for Scope, Role, Policy gates, denial responses and the API/RBAC boundary.
+See the [Authorization](/manual/WPI/HTTP/HTTP_Server_CLI/Authorization/overview/) page for Scope, Role, Policy gates, denial responses and the API/RBAC boundary.
 
 **Phase:** Pre-processing — rejects unauthorized requests before the handler runs.
 
@@ -330,7 +330,7 @@ new CORS(
 );
 ```
 
-Register `CORS` before `Authentication`/`Authorization` so their `401`/`403` challenges keep these headers — see [Protecting an MCP endpoint](/manual/WPI/HTTP/HTTP_Server_CLI/Authentication/).
+Register `CORS` before `Authentication`/`Authorization` so their `401`/`403` challenges keep these headers — see [Protecting an MCP endpoint](/manual/WPI/HTTP/HTTP_Server_CLI/Authentication/overview/).
 
 **Problem refusals and `Fallback`.** When an unlisted `Origin` is rejected (`403 Forbidden`), `CORS` inspects the request's `Accept` header (RFC 9110 §12.5.1) and emits `Vary: Origin, Accept` (with zero `Access-Control-Allow-*` or `Access-Control-Expose-Headers` headers). Clients that prefer a specific JSON media range (`application/problem+json`, `application/json`, or any `+json` structured suffix) receive `Content-Type: application/problem+json` and an RFC 9457 body:
 
@@ -650,7 +650,7 @@ With `Sources::Headers`, rule keys match header names case-insensitively (RFC 91
 
 Since 1.2.0 a rule key is a path: a dot separates segments (see [Keys with dots](/manual/ADI/Validation/overview/#keys-with-dots)). Escape the dot of a cookie, header, query or field name that contains one — `'session\.token'`. Unescaped, `Required` reports the name as missing, and an optional rule passes without ever checking the value your handler then reads.
 
-See the [Request Validation](/manual/WPI/HTTP/HTTP_Server_CLI/Request/#request-validation) section for end-to-end examples. The rules are ADI objects: every built-in rule is on [Validators](/manual/ADI/Validators/overview/), how a set of rules runs — blank values, implicit rules, messages — on [Validation](/manual/ADI/Validation/overview/), and how to write a rule of your own in [Write a custom rule](/manual/ADI/Validation/overview/#write-a-custom-rule).
+See the [Request Validation](/manual/WPI/HTTP/HTTP_Server_CLI/Request/overview/#request-validation) section for end-to-end examples. The rules are ADI objects: every built-in rule is on [Validators](/manual/ADI/Validators/overview/), how a set of rules runs — blank values, implicit rules, messages — on [Validation](/manual/ADI/Validation/overview/), and how to write a rule of your own in [Write a custom rule](/manual/ADI/Validation/overview/#write-a-custom-rule).
 
 **Phase:** Pre-processing — validates input before the handler runs.
 

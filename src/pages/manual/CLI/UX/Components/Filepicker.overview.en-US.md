@@ -1,6 +1,6 @@
 # Filepicker
 
-Filesystem picker — asks the user "which file?" without them typing a path. A [Tree](/manual/CLI/UI/Components/Tree/overview) preconfigured for the filesystem: lazy directory scans, per-entry icons, extension filtering. `pick()` opens the browser and returns the chosen **absolute path**, guaranteed to exist.
+Filesystem picker — asks the user "which file?" without them typing a path. A [Tree](/manual/CLI/UI/Components/Tree/overview/) preconfigured for the filesystem: lazy directory scans, per-entry icons, extension filtering. `pick()` opens the browser and returns the chosen **absolute path**, guaranteed to exist.
 
 ## Pick a file
 
@@ -45,7 +45,7 @@ $target = $Filepicker->pick();
 
 ## Non-interactive input
 
-On pipes and CI `pick()` degrades to a typed line ([Textbox](/manual/CLI/UI/Components/Textbox/overview) semantics): the user types the path, which is validated with `realpath` — a non-existing or empty answer returns `null`. Scripts stay automatable:
+On pipes and CI `pick()` degrades to a typed line ([Textbox](/manual/CLI/UI/Components/Textbox/overview/) semantics): the user types the path, which is validated with `realpath` — a non-existing or empty answer returns `null`. Scripts stay automatable:
 
 ```bash :toolbar="true";
 echo "/etc/ssl/certs/server.pem" | php installer.php

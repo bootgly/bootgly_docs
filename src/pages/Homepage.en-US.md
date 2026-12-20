@@ -1,19 +1,83 @@
-# Bootgly Framework Documentation
+---
+seoTitle: Bootgly PHP Framework Documentation — Native Async Web & Console
+desc: Official documentation for Bootgly, a native zero-dependency PHP 8.5+ framework for async HTTP/2 and WebSocket servers, CLI apps, DBAL/ORM, queues and built-in testing.
+keys: bootgly php framework documentation async http2 websocket server cli console dbal orm queues testing
+---
 
-The official documentation of [Bootgly PHP Framework](https://github.com/bootgly/bootgly-php-framework/) is maintained by [Rodrigo Vieira](https://github.com/rodrigoslayertech/).
+# Bootgly PHP Framework Documentation
 
-## Quick Links
+Official documentation for **[Bootgly](https://github.com/bootgly/bootgly/)** — a native, zero-dependency **PHP 8.5+** framework built around an event-loop core and the one-way **Interface-to-Platform (I2P)** architecture (`ABI → ACI → ADI → API → CLI → WPI`) for both **Web** and **Console** platforms.
+
+## Start in One Command
+
+Install the Bootgly Kit starter template, initialize the platform submodules, and open the interactive project wizard:
+
+```bash :toolbar="true";
+curl -fsSL https://bootgly.com/install | bash
+```
+
+Read the full installation, macOS/WSL2, and wizard walkthrough in [Getting started](/guide/getting-started/overview/) or run via [Docker](/guide/docker/overview/).
+
+## Documentation Books
 
 <d-quick-links>
-    <d-quick-link icon="flag" title="Getting Started" description="Installation, setup, and first steps" to="/guide/getting-started/overview/" />
-    <d-quick-link icon="restaurant_menu" title="Cookbook" description="Real projects built step by step on each platform" to="/cookbook/about/cookbook/overview/" />
-    <d-quick-link icon="developer_board" title="Architecture" description="Interfaces, layers, and modular design" to="/manual/Bootgly/basic/architecture/overview/" />
-    <d-quick-link icon="terminal" title="CLI" description="Commands, Scripts, Terminal I/O, UI Components" to="/manual/CLI/overview/" />
-    <d-quick-link icon="language" title="WPI" description="HTTP Server, Router, TCP Client/Server" to="/manual/WPI/overview/" />
-    <d-quick-link icon="science" title="Testing" description="Built-in test framework and test command" to="/manual/Bootgly/essential/testing/overview/" />
+  <d-quick-link icon="flag" title="Getting Started" description="One-command install, kit setup, and project wizard" to="/guide/getting-started/overview/" />
+  <d-quick-link icon="school" title="Guide" description="Platforms, queues, scheduler, auth, database, caching, and production workflows" to="/guide/web-platform/overview/" />
+  <d-quick-link icon="menu_book" title="Manual" description="Complete reference for ABI, ACI, ADI, API, CLI, and WPI modules" to="/manual/Bootgly/basic/architecture/overview/" />
+  <d-quick-link icon="science" title="Testing" description="Built-in test runner, fluent assertions, coverage, doubles, and snapshots" to="/testing/about/testing/overview/" />
+  <d-quick-link icon="restaurant_menu" title="Cookbook" description="Real Web and Console projects built step by step from scratch" to="/cookbook/about/cookbook/overview/" />
+  <d-quick-link icon="favorite" title="Sponsors" description="Support Bootgly development and reach PHP developers in the docs" to="/sponsors/overview/" />
 </d-quick-links>
 
-## Benchmarks
+## Platforms & Architecture
 
-- [Bootgly Template Engine vs Laravel Blade](https://github.com/bootgly/bootgly_benchmarks/blob/main/Template_Engine/README.md)
-- [Bootgly CLI Progress Bar vs Symfony Console](https://github.com/bootgly/bootgly_benchmarks/blob/main/Progress_Bar/README.md)
+- [Interface-to-Platform (I2P) Architecture](/manual/Bootgly/basic/architecture/overview/) — strict one-way layer separation from `ABI` up to `CLI` and `WPI`.
+- [Web Platform](/guide/web-platform/overview/) — opinionated MVC web apps, JSON REST APIs, and SPA hosting on the native HTTP server.
+- [Console Platform](/guide/console-platform/overview/) — interactive terminal applications and full-screen games.
+- [Kit CLI](/guide/kit/overview/) — bootstrap resource directories and upgrade or downgrade platform releases safely.
+
+## Web & Networking (WPI)
+
+- [HTTP Server (`HTTP_Server_CLI`)](/manual/WPI/HTTP/HTTP_Server_CLI/overview/) — native multi-worker async HTTP/1.1 & [HTTP/2](/manual/WPI/HTTP/HTTP_Server_CLI/HTTP2/overview/) server with [Router](/manual/WPI/HTTP/HTTP_Server_CLI/Router/overview/), [AutoTLS](/guide/auto-tls/overview/), and [Server-Sent Events](/guide/sse/overview/).
+- [HTTP Client (`HTTP_Client_CLI`)](/manual/WPI/HTTP/HTTP_Client_CLI/overview/) — non-blocking async HTTP client for outbound API calls and streaming.
+- [WebSocket Server (`WS_Server_CLI`)](/manual/WPI/WS/WS_Server_CLI/overview/) — real-time channels, compression, and HTTP upgrade on the same port.
+- [Authentication](/guide/authentication/overview/) & [Authorization](/guide/authorization/overview/) — JWT/JWKS, sessions, OAuth 2.1, guards, and policies.
+- [Queues](/guide/queues/overview/) & [Scheduler](/guide/scheduler/overview/) — supervised background workers, retry/backoff, dead-letter queues, and cron schedules.
+
+## Data, Persistence & Security (ADI / API)
+
+- [Database DBAL](/guide/database-dbal/overview/), [ORM](/guide/database-orm/overview/), and [Migrations](/guide/database-migrations/overview/) — native SQL drivers for PostgreSQL, MySQL, and SQLite with connection pooling, transactions, and relations.
+- [Validation](/guide/validation/overview/) — typed input casters and composable validators.
+- [Cache](/guide/cache/overview/) & [Storage](/guide/storage/overview/) — Redis KV drivers, local filesystems, and S3-compatible object storage.
+- [Linter](/guide/linter/overview/) & [Security](/guide/security/overview/) — coding standard enforcement and vulnerability reporting policy.
+
+## Console & Terminal UI (CLI)
+
+- **Core Terminal:** [CLI Overview](/manual/CLI/overview/), [Commands](/manual/CLI/Commands/overview/), [Scripts](/manual/CLI/Scripts/overview/), [Terminal I/O](/manual/CLI/Terminal/overview/), [MCP Server (stdio)](/manual/CLI/MCP/overview/), [MCP Client (stdio)](/manual/CLI/MCP/Client/overview/).
+- **UI Atoms:** [Button](/manual/CLI/UI/Atoms/Button/overview/), [Differ](/manual/CLI/UI/Atoms/Differ/overview/), [Dumper](/manual/CLI/UI/Atoms/Dumper/overview/), [Figlet](/manual/CLI/UI/Atoms/Figlet/overview/), [Highlighter](/manual/CLI/UI/Atoms/Highlighter/overview/), [Scrollbar](/manual/CLI/UI/Atoms/Scrollbar/overview/), [Statusbar](/manual/CLI/UI/Atoms/Statusbar/overview/), [Text](/manual/CLI/UI/Atoms/Text/overview/).
+- **UI Base:** [Fieldset](/manual/CLI/UI/Base/Fieldset/overview/), [Flyout](/manual/CLI/UI/Base/Flyout/overview/), [Frame](/manual/CLI/UI/Base/Frame/overview/), [Listbox](/manual/CLI/UI/Base/Listbox/overview/), [Separator](/manual/CLI/UI/Base/Separator/overview/), [Tabs](/manual/CLI/UI/Base/Tabs/overview/).
+- **UI Components:** [Alert](/manual/CLI/UI/Components/Alert/overview/), [Charts](/manual/CLI/UI/Components/Charts/overview/), [Grid](/manual/CLI/UI/Components/Grid/overview/), [Heatmap](/manual/CLI/UI/Components/Heatmap/overview/), [Logs](/manual/CLI/UI/Components/Logs/overview/), [Markdown](/manual/CLI/UI/Components/Markdown/overview/), [Progress](/manual/CLI/UI/Components/Progress/overview/), [Scrollarea](/manual/CLI/UI/Components/Scrollarea/overview/), [Select](/manual/CLI/UI/Components/Select/overview/), [Spinner](/manual/CLI/UI/Components/Spinner/overview/), [Table](/manual/CLI/UI/Components/Table/overview/), [Textarea](/manual/CLI/UI/Components/Textarea/overview/), [Textbox](/manual/CLI/UI/Components/Textbox/overview/), [Timeline](/manual/CLI/UI/Components/Timeline/overview/), [Timer](/manual/CLI/UI/Components/Timer/overview/), [Tree](/manual/CLI/UI/Components/Tree/overview/).
+- **UX Components:** [Dialog](/manual/CLI/UX/Components/Dialog/overview/), [Filepicker](/manual/CLI/UX/Components/Filepicker/overview/), [Form](/manual/CLI/UX/Components/Form/overview/), [Prompt](/manual/CLI/UX/Components/Prompt/overview/), [Toasts](/manual/CLI/UX/Components/Toasts/overview/), [Wizard](/manual/CLI/UX/Components/Wizard/overview/).
+
+## Model Context Protocol (MCP)
+
+- **MCP Server:** [Protocol Core (`API/RPC/MCP`)](/manual/API/RPC/MCP/overview/), [Streamable HTTP (`HTTP_Server_CLI/MCP`)](/manual/WPI/HTTP/HTTP_Server_CLI/MCP/overview/), and [Stdio (`CLI/MCP`)](/manual/CLI/MCP/overview/) over [JSON-RPC 2.0](/manual/API/RPC/JSON/overview/).
+- **MCP Client:** [Client Core (`API/RPC/MCP_Client`)](/manual/API/RPC/MCP_Client/overview/), [Streamable HTTP Client (`HTTP_Client_CLI/MCP`)](/manual/WPI/HTTP/HTTP_Client_CLI/MCP/overview/), and [Stdio Child-Process Client (`CLI/MCP/Client`)](/manual/CLI/MCP/Client/overview/).
+
+## Built-in Testing
+
+- [Bootgly Testing Framework](/testing/about/testing/overview/) — [Running Tests](/testing/basic/running-tests/overview/) in parallel workers, [Skip & Ignore](/testing/basic/skip-ignore/overview/), and [fluent Assertions](/testing/core/assertions/overview/).
+- **Digging Deeper:** [Coverage](/testing/deep/coverage/overview/), [Doubles](/testing/deep/doubles/overview/), [Snapshots](/testing/deep/snapshots/overview/), [Hooks](/testing/deep/hooks/overview/), [Fixtures](/testing/deep/fixtures/overview/), and [Fakers](/testing/deep/fakers/overview/).
+
+---
+
+## Cookbook
+
+Step-by-step example projects built from scratch on each Bootgly platform ([What is the Cookbook?](/cookbook/about/cookbook/overview/)):
+
+- **Web:** [React SPA (Campaigns)](/cookbook/web/campaigns/overview/), [Vue SPA (Publisher)](/cookbook/web/publisher/overview/), [SQLite MVC (Guestbook)](/cookbook/web/guestbook/overview/), [REST API (Contacts)](/cookbook/web/contacts/overview/), [MySQL Store (Shop)](/cookbook/web/shop/overview/), and [PostgreSQL Voting App (Polls)](/cookbook/web/polls/overview/).
+- **Console:** [System Monitor App](/cookbook/console/monitor/overview/) and [Terminal Breakout Game](/cookbook/console/breakout/overview/).
+
+## Ecosystem
+
+- [GitHub Repository](https://github.com/bootgly/bootgly/), [Benchmarks](https://github.com/bootgly/bootgly_benchmarks/), [Bootgly Awesome](https://github.com/bootgly/bootgly_awesome/), [Bootgly Website](https://bootgly.com/), and [Sponsors](/sponsors/overview/).

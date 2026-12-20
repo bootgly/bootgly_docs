@@ -307,7 +307,7 @@ stores.
 
 The driver blocks the worker while the store answers — fine in a command or a job, but inside an
 HTTP server every other connection of that worker waits with it. In a handler, register the
-[S3 response resource](/manual/WPI/HTTP/HTTP_Server_CLI/Response/Resources/#register-the-s3-resource)
+[S3 response resource](/manual/WPI/HTTP/HTTP_Server_CLI/Response/Resources/overview/#register-the-s3-resource)
 for the same disk and call it from `defer()`: it sends the same signed requests through the
 worker's reactor, so the deferred request parks and the worker keeps answering.
 

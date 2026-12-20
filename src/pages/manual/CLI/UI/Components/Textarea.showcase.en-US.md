@@ -1,3 +1,7 @@
+---
+desc: Interactive PHP WebAssembly demo of the Bootgly CLI Textarea component — multiline keyboard text editing directly in the terminal.
+---
+
 # Textarea
 
 The official Textarea demo runs live below — real framework code on PHP 8.4 WebAssembly, in your browser. Use the source button on the terminal to read the exact PHP file being executed.
@@ -10,4 +14,4 @@ The demo asks for a commit message. Click the terminal and type — Enter breaks
 The visible rows window slides with the cursor; a dim `↓ N more` indicator counts hidden lines. On pipes, stdin lines are read until EOF — deterministic.
 </d-block-terminal>
 
-The component is documented in the [Textarea overview](/manual/CLI/UI/Components/Textarea/overview).
+The component is documented in the [Textarea overview](/manual/CLI/UI/Components/Textarea/overview/).

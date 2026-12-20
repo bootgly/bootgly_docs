@@ -2,7 +2,7 @@
 
 The `Figlet` component renders text as large block-drawing glyphs — banners, version splashes, scores, clocks. Glyphs come from a **named figlet font**: the builtin `shadow` font ships A-Z and 0-9 (absorbed from the retired `Header` component, which it replaces). Characters without a glyph render as spaces — the art never crashes on user input.
 
-It is a **UI Atom** — a primitive with no dependency on other components. The framework's own `bootgly` CLI banner is this Atom. A live demo is available in the [showcase](/manual/CLI/UI/Atoms/Figlet/showcase).
+It is a **UI Atom** — a primitive with no dependency on other components. The framework's own `bootgly` CLI banner is this Atom. A live demo is available in the [showcase](/manual/CLI/UI/Atoms/Figlet/showcase/).
 
 ## Instance
 
