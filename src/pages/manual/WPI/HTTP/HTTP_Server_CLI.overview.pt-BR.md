@@ -389,8 +389,9 @@ Para aceitar corpos maiores, aumente o orçamento e o `memory_limit` juntos — 
 menos o dobro do orçamento. Dois tetos brutos continuam valendo por cima: os corpos inacabados de um
 worker seguram no máximo 64 MiB de bytes raw (`Decoders\Bodies::$maxWorkerBodySize`) e, no HTTP/2,
 os corpos de uma conexão no máximo 10 MiB (`Decoder_HTTP2::$maxConnectionBodySize`); o aviso da
-partida nomeia aquele em que um `maxBodySize` não cabe. Defina o `memory_limit` no `php.ini`: um reload a quente re-executa o PHP
-sem as opções `-d` da linha de comando.
+partida nomeia aquele em que um `maxBodySize` não cabe. Defina o `memory_limit` no
+`php.ini`, que um [reload](/guide/reload/overview/#ressalvas) lê de novo, ou com `-d memory_limit=`, que
+um reload mantém desde a v1.5.6 (não no macOS).
 
 ```php
 // php.ini: memory_limit = 320M
@@ -512,8 +513,9 @@ morre com um erro fatal antes de conseguir reciclar: aumente o `memory_limit` no
 Quando um gatilho dispara, o worker responde essa requisição — em HTTP/1.x, com `Connection: close` —
 e avisa o master, que **cria o substituto por fork na hora**, no próprio socket de escuta
 pré-vinculado do slot: o worker antigo e o novo se sobrepõem, então o slot nunca fica sem um worker
-aceitando. O worker antigo então **drena como na drenagem de um [reload](/guide/reload/overview/)** —
-para de aceitar e termina o que está em andamento — mas não espera clientes ociosos:
+aceitando. O worker antigo então **drena como na drenagem de um
+[reload](/guide/reload/overview/#o-que-acontece-com-as-conexões-abertas)** — para de aceitar, termina o
+que está em andamento e não espera clientes ociosos:
 
 - uma **conexão HTTP/1 keep-alive ociosa** (entre duas requisições, nada pendente nela) é fechada na
   hora, e cada uma das outras assim que o seu trabalho termina; uma requisição que chegar numa delas
@@ -528,7 +530,8 @@ para de aceitar e termina o que está em andamento — mas não espera clientes 
   e nenhum GOAWAY posterior nomeia um stream mais alto — e ela é fechada quando não resta nenhum stream
   nela;
 - uma **conexão que ainda não respondeu nenhuma requisição** é deixada em paz (o cliente pode estar
-  enviando a primeira): ela é servida, ou fechada com o worker.
+  enviando a primeira): ela é servida, ou fechada com o worker. Um reload, que deixa o servidor sem
+  ninguém atendendo até o último worker sair, a fecha quando nada foi recebido nela.
 
 O que ainda espera é o trabalho em andamento: requisições sendo tratadas, respostas deferred, streams
 e uploads. O worker antigo sai quando não segura mais nenhuma conexão — verificado uma vez por

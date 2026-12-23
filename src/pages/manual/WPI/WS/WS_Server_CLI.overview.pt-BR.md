@@ -205,7 +205,9 @@ aberta com `1001 Going Away`, para que os clientes saibam que o servidor está s
 servidor dedicado e para as sessões abertas pelo upgrade de uma rota HTTP. Durante um reload ou uma
 reciclagem, um handshake ainda em andamento no servidor dedicado quando o worker começa a drenar é
 fechado do mesmo jeito quando termina, em até um segundo; uma rota HTTP que faz upgrade enquanto o
-worker drena recebe `503`. Num stop, o frame de Close é melhor esforço: o que o socket não aceitar na
+worker drena recebe `503`. Desde a v1.5.6, um reload também fecha uma conexão do servidor dedicado que
+nunca iniciou o seu handshake; antes, uma conexão dessas segurava o reload por cerca de 15 segundos. Num
+stop, o frame de Close é melhor esforço: o que o socket não aceitar na
 hora se perde. Antes da v1.4.9, um reload ou um stop cortava as sessões sem frame de Close.
 
 ```js

@@ -284,14 +284,11 @@ Every number above was measured with opcache and the tracing JIT on, and the cha
 over `array_map()` and `array_filter()` is mostly the JIT's: it compiles the chain's loop,
 so calling your callback from PHP becomes cheaper than calling it from C. PHP's defaults
 leave both off for the CLI, which is where Bootgly runs — `opcache.enable_cli` is `0` and
-the JIT is disabled. Bootgly's [Docker image](/guide/docker/overview/) turns both on;
-anywhere else, set:
-
-```ini
-opcache.enable_cli=1
-opcache.jit=tracing
-opcache.jit_buffer_size=256M
-```
+the JIT is disabled. Bootgly's [Docker image](/guide/docker/overview/) and its global `bootgly`
+command turn OPcache on and leave the JIT off on PHP 8.5, where it can crash a server. So on
+PHP 8.5 the column to read below is "opcache, no JIT", unless you turn the JIT on yourself:
+[OPcache and the JIT](/guide/performance/overview/#opcache-and-the-jit) says how, and what you
+risk.
 
 The same cases on one machine (PHP 8.5.10), in the three configurations:
 

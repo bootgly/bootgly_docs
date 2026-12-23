@@ -383,8 +383,9 @@ To accept larger bodies, raise the budget and `memory_limit` together — `memor
 twice the budget. Two raw ceilings still apply on top: the unfinished bodies of one worker hold at
 most 64 MiB of raw bytes (`Decoders\Bodies::$maxWorkerBodySize`), and over HTTP/2 the bodies of one
 connection at most 10 MiB (`Decoder_HTTP2::$maxConnectionBodySize`); the start warning names the one
-a `maxBodySize` cannot fit. Set `memory_limit` in `php.ini`: a hot reload re-executes PHP without the command
-line's `-d` options.
+a `maxBodySize` cannot fit. Set `memory_limit` in `php.ini`, which a
+[reload](/guide/reload/overview/#caveats) reads again, or with `-d memory_limit=`, which a reload keeps
+since v1.5.6 (not on macOS).
 
 ```php
 // php.ini: memory_limit = 320M
@@ -499,8 +500,8 @@ use a larger ceiling, such as `'256M'` under a `memory_limit` of `512M`.
 When a trigger fires, the worker answers that request — over HTTP/1.x, with `Connection: close` —
 and tells the master, which **forks its replacement at once** on the slot's own pre-bound listener:
 the old worker and the new one overlap, so the slot never goes without a worker accepting. The old
-worker then **drains like a [reload](/guide/reload/overview/) drain** — it stops accepting and finishes
-what is in flight — but it does not wait for idle clients:
+worker then **drains like a [reload](/guide/reload/overview/#what-happens-to-the-open-connections)
+drain** — it stops accepting, finishes what is in flight and does not wait for idle clients:
 
 - an **idle HTTP/1 keep-alive connection** (between two requests, nothing pending on it) is closed at
   once, and every other one as soon as its work ends; a request that arrives on one meanwhile is
@@ -513,7 +514,8 @@ what is in flight — but it does not wait for idle clients:
   rapid-reset budget, however many a busy client sent before it read the GOAWAY, and no later GOAWAY
   names a higher stream — and it is closed once no stream is left on it;
 - a **connection that never answered a request** is left alone (its client may be sending its first
-  one): it is served, or closed with the worker.
+  one): it is served, or closed with the worker. A reload, which leaves nobody serving until its last
+  worker is gone, closes it instead when nothing was received on it.
 
 What still waits is the work in flight: requests being handled, deferred responses, streams and
 uploads. The old worker exits once it holds no connection — checked once a second, and after

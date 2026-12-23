@@ -90,6 +90,10 @@ caso em que uma release carrega um arquivo nesse caminho é recusado pelo nome a
 mover. Atualizar **a partir de** uma release anterior às regras roda o código dessa release, que não
 sabe nada delas: rode `bootgly kit boot --agents` uma vez depois.
 
+O comando global `bootgly` não faz parte do kit, então um upgrade o deixa como está. Rode
+`php bootgly setup` de novo quando as notas da release pedirem, como as da v1.5.6 pedem: veja
+[Instale a CLI do Bootgly globalmente](/guide/getting-started/overview/#instale-a-cli-do-bootgly-globalmente).
+
 Nomeie uma release (estável ou pré-release) para ir exatamente até ela, com ou sem o `v`:
 
 ```bash :toolbar="true";

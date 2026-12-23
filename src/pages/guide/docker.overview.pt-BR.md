@@ -366,8 +366,10 @@ framework iniciar continua prevalecendo: a variável nem é lida. Todas as recus
 
 Passe `-f` para rodar um servidor em **primeiro plano** (headless) — necessário em
 containers. Sem ele o servidor vira daemon e o container encerra imediatamente. Em primeiro
-plano ele envia logs para o stdout e drena de forma graciosa no `SIGTERM`, que é o que o
-`docker stop` envia (a imagem declara `STOPSIGNAL SIGTERM`).
+plano ele envia logs para o stdout e para no `SIGTERM`, que é o que o `docker stop` envia (a
+imagem declara `STOPSIGNAL SIGTERM`). A parada não espera as requisições em andamento: tire
+antes o container do balanceador de carga e, para publicar código novo sem perder requisições,
+use [`project reload`](/guide/reload/overview/).
 
 ```bash :toolbar="true";
 docker run --rm -p 8082:8082 \
@@ -799,7 +801,7 @@ A imagem do framework expõe o mesmo conjunto mais a `8084` (o par de benchmark 
 /bootgly            WORKDIR · symlink em /usr/local/bin/bootgly
 /bootgly/Bootgly    o framework, dentro da imagem do kit
 /bootgly_benchmarks os casos de benchmark (apenas nas imagens de benchmark)
-/usr/local/etc/php/conf.d/zz-bootgly.ini   tuning de opcache + JIT, asserções de produção
+/usr/local/etc/php/conf.d/zz-bootgly.ini   tuning de opcache (JIT desligado), asserções de produção
 ```
 
 ### Variáveis de ambiente
@@ -883,10 +885,12 @@ conjunto completo; as de benchmark não trazem nenhuma.
 
 Incluídas: `pcntl`, `sockets`, `shmop`, `sysvshm`, `sysvsem`, `opcache` e `mbstring`, mais
 `openssl`, `posix` e `readline` da imagem base. O `zz-bootgly.ini` habilita o opcache para a
-SAPI CLI e o JIT tracing (buffer de 256 MB), com limite de memória de 256 MB, e roda o PHP em
-modo de produção: `zend.assertions=-1`, então as chamadas `assert()` são descartadas na
-compilação. Sobrescreva qualquer valor em tempo de execução com `-d` — `php -d
-zend.assertions=1 …` religa as asserções (o `bootgly test` faz isso sozinho).
+SAPI CLI e deixa o JIT desligado:
+[OPcache e o JIT](/guide/performance/overview/#opcache-e-o-jit) diz por quê, e como ligar. Também
+define um limite de memória de 256 MB e roda o PHP em modo de produção: `zend.assertions=-1`,
+então as chamadas `assert()` são descartadas na compilação. Sobrescreva qualquer valor em tempo de
+execução com `-d` — `php -d zend.assertions=1 …` religa as asserções (o `bootgly test` faz isso
+sozinho).
 
 ### Notas
 
@@ -901,8 +905,9 @@ Usuário    A imagem roda como root de propósito: escutar em :80/:443 — inclu
            que foi montado vazio e com dono root. `--user` não é substituição direta:
            uma execução não-root precisa dos dois montados do host, com dono
            daquele uid, e sem porta privilegiada.
-Parada     O STOPSIGNAL é SIGTERM e o servidor drena o que está em andamento, então
-           `docker stop` é um desligamento gracioso.
+Parada     O STOPSIGNAL é SIGTERM. O servidor para na hora e corta as requisições em
+           andamento: tire o container do balanceador de carga antes do
+           `docker stop`.
 Coverage   Desabilite o opcache para medições de coverage precisas. O entrypoint É o
            CLI `bootgly`, então alcance o PHP substituindo-o:
            docker run --rm --entrypoint php bootgly/bootgly:<version> \

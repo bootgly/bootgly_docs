@@ -154,6 +154,14 @@ After setup, you can use `bootgly` directly from any directory:
 bootgly help
 ```
 
+The installed command is a copy: upgrading the kit does not change it. Run `php bootgly setup` again when the notes of a release ask for it. **v1.5.6 does**: the command of earlier releases starts PHP 8.5 with the JIT on, which can crash a server ([OPcache and the JIT](/guide/performance/overview/#opcache-and-the-jit)). From v1.5.6 on, `bootgly projects`, `bootgly project` and the commands that end in a tip, such as `bootgly projects create`, say so when the installed copy comes from another release:
+
+```text
+Note: the global bootgly on PATH was installed by another release — it runs the kit around the working directory with the PHP flags of that release. Refresh it with php bootgly setup.
+```
+
+Other commands (`start`, `reload`, `kit upgrade`, `test`) print no such note.
+
 To uninstall, keep PHP unprivileged and let setup delegate only the fixed removal operation when required:
 
 ```bash :toolbar="true";

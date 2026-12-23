@@ -90,6 +90,10 @@ file at such a path is refused by name before anything moves. Upgrading **from**
 predates the rules runs that release's code, which knows nothing of them: run
 `bootgly kit boot --agents` once afterwards.
 
+The global `bootgly` command is not part of the kit, so an upgrade leaves it as it is. Run
+`php bootgly setup` again when the release notes ask for it, as those of v1.5.6 do: see
+[Install Bootgly CLI globally](/guide/getting-started/overview/#install-bootgly-cli-globally).
+
 Name a release (stable or pre-release) to go exactly there, with or without the `v`:
 
 ```bash :toolbar="true";

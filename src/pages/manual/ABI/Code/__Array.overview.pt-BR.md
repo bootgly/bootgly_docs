@@ -291,13 +291,10 @@ Todo número acima foi medido com opcache e o JIT tracing ligados, e o ganho da 
 chamar o seu callback a partir do PHP passa a custar menos que chamá-lo a partir do C. Os
 padrões do PHP deixam os dois desligados no CLI, que é onde o Bootgly roda —
 `opcache.enable_cli` é `0` e o JIT vem desativado. A [imagem Docker](/guide/docker/overview/)
-do Bootgly liga os dois; em qualquer outro lugar, configure:
-
-```ini
-opcache.enable_cli=1
-opcache.jit=tracing
-opcache.jit_buffer_size=256M
-```
+do Bootgly e o seu comando global `bootgly` ligam o OPcache e deixam o JIT desligado no PHP 8.5, onde
+ele pode derrubar um servidor. Então, no PHP 8.5, a coluna a ler abaixo é "opcache, sem JIT", a menos
+que você mesmo ligue o JIT: [OPcache e o JIT](/guide/performance/overview/#opcache-e-o-jit) diz como,
+e o que você arrisca.
 
 Os mesmos casos numa mesma máquina (PHP 8.5.10), nas três configurações:
 

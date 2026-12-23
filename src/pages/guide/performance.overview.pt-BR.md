@@ -76,6 +76,88 @@ moldam a saída:
   (throughput, ratio, latência) — sem tooling externo. Os reports ficam em
   `bootgly/storage/tests/benchmarks/<case>/results/`.
 
+## OPcache e o JIT
+
+O PHP deixa os dois desligados no CLI, que é onde o Bootgly roda. O que você recebe depende de como o
+Bootgly inicia e, no caso do JIT, da versão do PHP:
+
+| Como o Bootgly inicia | OPcache | JIT no PHP 8.5 | JIT no PHP 8.6 ou posterior |
+|---|---|---|---|
+| O comando global `bootgly` | ligado | desligado | ligado (`opcache.jit=1054`) |
+| As imagens Docker, que trazem o PHP 8.5 | ligado | desligado | — |
+| `php bootgly …` | o seu `php.ini` | o seu `php.ini` | o seu `php.ini` |
+
+Esta é a regra desde a v1.5.6. O comando global é uma cópia: rode `php bootgly setup` de novo para
+atualizar [o que você instalou](/guide/getting-started/overview/#instale-a-cli-do-bootgly-globalmente).
+
+Um servidor em execução mantém o que recebeu ao iniciar: desde a v1.5.6, um
+[reload](/guide/reload/overview/#ressalvas) leva adiante as opções do comando global. Depois de mudar o
+`BOOTGLY_JIT`, a versão do PHP ou o comando instalado, rode `bootgly project <nome> restart`. Uma mudança
+no `php.ini` só pede um reload.
+
+### Por que o JIT fica desligado no PHP 8.5
+
+Até o PHP 8.5.14, o JIT tracing pode derrubar um worker, e com ele o servidor inteiro: os workers
+compartilham o código compilado, então cada substituto cai no mesmo ponto. Código comum basta. Nesta
+rota, `queries` é uma propriedade com hook `get`, e ela é lida dentro da chamada de um método de outro
+arquivo:
+
+```php
+$Service->find($Request->queries['name']);
+```
+
+Depois de umas cem requests os workers caem um após o outro, e a partir daí o servidor perde a maioria
+das requests ou todas. O PHP já corrigiu isso para a 8.5.15
+([php/php-src#26048](https://github.com/php/php-src/issues/26048)). Não testamos o Bootgly com essa
+versão, então o JIT fica desligado em todo PHP 8.5.
+
+Desligar tem um custo. Numa máquina com PHP 8.5.14, respostas HTTP pequenas saíram a 71% a 81% das
+requests por segundo do JIT tracing. Os modos do JIT que não caem não serviram HTTP mais rápido que o
+JIT desligado.
+
+### Ligue ou desligue
+
+`BOOTGLY_JIT=1` liga o JIT no comando global, também no PHP 8.5:
+
+```bash
+BOOTGLY_JIT=1 bootgly project MyApp start
+```
+
+No PHP 8.5 você aceita a queda descrita acima. No seu próprio código, leia uma propriedade dessas em
+uma variável antes da chamada:
+
+```php
+$queries = $Request->queries;
+$Service->find($queries['name']);
+```
+
+Isso cobre só o seu código: uma biblioteca, ou uma parte do framework onde não reproduzimos a queda,
+ainda pode fazer a mesma chamada.
+
+`BOOTGLY_JIT=0` desliga o JIT em qualquer versão e deixa o OPcache por conta do seu `php.ini`.
+
+`php bootgly …` não lê a variável nem a regra: configure os dois no seu `php.ini`. No PHP 8.5, deixe de
+fora as duas linhas do JIT.
+
+```ini
+opcache.enable_cli=1
+opcache.jit=1054
+opcache.jit_buffer_size=256M
+```
+
+As imagens não leem `BOOTGLY_JIT`. Nelas, monte um arquivo ini que é carregado por último:
+
+```bash
+echo 'opcache.jit=1054' > jit.ini
+docker run --rm -it -v "$PWD/jit.ini:/usr/local/etc/php/conf.d/zzz-jit.ini:ro" bootgly/bootgly.kit:<version>
+```
+
+Não use `opcache.jit=tracing` (`1254`) em nenhum desses lugares. Até o PHP 8.5.14 e o 8.6.1 ele também
+pode perder uma variável local quando uma função interna lança uma exceção, então um `catch` em uma
+função quente pode lê-la como indefinida, ou ler um valor antigo sem nenhum aviso
+([php/php-src#24445](https://github.com/php/php-src/issues/24445)). `1054` é o mesmo JIT sem alocação
+de registradores, e não tem esse defeito.
+
 ## Dimensionamento do pool de banco
 
 No ADI Database, os limites de pool são por processo worker HTTP.

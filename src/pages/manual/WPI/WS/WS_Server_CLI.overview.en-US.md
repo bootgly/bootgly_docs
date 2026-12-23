@@ -204,7 +204,9 @@ with `1001 Going Away`, so clients know the server is going and reconnect (after
 a fresh worker accepts on the same port). This holds for the dedicated server and for the sessions an
 HTTP route upgraded. During a reload or a recycle, a handshake still in progress on the dedicated server
 when the worker begins to drain is closed the same way once it completes, within a second; an HTTP
-route that upgrades while its worker drains is answered `503` instead. On a stop the Close frame is best
+route that upgrades while its worker drains is answered `503` instead. Since v1.5.6, a reload also closes
+a connection of the dedicated server that never started its handshake; before, such a connection held the
+reload for about 15 seconds. On a stop the Close frame is best
 effort: what the socket does not take at once is lost. Before v1.4.9, a reload or a stop cut the
 sessions without a Close frame.
 

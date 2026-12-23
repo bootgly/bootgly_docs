@@ -74,6 +74,87 @@ output:
   (throughput, ratio, latency) — no external tooling required. Reports land in
   `bootgly/storage/tests/benchmarks/<case>/results/`.
 
+## OPcache and the JIT
+
+PHP leaves both off for the CLI, which is where Bootgly runs. What you get depends on how Bootgly
+starts and, for the JIT, on the PHP version:
+
+| How Bootgly starts | OPcache | JIT on PHP 8.5 | JIT on PHP 8.6 or later |
+|---|---|---|---|
+| The global `bootgly` command | on | off | on (`opcache.jit=1054`) |
+| The Docker images, which carry PHP 8.5 | on | off | — |
+| `php bootgly …` | your `php.ini` | your `php.ini` | your `php.ini` |
+
+This is the rule since v1.5.6. The global command is a copy: run `php bootgly setup` again to update
+[the one you installed](/guide/getting-started/overview/#install-bootgly-cli-globally).
+
+A running server keeps what it was started with: since v1.5.6, a
+[reload](/guide/reload/overview/#caveats) carries the options of the global command over. After you
+change `BOOTGLY_JIT`, the PHP version or the installed command, run
+`bootgly project <name> restart`. A change in `php.ini` needs only a reload.
+
+### Why the JIT is off on PHP 8.5
+
+Up to PHP 8.5.14, the tracing JIT can kill a worker, and with it the whole server: the workers share
+the compiled code, so each replacement dies at the same place. Ordinary code is enough. In this route,
+`queries` is a property with a `get` hook, and it is read inside the call of a method of another file:
+
+```php
+$Service->find($Request->queries['name']);
+```
+
+After about a hundred requests the workers die one after the other, and from then on the server
+loses most requests or all of them. PHP has fixed it for 8.5.15
+([php/php-src#26048](https://github.com/php/php-src/issues/26048)). We have not tested Bootgly with
+that version, so the JIT stays off on every PHP 8.5.
+
+Off has a cost. On one machine with PHP 8.5.14, small HTTP responses came out at 71% to 81% of the
+requests per second of the tracing JIT. The JIT modes that do not crash served HTTP no faster than
+off.
+
+### Turn it on, or off
+
+`BOOTGLY_JIT=1` turns the JIT on in the global command, on PHP 8.5 too:
+
+```bash
+BOOTGLY_JIT=1 bootgly project MyApp start
+```
+
+On PHP 8.5 you accept the crash above. In your own code, read such a property into a variable before
+the call:
+
+```php
+$queries = $Request->queries;
+$Service->find($queries['name']);
+```
+
+That covers your code only: a library, or a part of the framework where we have not reproduced the
+crash, can still make the same call.
+
+`BOOTGLY_JIT=0` turns the JIT off on every version and leaves OPcache to your `php.ini`.
+
+`php bootgly …` reads neither variable nor rule: set both in your `php.ini`. On PHP 8.5, leave the
+two JIT lines out.
+
+```ini
+opcache.enable_cli=1
+opcache.jit=1054
+opcache.jit_buffer_size=256M
+```
+
+The images do not read `BOOTGLY_JIT`. There, mount an ini file that is loaded last:
+
+```bash
+echo 'opcache.jit=1054' > jit.ini
+docker run --rm -it -v "$PWD/jit.ini:/usr/local/etc/php/conf.d/zzz-jit.ini:ro" bootgly/bootgly.kit:<version>
+```
+
+Do not use `opcache.jit=tracing` (`1254`) in any of these places. Up to PHP 8.5.14 and 8.6.1 it can also
+lose a local variable when an internal function throws, so a `catch` in a hot function may read it as
+undefined, or read an older value with no warning
+([php/php-src#24445](https://github.com/php/php-src/issues/24445)). `1054` is the same JIT without
+register allocation, and does not have that defect.
+
 ## Database pool sizing
 
 For ADI Database, pool limits are per HTTP worker process.
