@@ -333,8 +333,10 @@ export default {
   },
 
   // @ Home page source — dedicated bilingual local pages (Homepage.en-US.md / Homepage.pt-BR.md)
+  //   Skip the 154-link Manual sidebar on the homepage while keeping book tabs + right ToC
   homePage: {
     source: 'local',
+    layout: { sidebar: false },
     fallbackToLocal: true
   },
 
