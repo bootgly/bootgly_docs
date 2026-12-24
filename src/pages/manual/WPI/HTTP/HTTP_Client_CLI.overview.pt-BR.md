@@ -222,7 +222,7 @@ Regras do pool:
 - Conexões stale estacionadas são tratadas de forma transparente: uma sondagem de liveness não-consumidora descarta sockets mortos na aquisição, então uma requisição — inclusive um POST — sai em uma conexão nova quando o servidor já tinha fechado a estacionada. O `drain()` olha as conexões de um batch mais uma vez, pelo tempo que o batch esperou. Um caso não é visto: uma conexão HTTPS sobre HTTP/2 que o servidor fechou sem um `GOAWAY`; as requisições dela falham com status `'Connection Closed'`.
 - Sobre HTTP/1.1, uma conexão reutilizada ainda pode terminar depois que a requisição foi escrita e antes de **qualquer** byte de resposta. O servidor pode ter processado essa requisição, então só um método idempotente (GET, HEAD, PUT, DELETE, OPTIONS, TRACE) é reenviado, uma vez, em uma conexão nova, sem consumir `maxRetries`. Um POST ou um PATCH, mesmo escrito só em parte, não é enviado de novo: ele falha com código `0` e status `'Connection Closed'`, e repeti-lo ou não é decisão sua. Ele só é reenviado quando nenhum de seus bytes tinha sido enviado.
 - O pool é por origem por construção: reconfigurar para outro host/porta aposenta todas as conexões do pool da origem anterior. Nos modos síncrono e batch, uma requisição feita para aquela origem não vai para a nova: o que ainda está na fila, em voo ou esperando um retry falha na hora com código `0`, então chame `drain()` antes de `configure()`. O mesmo acontece quando só as opções de TLS mudam. Quando um `configure()` posterior entrega um Configs sem `pool`, os limites anteriores são mantidos.
-- Três casos ainda não são cobertos por essa separação; neles, use um cliente por origem. Um cliente event-driven mantém a conexão que está usando, e envia nela a próxima requisição, seja qual for a origem configurada até lá. Em um reactor do host, uma conexão que ainda está abrindo em uma Fiber quando `configure()` é chamado continua em uso para a nova origem. E um `configure()` chamado por um timer ou por um signal handler enquanto um `request()` síncrono espera é desfeito quando essa chamada retorna.
+- `configure()` também pode vir com o cliente em uso, em qualquer modo: veja [Apontar um cliente em uso para outra origem](#apontar-um-cliente-em-uso-para-outra-origem).
 
 Conexões idle podem ser expiradas com o `expiration` do pool (segundos; `0` = nunca expirar):
 
@@ -247,6 +247,8 @@ O cliente fala HTTP/2 com três modos de negociação, controlados por `enableHT
 | `null` (padrão) | Oferece `h2,http/1.1` via TLS-ALPN quando `secure` está definido. Cleartext permanece HTTP/1.1. |
 | `true` | Adicionalmente fala h2c **prior knowledge** em conexões cleartext (opt-in explícito). |
 | `false` | Nunca negocia HTTP/2. |
+
+Isso vale para os modos síncrono e batch. Um cliente [event-driven](#modo-event-driven) fala só HTTP/1.1: ele nunca oferece h2, seja qual for o `enableHTTP2`, então um servidor que tem os dois responde a ele em HTTP/1.1.
 
 ### h2 via TLS-ALPN
 
@@ -419,13 +421,46 @@ $Client->allowInsecureRedirect = true;
   o 3xx final. Uma recusa — pelas regras de esquema, pelo limite de saltos, pela regra de rebaixamento
   ou pela `Redirection` — chega a eles com código `0`, como qualquer outra falha.
 
-Uma cadeia de redirects nunca re-aponta o cliente. Onde quer que a cadeia termine — em outra origem, ou em uma perna que não pôde ser discada — o host, a porta, as opções TLS e a contagem de workers que você configurou são restaurados e o pool de conexões é reconstruído para a sua própria origem, de modo que a próxima requisição vai para onde você a mandou. Uma perna que não pode ser discada falha com código `0` e status `'Redirect Failed'`, e nunca é repetida: repetir enviaria o caminho do alvo do redirect para o seu host original.
+Uma cadeia de redirects nunca re-aponta o cliente. Onde quer que a cadeia termine — em outra origem, ou em uma perna que não pôde ser discada — o host, a porta, as opções TLS e a contagem de workers que você configurou são restaurados e o pool de conexões é reconstruído para a sua própria origem, de modo que a próxima requisição vai para onde você a mandou. Um `configure()` chamado enquanto a cadeia roda é mantido no lugar disso. Um `request()` feito enquanto a cadeia roda, por um signal handler, não é enviado: o cliente está no alvo do redirect nesse momento, então a requisição falha com código `0` e status `'Connection Failed'`. `abort()` leva o cliente de volta à sua origem na hora. Uma perna que não pode ser discada falha com código `0` e status `'Redirect Failed'`, e nunca é repetida: repetir enviaria o caminho do alvo do redirect para o seu host original.
 
 ## Um cliente, uma origem
 
 Um cliente fica ligado à origem que você passa em `configure()`, e as instâncias não interferem entre si: dois clientes no mesmo processo mantêm cada um o seu host, porta, opções TLS e pool. Nada é global ao processo — cada instância tem o seu próprio reactor, os seus próprios hooks de `on()`, os seus próprios contadores e o seu próprio pool, então qualquer número de clientes pode rodar lado a lado em um processo.
 
 O modo event-driven também é por instância, e é exclusivo com a adoção de reactor: um cliente que adotou o reactor de um host via `react()` não pode entrar no modo event-driven — `on()` recusa, e `start()` recusa rodar. O modo event-driven é dono de um loop; um cliente de reactor adotado apenas pega um emprestado. Escolha um modelo de posse por cliente.
+
+### Apontar um cliente em uso para outra origem
+
+`configure()` pode ser chamado a qualquer momento: entre duas requisições, em um callback de resposta, em um timer do loop. Outro host, outra porta ou outras opções TLS são **outra origem**, e uma requisição pertence à origem para a qual foi feita — ela nunca vai para outra, nem as suas credenciais. O que acontece com o trabalho em andamento depende do modo:
+
+| Modo | O que `configure()` para outra origem faz |
+|---|---|
+| Síncrono e batch | Toda requisição ainda não respondida falha com código `0`: na fila, em voo, esperando um retry ou em uma perna de redirect. Chame `drain()` antes para mantê-las. |
+| Em um reactor do host | O mesmo. Uma requisição cuja conexão ainda está abrindo em uma Fiber também falha, quando essa discagem termina: a conexão é fechada e nunca serve à nova origem. |
+| Event-driven | Uma requisição já enviada ainda é respondida, pela origem que a recebeu, e o callback recebe essa resposta; um redirect nela é entregue como o 3xx final, sem ser seguido, mesmo quando é a policy `Redirection` que chama `configure()`. Uma requisição preparada por `request()` e ainda não enviada é descartada: chame `configure()` primeiro e `request()` depois. |
+
+O último `configure()` vale. Quando um timer ou um signal handler o chama enquanto um `request()` síncrono espera, essa requisição falha com código `0` e o cliente fica na nova origem depois que a chamada retorna, mesmo que ela estivesse seguindo um redirect.
+
+No modo event-driven, peça a próxima requisição depois de `configure()`, no mesmo callback:
+
+```php
+$Client->on(
+   Events::ResponseReceive,
+   function (Request $Request, Response $Response) use ($Client, $token): void {
+      if ($Request->URI !== '/where') {
+         return;
+      }
+
+      // A próxima requisição vai para files.example.com, em uma conexão nova
+      $Client->configure(new Configs(host: 'files.example.com', port: 443, secure: []));
+      $Client->request(method: 'GET', URI: '/report', headers: ['Authorization' => "Bearer {$token}"]);
+   }
+);
+```
+
+O cliente disca a nova origem logo depois do callback, envia a requisição para lá e fecha a conexão que estava usando. Essa discagem bloqueia o loop até conectar ou até `connectTimeout` acabar; quando ela falha, `Events::ResponseReceive` é chamado com código `0` e status `'Connection Failed'`. Uma requisição pedida nessa chamada não é discada por você: chame `connect()` depois dela, para uma origem de reserva, por exemplo. Um cliente com várias conexões move cada uma quando ela responde e o callback pede uma requisição.
+
+Os mesmos host, porta e opções TLS são a mesma origem: configurá-los de novo (com outro `pool`, por exemplo) não encerra nenhuma discagem nem move nenhuma conexão event-driven. Nos modos síncrono e batch, porém, todo `configure()` refaz o pool, inclusive o da mesma origem: as conexões dele são fechadas, e uma requisição em voo em uma delas falha com código `0`, a menos que a [regra de replay do pool](#pool-de-conexões) a envie de novo: um método idempotente em uma conexão reutilizada, antes de qualquer byte da resposta. Chame `drain()` antes também nesse caso.
 
 ## Discando um nome
 
@@ -570,6 +605,55 @@ $Client->request(method: 'GET', URI: '/');
 $Client->start();
 ```
 
+### Uma requisição depois da outra
+
+`request()` prepara uma requisição, e cada `connect()` abre uma conexão que a envia. Uma requisição preparada em um callback de resposta é enviada assim que o callback retorna, sem `connect()`:
+
+```php
+$targets = ['/one', '/two', '/three', '/four', '/five'];
+$left = count($targets);
+
+$Client->on(
+   Events::WorkerStarted,
+   function (HTTP_Client_CLI $Client) use (&$targets): void {
+      // Duas conexões, cada uma com uma primeira requisição própria
+      for ($index = 0; $index < 2; $index++) {
+         $Client->request(method: 'GET', URI: array_shift($targets));
+         $Client->connect();
+      }
+
+      $Client->Event->loop();
+   }
+);
+$Client->on(
+   Events::ResponseReceive,
+   function (Request $Request, Response $Response) use ($Client, &$targets, &$left): void {
+      echo "{$Request->URI}: {$Response->code}\n";
+
+      // Esta conexão segue com o próximo alvo
+      if ($targets !== []) {
+         $Client->request(method: 'GET', URI: array_shift($targets));
+      }
+      // Todos os alvos foram respondidos: feche as conexões, e o loop termina
+      if (--$left === 0) {
+         $Client->abort();
+      }
+   }
+);
+
+$Client->start();
+```
+
+- O cliente guarda **uma** requisição preparada: a última, tenha ela sido preparada por um callback de resposta, um timer, outro hook ou o código depois do `connect()`. Ela leva só os seus próprios headers e body.
+- Quando nenhuma conexão a enviou ainda, a próxima resposta a envia, **uma vez**: logo depois do callback, na conexão que respondeu, ou em uma nova quando aquela fecha (`Connection: close`, um body que termina com a conexão) ou foi fechada pelo callback.
+- Todo `connect()` envia a requisição preparada: conexões abertas uma depois da outra com um único `request()` antes delas a enviam uma vez cada uma. A resposta de uma conexão que continua aberta a consome, então um `connect()` posterior sem um `request()` antes abre uma conexão ociosa: nada sai uma segunda vez.
+- Um callback que não pede nada não envia nada: a conexão fica aberta e ociosa, e quando o servidor a fecha mais tarde nenhum callback é chamado.
+- Uma requisição preparada em `Events::ClientConnect` toma o lugar da que estava preparada, e é ela que aquela conexão envia. Em uma conexão que o próprio cliente abre para uma requisição, a enviada é essa requisição.
+- Abrir uma conexão nova bloqueia o loop até conectar ou até `connectTimeout` acabar. Quando ela falha, `Events::ResponseReceive` é chamado com código `0` e status `'Connection Failed'`.
+- Depois de uma falha (código `0`) nada é discado por você: a requisição preparada no callback dela, ou mais tarde, espera o seu `connect()`. Para tentar de novo a requisição que falhou, prepare-a de novo: `request(...)`, depois `connect()`.
+- Sem nada preparado desde então, o `connect()` depois de uma falha, ou de uma resposta cuja conexão fechou, depende de como a última requisição foi enviada. Uma que um `connect()` tinha enviado sai de novo, mesmo quando foi outra a requisição que falhou: o servidor pode já tê-la processado, então prepare outra antes quando ela não puder se repetir. Uma que uma resposta tinha enviado não é guardada, e uma conexão ociosa é aberta.
+- Cada conexão tem a sua `Request` e a sua `Response`. Uma requisição para o método e o alvo que a conexão acabou de usar, com os mesmos headers e body, preenche os mesmos dois objetos de novo: copie o que for guardar.
+
 ### Hooks Disponíveis
 
 | Hook | Assinatura | Descrição |
@@ -579,7 +663,7 @@ $Client->start();
 | `Events::ClientDisconnect` | `Closure($Connection)` | Chamado quando uma conexão é fechada. |
 | `Events::DataRead` | `Closure($Socket, $Connection)` | Chamado após a leitura de dados raw da resposta. |
 | `Events::DataWrite` | `Closure($Socket, $Connection)` | Chamado após a escrita dos dados da requisição. |
-| `Events::ResponseReceive` | `Closure(Request, Response)` | Chamado quando uma resposta HTTP completa é recebida. |
+| `Events::ResponseReceive` | `Closure(Request, Response)` | Chamado quando uma resposta HTTP completa é recebida, ou quando a requisição falha (código `0`). |
 
 ## Modo Embedded
 
@@ -647,7 +731,7 @@ Todo terminal de falha resolve o episódio parkeado: a Fiber retoma exatamente u
 - Uma rejeição por orçamento de fds pelo reactor do host (*selector admission*) falha o conjunto em voo de forma determinística em vez de pendurar a Fiber para sempre.
 - Inanição de capacidade — um deadline silencioso inteiro expirou e a fila ainda não pôde ser pareada com uma conexão enquanto nada está em voo — falha a fila em alto e bom som (`'Connection Failed'`) em vez de parkear indefinidamente. Vale só para uma requisição que nada mais limita: com um `timeout` ou um deadline, a espera termina ali com `'Timeout'`, como no loop do próprio cliente.
 
-`abort()` abandona tudo de uma vez: requisições enfileiradas, em voo e em retry terminalizam com código `0` (`'Connection Failed'`, ou `'Truncated Response'` quando bytes já tinham chegado), e **toda** conexão é fechada — inclusive as keep-alive ociosas, porque elas também seguram registros no reactor. O cliente continua utilizável e o próximo `request()` disca do zero, mas o piso do pool (`pool['min']`) não é reaquecido: o warm-up é por configuração, e o pool se reenche sob demanda até `pool['max']`. Um episódio de drain parkeado, se houver um aberto, é acordado para observar a quiescência.
+`abort()` abandona tudo de uma vez: requisições enfileiradas, em voo e em retry, e a que ainda está abrindo a sua conexão, terminalizam com código `0` (`'Connection Failed'`, ou `'Truncated Response'` quando bytes já tinham chegado), e **toda** conexão é fechada — inclusive as keep-alive ociosas, porque elas também seguram registros no reactor. Uma discagem que espera em uma Fiber termina quando ela acorda: o seu socket é fechado e a sua requisição, nunca enviada, retorna ali. O cliente continua utilizável e o próximo `request()` disca do zero, mas o piso do pool (`pool['min']`) não é reaquecido: o warm-up é por configuração, e o pool se reenche sob demanda até `pool['max']`. Um episódio de drain parkeado, se houver um aberto, é acordado para observar a quiescência.
 
 `unpark()` é o companheiro para um contexto que **nunca** vai retomar — uma Fiber despejada cuja geração já foi resolvida. Ele aposenta o notificador daquele episódio. Nunca o chame enquanto a Fiber parkeada ainda puder retomar: o reactor ainda segura a ponta de leitura. `$parked` diz se existe um episódio aberto.
 
@@ -719,7 +803,7 @@ Cada instância de cliente é dona de um reactor `Select` próprio — a mesma c
 public function configure (Bootgly\ABI\Configs ...$Configs): self
 ```
 
-Adota um Configs por concern — para este cliente, `HTTP_Client_CLI\Configs` — em qualquer ordem, e devolve o cliente para encadeamento. Lança `InvalidArgumentException` em uma classe de Configs repetida na mesma chamada ou em um Configs que este node não aceita, e `ArgumentCountError` enquanto `host` e `port` nunca tiverem sido definidos. Reconfigurar aposenta todas as conexões do pool da origem anterior e, nos modos síncrono e batch, falha com código `0` as requisições ainda pendentes para ela.
+Adota um Configs por concern — para este cliente, `HTTP_Client_CLI\Configs` — em qualquer ordem, e devolve o cliente para encadeamento. Lança `InvalidArgumentException` em uma classe de Configs repetida na mesma chamada ou em um Configs que este node não aceita, e `ArgumentCountError` enquanto `host` e `port` nunca tiverem sido definidos. Ele aposenta todas as conexões do pool, então nos modos síncrono e batch uma requisição em voo em uma delas falha com código `0`, inclusive quando a mesma origem é configurada de novo (nesse caso, uma idempotente em uma conexão reutilizada pode ser enviada de novo). Outro host, outra porta ou outras opções TLS também falham, nesses modos, toda outra requisição ainda pendente para a origem anterior: na fila, esperando um retry ou com a conexão ainda abrindo. No modo event-driven, uma requisição já enviada ainda é respondida, uma preparada e não enviada é descartada, e a próxima de um callback de resposta sai em uma conexão nova. Veja [Apontar um cliente em uso para outra origem](#apontar-um-cliente-em-uso-para-outra-origem).
 
 ```php
 new Bootgly\WPI\Nodes\HTTP_Client_CLI\Configs(/* apenas named arguments */)
@@ -745,7 +829,7 @@ public function request (
 ): self|Response
 ```
 
-Envia uma requisição HTTP. `method` deve ser um token HTTP e `URI` deve usar origin-form (`/caminho?query`), ou `*` com `OPTIONS`; espaços raw, controles, barras invertidas e fragments são rejeitados com `InvalidArgumentException` antes de qualquer conexão ser aberta. No modo sync, bloqueia até a `Response` estar completa (seguindo redirects e executando retries). No modo batch, retorna imediatamente uma referência de `Response` — populada depois pelo `drain()`. No modo event-driven, retorna `self`. Em um reactor adotado, a Fiber deferida faz park até a `Response` estar completa.
+Envia uma requisição HTTP. `method` deve ser um token HTTP e `URI` deve usar origin-form (`/caminho?query`), ou `*` com `OPTIONS`; espaços raw, controles, barras invertidas e fragments são rejeitados com `InvalidArgumentException` antes de qualquer conexão ser aberta. No modo sync, bloqueia até a `Response` estar completa (seguindo redirects e executando retries). No modo batch, retorna imediatamente uma referência de `Response` — populada depois pelo `drain()`. No modo event-driven, retorna `self` e prepara a requisição que o `connect()`, ou a próxima resposta, envia — veja [Uma requisição depois da outra](#uma-requisição-depois-da-outra). Em um reactor adotado, a Fiber deferida faz park até a `Response` estar completa.
 
 ```php
 public function batch (): void
@@ -763,7 +847,7 @@ Executa o event loop até todas as requisições pendentes completarem e, então
 public function abort (): void
 ```
 
-Abandona toda requisição enfileirada, em voo e em retry e fecha toda conexão — inclusive as keep-alive do pool. O cliente continua utilizável: o próximo `request()` disca do zero. O piso do pool (`pool['min']`) não é reaquecido — o warm-up é por configuração, e o pool se reenche sob demanda até `pool['max']`. As requisições abandonadas terminalizam com código `0` (`'Connection Failed'`, ou `'Truncated Response'` quando bytes já tinham chegado), e um episódio de drain parkeado, se houver um aberto, é acordado para observar a quiescência — seu notificador é fechado pela própria Fiber parkeada quando ela retoma; `unpark()` é para uma que nunca vai retomar.
+Abandona toda requisição enfileirada, em voo e em retry e fecha toda conexão — inclusive as keep-alive do pool. Uma requisição cuja conexão ainda está abrindo também é abandonada: ela nunca é enviada, e a sua chamada retorna quando essa discagem termina. Um cliente event-driven guarda a requisição preparada antes, e só o próximo `connect()` a envia. O cliente continua utilizável: o próximo `request()` disca do zero. O piso do pool (`pool['min']`) não é reaquecido — o warm-up é por configuração, e o pool se reenche sob demanda até `pool['max']`. As requisições abandonadas terminalizam com código `0` (`'Connection Failed'`, ou `'Truncated Response'` quando bytes já tinham chegado), e um episódio de drain parkeado, se houver um aberto, é acordado para observar a quiescência — seu notificador é fechado pela própria Fiber parkeada quando ela retoma; `unpark()` é para uma que nunca vai retomar.
 
 ```php
 public function unpark (): void

@@ -202,7 +202,7 @@ $Server->configure(
 );
 ```
 
-Omitting `host:` on a `Listener` inherits the primary `Configs::$host`. Duplicate or wildcard-overlapping `(host, port)` combinations throw `InvalidArgumentException` at construction (`port: 0` may be repeated for ephemeral ports). Each accepted `Connection` exposes its zero-based `$Connection->listener` index (`0` = primary), runs TLS only when its accepting listener carries `secure`, and every listener survives graceful reload (`SIGUSR2`, chunked in `SCM_RIGHTS` batches when total descriptors exceed 200), worker recycling, pause/resume and worker recovery.
+Omitting `host:` on a `Listener` inherits the primary `Configs::$host`. Duplicate or wildcard-overlapping `(host, port)` combinations throw `InvalidArgumentException` at construction (`port: 0` may be repeated for ephemeral ports). Each accepted `Connection` exposes its zero-based `$Connection->listener` index (`0` = primary), runs TLS only when its accepting listener carries `secure`, and every listener survives graceful reload (`SIGUSR2`, chunked in `SCM_RIGHTS` batches when total descriptors exceed 200), worker recycling, pause/resume and worker recovery. Since v1.5.9 a reload also adds, removes and moves listeners: see [what a reload takes](/guide/reload/overview/#what-a-reload-takes-and-what-needs-a-restart).
 
 ```php
 new Bootgly\WPI\Interfaces\TCP_Server_CLI\Configs\Listener (
@@ -449,7 +449,7 @@ The server master process listens for a rich control surface.
 | Ctrl-D (Interactive) | On an empty line, stops the server like `stop`. |
 | `SIGTSTP`, `pause` | Interactive mode only — `Daemon` and `Foreground` ignore `SIGTSTP`. Pause serving: workers leave the accept set while the master keeps supervising (crashed workers are still reforked) and the console stays interactive. `bootgly project show` reports the instance as `paused`. In Monitor mode, SIGTSTP switches to Interactive instead. |
 | `SIGCONT`, `resume` | Resume a paused server: workers re-join the accept set and the status returns to Running. A worker whose listener cannot re-enter its selector (the entries are taken by dependency waits) logs a critical message, stays Paused and retries every second until it gets back in — it never reports Running while accepting nothing. A `pause` cancels a pending retry and the worker stays Paused; a successful `resume` cancels it too. |
-| `SIGUSR2`, `reload` | Reload application state in workers. |
+| `SIGUSR2`, `reload` | Gracefully [reload](/guide/reload/overview/) the code and the configuration, changed listeners included (since v1.5.9). |
 | `SIGIOT`, `connections` | Print connection information. |
 | `SIGIO`, `stats` | Print connection and traffic statistics; `stats reset` zeroes them. |
 | `status` | Render an overview of server state in the terminal. |

@@ -156,6 +156,25 @@ $WS->configure(
 O `Connected` dispara novamente a cada re-handshake bem-sucedido e o `Disconnected` a cada queda; o
 backoff reinicia após uma conexão bem-sucedida.
 
+Uma reconexão envia de novo a mesma URI e os mesmos headers, credenciais incluídas, então ela só vai para a
+origem para a qual `connect()` foi chamado. Quando `configure()` define outro host, outra porta ou outras
+opções TLS nesse meio-tempo, a sessão aberta segue com a origem anterior, mas a queda dela **não** reconecta,
+e uma campanha que já esperava termina: um warning é registrado e `connect()` retorna. Chame-o de novo, com
+os headers da nova origem:
+
+```php
+$WS->connect('/feed', ['Authorization' => "Bearer {$token}"]);
+
+// A sessão caiu depois que o `configure()` apontou o cliente para outra origem
+$WS->connect('/feed', ['Authorization' => "Bearer {$other}"]);
+```
+
+Para desistir de uma campanha, chame `close()` na sessão que caiu, a que o `Disconnected` recebeu
+(`$WS->Session`), em um handler de sinal ou em um timer do loop, por exemplo. Durante o backoff, a
+reconexão não é feita e o `connect()` retorna. Enquanto o cliente disca, o `connect()` retorna quando essa
+discagem termina (no máximo `connectTimeout`), e a conexão que ela abriu, se houver, é fechada. Uma sessão
+de uma chamada anterior de `connect()` não desiste de nada.
+
 ## Clientes concorrentes
 
 O `connect()` conduz **uma** conexão e bloqueia. Para rodar **vários** clientes ao mesmo tempo em um
@@ -268,7 +287,8 @@ configure (Bootgly\ABI\Configs ...$Configs): self
 Adota um Configs por concern — para este cliente, `WS_Client_CLI\Configs` — em qualquer ordem, e
 devolve o cliente para encadeamento. Lança `InvalidArgumentException` em uma classe de Configs repetida
 na mesma chamada ou em um Configs que este node não aceita, e `ArgumentCountError` enquanto `host` e
-`port` nunca tiverem sido definidos.
+`port` nunca tiverem sido definidos. Outro host, outra porta ou outras opções TLS não tocam na sessão
+aberta, mas encerram a reconexão dela: veja [Reconexão](#reconexão).
 
 ```php
 on (Event&BackedEnum $Event, Closure $Callback): self
@@ -317,7 +337,8 @@ Envia um frame de controle ping; o pong do servidor limpa o timer de liveness.
 Session->close (int $code = 1000, string $reason = ''): bool
 ```
 
-Envia um frame de close e derruba a conexão (dispara `Disconnected`, encerra o loop).
+Envia um frame de close e derruba a conexão (dispara `Disconnected`, encerra o loop). Em uma sessão que
+caiu ela retorna `false`, e desiste da [reconexão](#reconexão) dela, se houver uma.
 
 ### Propriedades da Session
 

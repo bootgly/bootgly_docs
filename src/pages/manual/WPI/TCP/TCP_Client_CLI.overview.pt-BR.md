@@ -131,7 +131,7 @@ Registre callbacks de runtime com `on()`:
 | Evento | Assinatura | Finalidade |
 |---|---|---|
 | `Events::WorkerStarted` | `Closure(TCP_Client_CLI $Client)` | Executa quando um worker inicializa; útil para lógica customizada de conexão. |
-| `Events::ClientConnect` | `Closure($Socket, $Connection)` | Executa uma vez por discagem, quando o objeto de conexão está estabelecido e pronto. Fechar a conexão aqui encerra a discagem: `connect()` retorna `false` e, com um resolvedor, nenhum outro endereço é tentado. |
+| `Events::ClientConnect` | `Closure($Socket, $Connection)` | Executa uma vez por discagem, quando o objeto de conexão está estabelecido e pronto. Fechar a conexão aqui encerra a discagem: `connect()` retorna `false` e, com um resolvedor, nenhum outro endereço é tentado. Uma exceção aqui também fecha a conexão, e sai pelo `connect()`. |
 | `Events::ClientDisconnect` | `Closure($Connection)` | Executa depois que o socket é fechado e removido do pool do cliente. |
 | `Events::DataWrite` | `Closure($Socket, $Connection, $Package)` | Executa depois da escrita; normalmente muda o socket para leitura. |
 | `Events::DataRead` | `Closure($Socket, $Connection, $Package)` | Executa após a leitura de dados de entrada. |
@@ -237,6 +237,7 @@ configure() → react() → schedule() → connect() → park on write readiness
 - `start()` nunca é chamado — o processo hospedeiro já executa o loop.
 - Nenhum `EVENT_CONNECT` é armado: a Fiber chamadora faz park em write readiness e retoma quando o reactor a sinaliza.
 - Com `secure` configurado, o handshake então faz park em read readiness entre as tentativas de negociação.
+- Um dial pertence à origem para a qual começou. Quando `configure()` define outro host, outra porta ou outras opções TLS enquanto ele espera, no lookup, no connect ou no handshake, `connect()` retorna `false` quando essa espera termina e `Events::ClientConnect` não é chamado. `Events::ClientDisconnect` é, quando a espera era no handshake: a conexão TCP já estava aberta, como em um handshake que falha.
 - Da conexão estabelecida em diante nada muda: os mesmos hooks disparam, no loop do hospedeiro.
 
 ## Leitura e Escrita de Dados Brutos
@@ -433,6 +434,12 @@ public null|Closure $Resolution = null;
 ```
 
 O lookup pelo qual passa uma discagem por nome, ou `null` para discar o nome do jeito do PHP (um lookup bloqueante, só o primeiro endereço). Sua forma é `Closure(string $host, null|Closure $Wait, null|int $deadline, object $Reactor): list<string>` — veja [Discando um nome](#discando-um-nome). `null` num cliente raw; `HTTP_Client_CLI` e `WS_Client_CLI` a definem como `DNS_Client_CLI::resolve()`. Literais IP nunca chegam a ela.
+
+```php
+public protected(set) int $origin = 0;
+```
+
+O número da origem configurada. Outro host, outra porta ou outras opções TLS o mudam, e também um `abort()` dos clientes que têm esse método. Cada `Connection` guarda, no seu próprio `$origin`, o número para o qual foi discada: um diferente quer dizer que a conexão pertence a uma origem anterior.
 
 ```php
 public function configure (Bootgly\ABI\Configs ...$Configs): self

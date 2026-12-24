@@ -44,10 +44,88 @@ reload
    com que foi iniciado, inclusive as opções do PHP (`-d`, `-c`, `-n`). Como a imagem de processo é
    substituída, o PHP relê cada arquivo do disco — é por isso que as classes recarregam, o que um
    reboot in-place não consegue fazer — e lê o `php.ini` de novo.
-4. O master novo refaz o bind (via `SO_REUSEPORT`) e forka novos workers rodando o código novo.
+4. O master novo assume os sockets de escuta do antigo, aplica a configuração como ela está agora e
+   cria por fork novos workers rodando o código novo.
 
 O PID do master nunca muda, então arquivos de PID, `project status` e qualquer supervisor
 continuam válidos.
+
+## O que um reload aplica, e o que pede um restart
+
+O master novo executa de novo o `configure()` do seu projeto, então um reload também aplica uma
+configuração alterada. Desde a v1.5.9 isso inclui os listeners — antes, um reload depois de qualquer
+mudança neles encerrava o servidor:
+
+| Mudança | Em um reload |
+|---|---|
+| Código, `php.ini`, número de workers, limites, opções de TLS | Aplicada |
+| Um listener adicionado, removido ou em outra posição | Aplicada. Um listener cujo host e porta não mudaram mantém o seu socket e os clientes que esperam na sua fila |
+| O host ou a porta de um listener | Aplicada: o endereço antigo é fechado e o novo é aberto |
+| O host ou a porta do listener primário | Aplicada. A porta dá nome à instância: daí em diante é `project reload <nome> <porta nova>` |
+| A porta do primário, em um servidor iniciado como root com um `user` | Atendida, mas só um **restart** completa a mudança: veja [quando o endereço primário não pode ser assumido](#quando-o-endereço-primário-não-pode-ser-assumido) |
+| Um endereço novo abaixo da porta 1024, em um servidor iniciado como root com um `user` | **Restart.** Só o root faz o bind, e o master em execução não é mais root |
+| Auto-TLS adicionado, removido, a sua porta de validação ou o host dos seus listeners | Aplicada: a porta de validação os acompanha. Em um servidor iniciado como root com um `user`, **adicionar** o Auto-TLS pede um restart: o reload não consegue criar o diretório do certificado, e encerra o servidor. Um host novo para uma porta de validação abaixo de 1024 também pede: ela fica no host anterior, com um registro crítico |
+| `user` ou `group` | **Restart.** Um servidor que abriu mão dos privilégios não consegue assumir outra identidade: ele segue com a que tem e registra um aviso a cada reload enquanto a configuração pedir outra |
+| Opções do PHP do comando de início (`-d`) e as suas variáveis de ambiente | **Restart**: o reload mantém as do início |
+
+Um listener adicional em que o bind falha fica de fora, e os outros respondem. O servidor avisa com um
+registro crítico: `Reloaded without the listener 0.0.0.0:8443: it could not be bound.` Um Auto-TLS que só
+esse listener usa pausa junto com ele.
+
+O próximo reload tenta o endereço de novo. Depois de mudar um endereço, leia o log ou consulte o
+endereço novo antes de apontar clientes para ele: o `project reload` informa que o sinal foi enviado,
+não o que resultou dele.
+
+### Quando o endereço primário não pode ser assumido
+
+A porta do primário dá nome à instância: aos seus arquivos de estado e ao seu lock. O servidor fica no
+endereço primário anterior quando outro processo ocupa o novo, quando só o root faz o bind nele, quando
+outra instância tem a porta, ou quando o servidor foi iniciado como root com um `user` e a porta mudou —
+ele não consegue mais criar os arquivos de outra instância.
+
+Nenhum endereço é atendido com as opções de outro:
+
+| Endereço | Depois do reload |
+|---|---|
+| O primário anterior, que a configuração nova traz como listener adicional | Responde com as opções configuradas para ele agora |
+| O primário anterior, que a configuração nova não traz | Segue como antes: as mesmas opções de TLS, certificado e protocolo — com o código novo |
+| O primário novo, quando o bind é possível | Responde como configurado, como listener adicional |
+| O primário novo, quando outro processo ou outra instância o tem, ou só o root faz o bind nele | Não responde |
+| Os outros listeners | Respondem como configurado |
+
+O log diz qual é o caso e como cada endereço responde:
+
+```text
+Reloaded on the former address 0.0.0.0:443, not on 0.0.0.0:80: it could not be bound. 0.0.0.0:443 answers
+over TLS, as before the reload; 0.0.0.0:80 has no listener. The next reload tries it again; a server
+launched as root takes a restart.
+```
+
+Esse registro é crítico. Ele é um aviso (`Reloaded with … still the primary listener`) quando todos os
+endereços respondem como configurado e só o nome da instância não mudou — dois listeners que trocaram de
+lugar, por exemplo. Até um restart, use a porta anterior nos comandos: `project reload <nome> <porta>`.
+
+Três casos encerram o servidor, com um registro crítico (`Server ended by the reload`), porque seguir
+poderia expor um endereço:
+
+- o primário anterior responderia em texto puro por um endereço que a configuração nova protege com TLS —
+  de `0.0.0.0:80` em texto puro para `127.0.0.1:80` com TLS, em um servidor que não consegue fazer o bind;
+- ele responderia com TLS por um endereço que a configuração nova protege com outras opções de TLS — um que
+  agora pede certificado de cliente, por exemplo. Os arquivos do certificado e os protocolos não contam;
+- o servidor rodava uma versão anterior à v1.5.9, que não informa o que o seu endereço primário atendia, e
+  a configuração nova não traz esse endereço.
+
+Nos dois primeiros casos, dois endereços na mesma porta contam como o mesmo quando um deles é um nome de host.
+
+Um servidor iniciado como root com um `user` precisa de um restart para fechar o seu endereço primário:
+quando você o remove da configuração e outra porta passa a ser a primária, o endereço anterior continua
+aberto, com o registro crítico acima.
+
+Um endereço anterior que manteve um certificado do Auto-TLS só continua a renová-lo quando a configuração
+nova tem Auto-TLS com os mesmos domínios e opções. Caso contrário, o certificado fica como está até expirar.
+
+Um reload também devolve o console ao modo com que o servidor foi iniciado: um servidor iniciado com
+`-i` e trocado com `monitor` volta a ser interativo.
 
 ## O que acontece com as conexões abertas
 
@@ -99,6 +177,9 @@ um cold start limpo.
   todo cliente novo esperar por ele, até o `drainTimeout`.
 - **Um cliente que abre uma porta TLS e não diz nada** — uma conexão TCP que nunca inicia o seu
   handshake — segura o reload até o `TCP_Server_CLI::$handshakeTimeout` (10 segundos) fechá-la.
+- **Uma versão que não inicia.** Um erro de sintaxe, uma classe que falta ou uma configuração que lança
+  exceção encerra o servidor: o código novo roda pela primeira vez depois que os workers antigos saíram.
+  Teste a versão — e a configuração dela — antes de recarregar um servidor no ar com ela.
 - **Opções do PHP.** Desde a v1.5.6, um reload mantém as opções do PHP com que o servidor foi iniciado:
   as de `php -d … bootgly project <nome> start` e as que o comando global `bootgly` acrescenta para o
   OPcache e o JIT. Um valor definido ali vence o `php.ini`, então um valor novo pede um `restart`, que usa

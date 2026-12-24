@@ -44,9 +44,87 @@ reload
    was launched with, its PHP options (`-d`, `-c`, `-n`) included. Because the process image is
    replaced, PHP re-parses every file from disk — this is why classes reload, which an in-place
    reboot cannot do — and reads `php.ini` again.
-4. The fresh master re-binds (via `SO_REUSEPORT`) and forks new workers running the new code.
+4. The fresh master takes over the listening sockets of the old one, applies the configuration as it
+   is now, and forks new workers running the new code.
 
 The master PID never changes, so PID files, `project status` and any supervisor stay valid.
+
+## What a reload takes, and what needs a restart
+
+The fresh master runs your project's `configure()` again, so a reload applies a changed configuration
+too. Since v1.5.9 that includes the listeners — before, a reload after any of them changed ended the
+server:
+
+| Change | On a reload |
+|---|---|
+| Code, `php.ini`, the number of workers, limits, TLS options | Taken |
+| A listener added, removed, or in another position | Taken. One whose host and port did not change keeps its socket, and the clients waiting in its queue |
+| The host or the port of a listener | Taken: the old address is closed, the new one is bound |
+| The host or the port of the primary listener | Taken. The port names the instance: from then on it is `project reload <name> <new port>` |
+| The primary port, on a server launched as root with a `user` | Served, but only a **restart** completes the move: see [when the primary address cannot be taken](#when-the-primary-address-cannot-be-taken) |
+| A new address below port 1024, on a server launched as root with a `user` | **Restart.** Only root binds it, and the running master is not root anymore |
+| Auto-TLS added, removed, its validation port, or the host of its listeners | Taken: the validation port follows them. On a server launched as root with a `user`, **adding** Auto-TLS takes a restart: the reload cannot create the certificate directory, and ends the server. So does a new host for a validation port below 1024: it stays on the former host, with a critical record |
+| `user` or `group` | **Restart.** A server that dropped its privileges cannot take another identity: it goes on with the one it has, and logs a warning on every reload while the configuration asks for another |
+| PHP options of the launch command (`-d`) and its environment variables | **Restart**: the reload keeps those of the launch |
+
+An additional listener that cannot be bound is left out, and the others answer. The server says so with a
+critical record: `Reloaded without the listener 0.0.0.0:8443: it could not be bound.` An Auto-TLS that only
+this listener uses pauses with it.
+
+The next reload tries the address again. After you change an address, read the log or ask the new
+address before you point clients at it: `project reload` reports that the signal was sent, not what came
+of it.
+
+### When the primary address cannot be taken
+
+The primary port names the instance: its state files and its lock. The server stays on its former primary
+address when another process holds the new one, when only root can bind it, when another instance has its
+port, or when the server was launched as root with a `user` and the port changed — it can no longer create
+the files of another instance.
+
+No address is served with the options of another one:
+
+| Address | After the reload |
+|---|---|
+| The former primary one, which the new configuration names as an additional listener | Answers with the options configured for it now |
+| The former primary one, which the new configuration does not name | Goes on as before: the same TLS options, certificate and protocol — with the new code |
+| The new primary one, when it can be bound | Answers as configured, as an additional listener |
+| The new primary one, when another process or another instance has it, or only root can bind it | Does not answer |
+| The other listeners | Answer as configured |
+
+The log says which case it is, and how each address answers:
+
+```text
+Reloaded on the former address 0.0.0.0:443, not on 0.0.0.0:80: it could not be bound. 0.0.0.0:443 answers
+over TLS, as before the reload; 0.0.0.0:80 has no listener. The next reload tries it again; a server
+launched as root takes a restart.
+```
+
+That record is critical. It is a warning (`Reloaded with … still the primary listener`) when every
+address answers as configured and only the name of the instance did not change — two listeners that changed
+places, for example. Until a restart, use the former port in the commands: `project reload <name> <port>`.
+
+Three cases end the server instead, with a critical record (`Server ended by the reload`), because going on
+could expose an address:
+
+- the former primary address would answer in cleartext for an address that the new configuration secures
+  with TLS — from `0.0.0.0:80` in cleartext to `127.0.0.1:80` over TLS, on a server that cannot bind it;
+- it would answer over TLS for an address that the new configuration secures with other TLS options — one
+  that now asks for client certificates, for example. The certificate files and the protocols do not count;
+- the server ran a version before v1.5.9, which does not say what its primary address served, and the new
+  configuration does not name that address.
+
+In the first two cases, two addresses on the same port count as the same one when either of them is a host name.
+
+A server launched as root with a `user` takes a restart to close its primary address: when you remove it
+from the configuration and another port becomes the primary one, the former address stays open, with the
+critical record above.
+
+A former address that kept an Auto-TLS certificate goes on renewing it only when the new configuration has
+Auto-TLS with the same domains and options. Otherwise the certificate stays as it is until it expires.
+
+A reload also returns the console to the mode the server was launched in: one started with `-i` and
+switched with `monitor` is interactive again.
 
 ## What happens to the open connections
 
@@ -98,6 +176,9 @@ cold start.
   to `drainTimeout`.
 - **A client that opens a TLS port and says nothing** — a TCP connection that never starts its
   handshake — holds the reload until `TCP_Server_CLI::$handshakeTimeout` (10 seconds) closes it.
+- **A version that does not boot.** A syntax error, a missing class or a configuration that throws ends
+  the server: the new code runs for the first time after the old workers left. Try the version — its
+  configuration too — before you reload a live server into it.
 - **PHP options.** Since v1.5.6, a reload keeps the PHP options the server was launched with: those of
   `php -d … bootgly project <name> start`, and those the global `bootgly` command adds for OPcache and
   the JIT. A value set there wins over `php.ini`, so a new one needs a `restart`, which takes the options

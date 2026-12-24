@@ -210,6 +210,9 @@ nunca iniciou o seu handshake; antes, uma conexão dessas segurava o reload por 
 stop, o frame de Close é melhor esforço: o que o socket não aceitar na
 hora se perde. Antes da v1.4.9, um reload ou um stop cortava as sessões sem frame de Close.
 
+Desde a v1.5.9, um reload do servidor dedicado também aplica os listeners que você adicionou, removeu ou
+moveu. Veja [o que um reload aplica, e o que pede um restart](/guide/reload/overview/#o-que-um-reload-aplica-e-o-que-pede-um-restart).
+
 ```js
 ws.onclose = (e) => {
    if (e.code === 1001) {

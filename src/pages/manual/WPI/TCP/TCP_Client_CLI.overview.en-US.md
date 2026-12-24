@@ -131,7 +131,7 @@ Register runtime callbacks through `on()`:
 | Event | Signature | Purpose |
 |---|---|---|
 | `Events::WorkerStarted` | `Closure(TCP_Client_CLI $Client)` | Runs when a worker instance boots, useful for custom connect logic. |
-| `Events::ClientConnect` | `Closure($Socket, $Connection)` | Runs once per dial, when the connection object is established and ready. Closing the connection here ends the dial: `connect()` returns `false` and, with a resolver, no other address is tried. |
+| `Events::ClientConnect` | `Closure($Socket, $Connection)` | Runs once per dial, when the connection object is established and ready. Closing the connection here ends the dial: `connect()` returns `false` and, with a resolver, no other address is tried. A throw closes the connection too, and leaves `connect()`. |
 | `Events::ClientDisconnect` | `Closure($Connection)` | Runs after the socket is closed and removed from the client pool. |
 | `Events::DataWrite` | `Closure($Socket, $Connection, $Package)` | Runs after data is written, typically to switch the socket into read mode. |
 | `Events::DataRead` | `Closure($Socket, $Connection, $Package)` | Runs after inbound data is read. |
@@ -237,6 +237,7 @@ configure() → react() → schedule() → connect() → park on write readiness
 - `start()` is never called — the host process already runs the loop.
 - No `EVENT_CONNECT` is armed: the calling Fiber parks on write readiness and resumes when the reactor signals it.
 - With `secure` configured, the handshake then parks on read readiness between negotiation attempts.
+- A dial belongs to the origin it started for. When `configure()` sets another host, port or TLS options while it waits, on the lookup, on the connect or on the handshake, `connect()` returns `false` when that wait ends and `Events::ClientConnect` is not called. `Events::ClientDisconnect` is, when the wait was on the handshake: the TCP connection was open already, as for a handshake that fails.
 - From the established connection on, nothing changes: the same hooks fire, on the host's loop.
 
 ## Reading and Writing Raw Data
@@ -433,6 +434,12 @@ public null|Closure $Resolution = null;
 ```
 
 The lookup a dial by name goes through, or `null` to dial the name as PHP does (a blocking lookup, the first address only). Its shape is `Closure(string $host, null|Closure $Wait, null|int $deadline, object $Reactor): list<string>` — see [Dialing a name](#dialing-a-name). `null` on a raw client; `HTTP_Client_CLI` and `WS_Client_CLI` set it to `DNS_Client_CLI::resolve()`. IP literals never reach it.
+
+```php
+public protected(set) int $origin = 0;
+```
+
+The number of the origin configured. Another host, port or TLS options change it, and so does an `abort()` of the clients that have one. Each `Connection` keeps, in its own `$origin`, the number it was dialed for: a different one means that the connection belongs to a previous origin.
 
 ```php
 public function configure (Bootgly\ABI\Configs ...$Configs): self

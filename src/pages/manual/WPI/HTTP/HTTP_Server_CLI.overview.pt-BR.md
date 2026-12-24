@@ -143,7 +143,11 @@ A própria chamada garante cinco regras:
 
 `configure()` é um contrato **pré-start**: depois que o servidor cruza a fronteira de início, a
 chamada é recusada com um erro logado, e a reconfiguração passa por um [reload](/guide/reload/overview/)
-(`bootgly project <nome> reload`), que reexecuta o projeto e o seu `configure()`.
+(`bootgly project <nome> reload`), que reexecuta o projeto e o seu `configure()`. Desde a v1.5.9 um
+reload também aplica listeners alterados;
+[o que ainda pede um restart](/guide/reload/overview/#o-que-um-reload-aplica-e-o-que-pede-um-restart) é
+pouco: a identidade (`user`, `group`), os endereços em que só o root faz o bind e, em um servidor iniciado
+como root com um `user`, a porta do primário.
 
 ### Somente argumentos nomeados
 
@@ -236,7 +240,7 @@ $Server->configure(
 - **`host` opcional:** omitir `host:` em um `Listener` herda o `Configs::$host` primário. Pares `(host, port)` duplicados ou sobrepostos por wildcard são recusados em `new ServerConfigs(...)`; múltiplos listeners efêmeros com `port: 0` são permitidos.
 - **TLS, ALPN e modo de protocolo por listener:** cada conexão aceita herda a criptografia, a tabela ALPN e o modo `Protocols` (`Auto`, `HTTP1`, `HTTP2`) do listener que a aceitou. Os defaults seguros de servidor (`verify_peer => false`, `verify_peer_name => false`) valem para todo listener TLS. Nos handlers, `$Request->scheme` (`'http'` / `'https'`) e `$Request->secure` refletem a conexão aceita, e tanto a cache L1 do parser HTTP/1.1 quanto o cache de rotas particionam entradas por esquema para que tráfego plano e TLS nunca colidam.
 - **`AutoTLS` entre listeners:** `AutoTLS` pode ficar no listener primário ou em qualquer `Listener` extra, e a mesma instância de `AutoTLS` pode ser compartilhada entre vários listeners TLS (no máximo uma instância distinta por servidor). A porta HTTP-01 de validação não pode coincidir com nenhuma porta configurada; trocas quentes de certificado atualizam apenas os listeners gerenciados pelo `AutoTLS` com o ALPN de cada um, e redirecionamentos HTTP-01 apontam para a porta do listener `AutoTLS`.
-- **Inicialização fail-closed e ciclo de vida completo:** se qualquer listener falhar ao fazer bind ou ao entrar no event loop, todos os sockets já abertos são fechados antes de `start()` abortar. Reload gracioso (`SIGUSR2`, fatiado em lotes `SCM_RIGHTS` quando o total de descritores excede 200), reciclagem de workers (`maxRequests` / `maxMemory`), pause/resume e recuperação de crash preservam todos os listeners configurados.
+- **Inicialização fail-closed e ciclo de vida completo:** se qualquer listener falhar ao fazer bind ou ao entrar no event loop, todos os sockets já abertos são fechados antes de `start()` abortar. Um reload não aborta por isso: ele deixa de fora um listener adicional em que o bind falha, ou fica no endereço primário anterior, e registra um aviso crítico. Cada endereço mantém as suas próprias opções de TLS e o seu protocolo, e o servidor só encerra quando seguir poderia expor um deles (veja [Reload](/guide/reload/overview/#quando-o-endereço-primário-não-pode-ser-assumido)). Reload gracioso (`SIGUSR2`, fatiado em lotes `SCM_RIGHTS` quando o total de descritores excede 200), reciclagem de workers (`maxRequests` / `maxMemory`), pause/resume e recuperação de crash preservam todos os listeners configurados.
 
 ### Limites de conexão
 

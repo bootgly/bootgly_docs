@@ -152,6 +152,25 @@ $WS->configure(
 `Connected` fires again on each successful re-handshake and `Disconnected` on each drop; the backoff
 resets after a successful connection.
 
+A reconnect sends the same URI and headers again, credentials included, so it only goes to the origin
+`connect()` was called for. When `configure()` sets another host, port or TLS options meanwhile, the open
+session goes on with the previous origin, but its drop does **not** reconnect, and a campaign already
+waiting ends: a warning is logged and `connect()` returns. Call it again, with the headers of the new
+origin:
+
+```php
+$WS->connect('/feed', ['Authorization' => "Bearer {$token}"]);
+
+// The session dropped after `configure()` pointed the client at another origin
+$WS->connect('/feed', ['Authorization' => "Bearer {$other}"]);
+```
+
+To give up a campaign, call `close()` on the session that dropped, the one `Disconnected` received
+(`$WS->Session`), from a signal handler or a timer of the loop, for example. During the backoff, the
+reconnection is not made and `connect()` returns. While the client is dialing, `connect()` returns when
+that dial ends (`connectTimeout` at most), and the connection it opened, if any, is closed. A session of an
+earlier `connect()` call gives up nothing.
+
 ## Concurrent clients
 
 `connect()` drives **one** connection and blocks. To run **several** clients at once in a single
@@ -263,7 +282,8 @@ configure (Bootgly\ABI\Configs ...$Configs): self
 Adopts one Configs per concern — for this client, `WS_Client_CLI\Configs` — in any order, and returns
 the client for chaining. Throws `InvalidArgumentException` on a repeated Configs class in the same call
 or on a Configs this node does not accept, and `ArgumentCountError` while `host` and `port` have never
-been set.
+been set. Another host, port or TLS options do not touch the open session, but end its reconnect: see
+[Reconnect](#reconnect).
 
 ```php
 on (Event&BackedEnum $Event, Closure $Callback): self
@@ -312,7 +332,8 @@ Send a ping control frame; the server's pong clears the liveness timer.
 Session->close (int $code = 1000, string $reason = ''): bool
 ```
 
-Send a close frame and tear the connection down (fires `Disconnected`, ends the loop).
+Send a close frame and tear the connection down (fires `Disconnected`, ends the loop). On a session that
+dropped it returns `false`, and gives up its [reconnection](#reconnect), if any.
 
 ### Session properties
 

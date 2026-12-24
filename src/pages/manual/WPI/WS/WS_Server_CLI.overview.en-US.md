@@ -210,6 +210,9 @@ reload for about 15 seconds. On a stop the Close frame is best
 effort: what the socket does not take at once is lost. Before v1.4.9, a reload or a stop cut the
 sessions without a Close frame.
 
+Since v1.5.9, a reload of the dedicated server also takes the listeners you added, removed or moved. See
+[what a reload takes, and what needs a restart](/guide/reload/overview/#what-a-reload-takes-and-what-needs-a-restart).
+
 ```js
 ws.onclose = (e) => {
    if (e.code === 1001) {

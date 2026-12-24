@@ -202,7 +202,7 @@ $Server->configure(
 );
 ```
 
-Omitir `host:` em um `Listener` herda o `Configs::$host` primário. Combinações `(host, port)` duplicadas ou sobrepostas por wildcard lançam `InvalidArgumentException` na construção (`port: 0` pode ser repetido para portas efêmeras). Cada `Connection` aceita expõe o índice zero-based `$Connection->listener` (`0` = primário), executa TLS apenas quando o listener que a aceitou define `secure`, e todos os listeners sobrevivem a reload gracioso (`SIGUSR2`, fatiado em lotes `SCM_RIGHTS` quando o total de descritores excede 200), reciclagem de workers, pause/resume e recuperação de workers.
+Omitir `host:` em um `Listener` herda o `Configs::$host` primário. Combinações `(host, port)` duplicadas ou sobrepostas por wildcard lançam `InvalidArgumentException` na construção (`port: 0` pode ser repetido para portas efêmeras). Cada `Connection` aceita expõe o índice zero-based `$Connection->listener` (`0` = primário), executa TLS apenas quando o listener que a aceitou define `secure`, e todos os listeners sobrevivem a reload gracioso (`SIGUSR2`, fatiado em lotes `SCM_RIGHTS` quando o total de descritores excede 200), reciclagem de workers, pause/resume e recuperação de workers. Desde a v1.5.9 um reload também adiciona, remove e move listeners: veja [o que um reload aplica](/guide/reload/overview/#o-que-um-reload-aplica-e-o-que-pede-um-restart).
 
 ```php
 new Bootgly\WPI\Interfaces\TCP_Server_CLI\Configs\Listener (
@@ -455,7 +455,7 @@ O processo master do servidor expõe uma superfície rica de controle.
 | Ctrl-D (Interactive) | Numa linha vazia, para o servidor como `stop`. |
 | `SIGTSTP`, `pause` | Só no modo Interactive — `Daemon` e `Foreground` ignoram `SIGTSTP`. Pausa o serving: os workers saem do accept enquanto o master continua supervisionando (workers que morrem seguem sendo reforkados) e o console permanece interativo. `bootgly project show` reporta a instância como `paused`. No modo Monitor, SIGTSTP troca para Interactive. |
 | `SIGCONT`, `resume` | Retoma um servidor pausado: os workers voltam ao accept e o status retorna a Running. Um worker cujo socket de escuta não consegue voltar ao selector (as entradas estão ocupadas por esperas de dependências) registra uma mensagem crítica, continua Paused e tenta de novo a cada segundo até entrar — ele nunca reporta Running sem aceitar nada. Um `pause` cancela uma nova tentativa pendente e o worker continua Paused; um `resume` bem-sucedido também a cancela. |
-| `SIGUSR2`, `reload` | Recarrega o estado da aplicação nos workers. |
+| `SIGUSR2`, `reload` | [Recarrega](/guide/reload/overview/) de forma graciosa o código e a configuração, inclusive listeners alterados (desde a v1.5.9). |
 | `SIGIOT`, `connections` | Imprime informações das conexões ativas. |
 | `SIGIO`, `stats` | Imprime estatísticas de conexões e tráfego; `stats reset` as zera. |
 | `status` | Renderiza uma visão geral do estado do servidor no terminal. |

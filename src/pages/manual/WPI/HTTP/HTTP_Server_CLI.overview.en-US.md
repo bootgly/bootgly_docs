@@ -142,7 +142,11 @@ The call itself enforces five rules:
 
 `configure()` is a **pre-start** contract: after the server crosses its start boundary the call is
 refused with a logged error, and reconfiguration goes through a [reload](/guide/reload/overview/)
-(`bootgly project <name> reload`), which re-executes the project and its `configure()`.
+(`bootgly project <name> reload`), which re-executes the project and its `configure()`. Since v1.5.9 a
+reload also takes changed listeners;
+[what still needs a restart](/guide/reload/overview/#what-a-reload-takes-and-what-needs-a-restart) is
+short: the identity (`user`, `group`), the addresses only root can bind and, on a server launched as
+root with a `user`, the primary port.
 
 ### Named arguments only
 
@@ -235,7 +239,7 @@ $Server->configure(
 - **Optional `host`:** omitting `host:` on a `Listener` inherits the primary `Configs::$host`. Duplicate or wildcard-overlapping `(host, port)` pairs are rejected at `new ServerConfigs(...)`; multiple ephemeral `port: 0` listeners are allowed.
 - **Per-listener TLS, ALPN and protocol mode:** every accepted connection inherits the encryption, ALPN table, and `Protocols` mode (`Auto`, `HTTP1`, `HTTP2`) of the listener that accepted it. Safe server defaults (`verify_peer => false`, `verify_peer_name => false`) apply to every TLS listener. Inside handlers, `$Request->scheme` (`'http'` / `'https'`) and `$Request->secure` reflect the accepting connection, and both the HTTP/1.1 L1 parser cache and the route cache partition entries by scheme so plain and TLS traffic never collide.
 - **`AutoTLS` across listeners:** `AutoTLS` may be placed on the primary listener or on any extra `Listener`, and the same `AutoTLS` instance can be shared across multiple TLS listeners (at most one distinct `AutoTLS` instance per server). Its HTTP-01 validation port cannot match any configured listener port; hot certificate swaps update only the `AutoTLS`-owned listeners with their respective ALPN offers, and HTTP-01 redirects target the `AutoTLS` listener's port.
-- **Fail-closed startup and full lifecycle:** if any listener fails to bind or register on the event loop, already-bound sockets are closed before `start()` aborts. Graceful reloads (`SIGUSR2`, chunked over `SCM_RIGHTS` batches when total listener descriptors exceed 200), worker recycling (`maxRequests` / `maxMemory`), pause/resume and crash recovery preserve every configured listener.
+- **Fail-closed startup and full lifecycle:** if any listener fails to bind or register on the event loop, already-bound sockets are closed before `start()` aborts. A reload does not abort for that: it leaves out an additional listener that cannot be bound, or stays on the former primary address, and logs a critical record. Each address keeps its own TLS options and protocol, and the server ends only when going on could expose one (see [Reload](/guide/reload/overview/#when-the-primary-address-cannot-be-taken)). Graceful reloads (`SIGUSR2`, chunked over `SCM_RIGHTS` batches when total listener descriptors exceed 200), worker recycling (`maxRequests` / `maxMemory`), pause/resume and crash recovery preserve every configured listener.
 
 ### Connection limits
 
