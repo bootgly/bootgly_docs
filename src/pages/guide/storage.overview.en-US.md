@@ -30,6 +30,41 @@ chunks, so even a multi-gigabyte file never lands whole in PHP memory.
 > sensitive newly created files to `0600` — so any default ACL placed on shared directories must
 > explicitly avoid granting read or write access to unrelated users or groups.
 
+## Folders others may write to
+
+A project keeps its sessions, uploads, logs, queues and schedule under `projects/<Name>/storage/`,
+and refuses to when another account could replace that folder: when it, or any folder above it up
+to `/`, is writable by its group (without the sticky bit) or by everyone. That is what an ordinary
+`mkdir` or `git clone` makes where the umask is `0002`, the login default of Ubuntu 24.04.
+
+Since v1.5.8 the installer, `projects create`, `projects import` and `project <Name> migrate`
+never leave these folders writable by the group or by everyone, whatever the umask (`0755` under
+`0002`). What an earlier release created stays as it was: a request that uses the session answers
+`500`, and `project <Name> schedule run` does not start. Log files keep being written only where
+`storage/logs/` already exists. The message names every folder to correct and the command for each:
+on the terminal when a server starts in Daemon mode, and in the error itself otherwise. To correct
+a kit at once, from its folder:
+
+```bash :toolbar="true";
+chmod g-w . storage projects projects/<Name> projects/<Name>/storage
+```
+
+Leave out what does not exist yet. For a nested project (`Shop/API`), include the folder between
+them (`projects/Shop`). A folder above the kit counts too, such as a `~/sites` made by hand:
+running the installer again from the folder that holds the kit lists all of them. On a folder a
+team shares, set the sticky bit instead (`chmod +t <dir>`), except on the project's own
+`storage/`, which only its owner may write to. The sticky bit is not enough on a folder everyone may
+write to (`1777`), other than `/tmp`, `/var/tmp` and `/dev/shm`: run `chmod o-w <dir>` there. Below
+`storage/`, the folders of the migration locks and of metrics snapshots follow the umask: under
+`0002`, the accounts of a group share them, as long as they can enter `storage/`. When a server or a
+session creates `storage/` first, only its owner can: that account opens it to the group with
+`chmod 750 projects/<Name>/storage`.
+
+In your own code, create folders of your own through a **disk** (below), or with
+`Context::share($path)`, which follows the umask below `storage/` and keeps `storage/` itself closed
+to the group: a plain `mkdir($path, 0775, true)` that creates `storage/` on its way leaves it
+writable by the group under that umask.
+
 ## Store and fetch files
 
 `write(path, $source)` copies a **readable stream** into storage; `read(path, $sink)` copies

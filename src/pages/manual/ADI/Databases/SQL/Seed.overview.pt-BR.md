@@ -355,7 +355,7 @@ Uma query que falha lança `RuntimeException` com a mensagem do driver, como
 mensagem de qualquer um desses e sai com status 1.
 
 Hoje, quando a conexão cai com a transação de um seeder aberta, o rollback também falha e o erro
-dele substitui o original: a execução reporta `PostgreSQL socket closed.` onde o servidor disse
+dele substitui o original: a execução reporta `SQL transaction is not active.` onde o servidor disse
 `terminating connection due to administrator command`.
 
 ### Docs ORM relacionadas

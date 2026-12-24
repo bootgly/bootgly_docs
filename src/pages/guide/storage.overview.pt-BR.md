@@ -34,6 +34,41 @@ memória do PHP.
 > compartilhados deve evitar explicitamente conceder acesso de leitura ou escrita a usuários ou
 > grupos não relacionados.
 
+## Pastas em que outros podem escrever
+
+Um projeto guarda sessões, uploads, logs, filas e agenda em `projects/<Name>/storage/`, e se
+recusa a isso quando outra conta poderia trocar essa pasta: quando ela, ou qualquer pasta acima
+dela até `/`, é gravável pelo grupo (sem o sticky bit) ou por todos. É o que um `mkdir` ou
+`git clone` comum cria onde o umask é `0002`, o padrão de login do Ubuntu 24.04.
+
+Desde a v1.5.8 o instalador, `projects create`, `projects import` e `project <Name> migrate` nunca
+deixam essas pastas graváveis pelo grupo ou por todos, qualquer que seja o umask (`0755` com
+`0002`). O que uma versão anterior criou continua como estava: uma requisição que usa a sessão
+responde `500`, e `project <Name> schedule run` não inicia. Os arquivos de log só continuam sendo
+escritos onde `storage/logs/` já existe. A mensagem nomeia cada pasta a corrigir e o comando de cada
+uma: no terminal, quando um servidor inicia em modo Daemon, e no próprio erro nos demais casos. Para
+corrigir um kit de uma vez, a partir da pasta dele:
+
+```bash :toolbar="true";
+chmod g-w . storage projects projects/<Name> projects/<Name>/storage
+```
+
+Deixe de fora o que ainda não existe. Num projeto aninhado (`Shop/API`), inclua a pasta
+intermediária (`projects/Shop`). Uma pasta acima do kit também conta, como um `~/sites` criado à
+mão: rodar o instalador de novo, a partir da pasta que contém o kit, lista todas elas. Numa pasta
+compartilhada por uma equipe, use o sticky bit (`chmod +t <dir>`), exceto na `storage/` do próprio
+projeto, em que só o dono pode escrever. O sticky bit não basta numa pasta em que todos podem
+escrever (`1777`), exceto `/tmp`, `/var/tmp` e `/dev/shm`: nela, rode `chmod o-w <dir>`. Abaixo da
+`storage/`, as pastas dos locks de migração e dos snapshots de métricas seguem o umask: com `0002`,
+as contas de um grupo as compartilham, desde que possam entrar na `storage/`. Quando um servidor ou
+uma sessão cria a `storage/` antes, só o dono entra: essa conta a abre ao grupo com
+`chmod 750 projects/<Name>/storage`.
+
+No seu código, crie suas pastas por um **disk** (abaixo), ou com `Context::share($path)`, que segue
+o umask abaixo da `storage/` e mantém a própria `storage/` fechada ao grupo: um
+`mkdir($path, 0775, true)` comum que cria a `storage/` no caminho a deixa gravável pelo grupo com
+esse umask.
+
 ## Armazenar e buscar arquivos
 
 `write(path, $source)` copia um **stream legível** para o storage; `read(path, $sink)` copia

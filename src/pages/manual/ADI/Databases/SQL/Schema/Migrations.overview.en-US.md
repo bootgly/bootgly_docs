@@ -419,7 +419,7 @@ projects, each with a lock file of its own in the project folder.
 
 The first six are `InvalidArgumentException`s and the rest `RuntimeException`s. When PostgreSQL
 drops the connection in the middle of a migration, the error you get can be the failed rollback's,
-`PostgreSQL socket closed.`, instead of the cause; nothing of that migration is committed.
+`SQL transaction is not active.`, instead of the cause; nothing of that migration is committed.
 
 The CLI catches what the runner throws — every error above —, prints its message and exits with
 status `1`. It adds its own messages: `Migration down requires a numeric step count.` for a

@@ -477,9 +477,10 @@ um `NOTIFY` do PostgreSQL, um push do Redis — não a encerram.
 A checagem lê o socket sem esperar, pega uma quantidade limitada do que espera ali e custa de um a
 dois microssegundos em uma sessão silenciosa. Uma conexão usada no último meio segundo é emprestada
 sem ela, então um pool ocupado não paga por isso. Se o servidor fecha uma
-conexão assim, a operação que a recebe falha, como falha uma que já estava em voo; depois que o pool
-descarta essa conexão, ele checa todas as outras idle antes de emprestá-las, por mais recente que
-tenha sido o uso. Um statement dentro de uma transação sempre falha junto com a sessão: ele não pode
+conexão assim, a operação que a recebe falha, como falha uma que já estava em voo. O pool descarta a
+conexão junto com essa falha, também quando o servidor diz o motivo antes de fechar — um `FATAL` do
+PostgreSQL, um `4031` do MySQL —, e então checa todas as outras idle antes de emprestá-las, por mais
+recente que tenha sido o uso. Um statement dentro de uma transação sempre falha junto com a sessão: ele não pode
 passar para outra.
 
 Uma sessão idle que ainda deve a resposta de um statement retirado (veja
@@ -569,7 +570,9 @@ fecha de novo na hora, enquanto uma leitura bem-sucedida nela zera a contagem (`
 
 Só contam as falhas que o driver marca como de conexão (`Operation->quarantine`), como uma
 abertura de conexão recusada ou falha, uma falha de TLS, uma autenticação que o driver se recusa a
-concluir ou uma sessão perdida por erro de transporte. Toda leitura de réplica que falha ainda é
+concluir, uma sessão perdida por erro de transporte ou um erro com que o servidor encerra a sessão —
+um `FATAL` do PostgreSQL, um `4031` do MySQL, um login que qualquer um deles recusa —, a menos que o
+próprio statement o tenha causado, como um maior que o `max_allowed_packet` do MySQL. Toda leitura de réplica que falha ainda é
 refeita uma vez no primário com um prazo novo do `timeout` da réplica — inclusive um simples erro
 de SQL —, mas nem um erro de SQL nem um timeout contam contra a réplica. Assim, uma réplica que
 aceita conexões e nunca responde continua recebendo leituras, e cada uma espera o seu `timeout`

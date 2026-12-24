@@ -284,7 +284,9 @@ e **[Comandos em pipeline](/manual/ADI/Databases/KV/overview/#comandos-em-pipeli
 receita com a fachada.
 
 - Uma resposta de erro falha só o próprio comando: a conexão fica, e a próxima resposta vai para o
-  próximo comando.
+  próximo comando. Algumas são a última palavra do servidor antes de fechar a conexão — clientes
+  demais, modo protegido, erro de protocolo, um comando bloqueante cortado por um failover: a sessão
+  é descartada com elas, e os comandos em pipeline atrás falham com `Redis socket closed.`
 - Um transporte perdido falha tudo na conexão. Um peer que fecha — um restart, um `CLIENT KILL` —
   falha o comando em leitura e todo comando em pipeline atrás dele com `Redis socket closed.`, uma escrita que o socket recusa, com
   `Redis socket write failed.`, e a sessão é derrubada; o próximo comando disca de novo, com o
@@ -382,7 +384,7 @@ já recebeu. O lado da fachada do `cancel()` e do `withdraw()` está em
 ## Erros
 
 Uma resposta de erro do Redis guarda o texto dela no `error` da operação — `ERR …`, `WRONGTYPE …` — e
-falha só o comando dela; prazos, cancelamento e as recusas do pool estão em
+falha só o comando dela, a menos que o servidor feche a conexão em seguida; prazos, cancelamento e as recusas do pool estão em
 **[Erros](/manual/ADI/Databases/KV/overview/#erros)**. As falhas que vêm do driver, ou do preâmbulo
 que ele envia:
 

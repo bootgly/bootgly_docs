@@ -426,7 +426,7 @@ um com um arquivo de lock próprio na pasta do projeto.
 
 As seis primeiras são `InvalidArgumentException` e as demais `RuntimeException`. Quando o
 PostgreSQL derruba a conexão no meio de uma migration, o erro que você recebe pode ser o do
-rollback que falhou, `PostgreSQL socket closed.`, em vez da causa; nada daquela migration é
+rollback que falhou, `SQL transaction is not active.`, em vez da causa; nada daquela migration é
 comitado.
 
 A CLI captura o que o runner lança — todos os erros acima —, imprime a mensagem e sai com status

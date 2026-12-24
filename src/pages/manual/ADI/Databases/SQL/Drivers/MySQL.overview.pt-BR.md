@@ -271,6 +271,25 @@ Em uma falha de transporte (erro de escrita/leitura no socket, peer fechado, cor
 framing) o driver falha todas as operações enfileiradas, reseta o estado da sessão e
 desconecta, para que o Pool descarte a conexão morta em vez de mantê-la ocupada.
 
+Alguns erros são o servidor encerrando a sessão. O driver não espera o fechamento do socket que vem
+depois deles: a operação que o erro responde falha com ele, e a sessão é descartada como acima, então
+a próxima operação roda em outra. As demais operações enfileiradas naquela sessão falham com
+`MySQL socket closed.` Os outros erros mantêm a sessão em uso, menos o que responde a
+`KILL CONNECTION_ID()`.
+
+| Erro | O servidor encerra a sessão porque |
+| --- | --- |
+| `1053` | Está sendo desligado |
+| `1153` | O statement é maior que o `max_allowed_packet` dele |
+| `1156` | Os pacotes chegaram fora de ordem |
+| `1927` | A conexão foi encerrada por um `KILL` (MariaDB) |
+| `4031` | A sessão ficou parada além do `wait_timeout` (MySQL) |
+| `4081`, `4082` | Um limite de memória da conexão foi excedido (MySQL) |
+
+O servidor recusa um statement maior que o `max_allowed_packet` enquanto ele ainda chega, então ele
+quase sempre falha com `MySQL socket write failed.` ou `MySQL socket closed during write.`, e com `1153`
+só quando essa resposta ainda pode ser lida. A sessão é descartada em todos os casos.
+
 ## Cancelamento
 
 Um cancel só alcança o servidor quando o statement já está lá. Em um pool que ainda não abriu a

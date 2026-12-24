@@ -287,6 +287,13 @@ Em uma falha de transporte (erro de escrita/leitura no socket, peer fechado, cor
 framing) o driver falha todas as operações em pipeline, reseta o estado da sessão e
 desconecta, para que o Pool descarte a conexão morta em vez de mantê-la ocupada.
 
+Um erro de severidade `FATAL` ou `PANIC` é o servidor encerrando a sessão — um
+`pg_terminate_backend()` do administrador, um shutdown, o `idle_in_transaction_session_timeout`. O
+driver não espera o fechamento do socket que vem depois: a operação que o erro responde falha com a
+mensagem e o SQLSTATE do servidor, e a sessão é descartada como acima, então a próxima operação roda
+em outra. As demais operações enviadas naquela sessão falham com `PostgreSQL socket closed.` Um
+`ERROR` mantém a sessão em uso, qualquer que seja o SQLSTATE.
+
 ## Cancelamento
 
 Um cancel só alcança o servidor quando o statement já está lá. Em um pool que ainda não abriu a

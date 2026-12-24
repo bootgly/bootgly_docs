@@ -470,9 +470,10 @@ PostgreSQL `NOTIFY`, a Redis push — do not end it.
 The check reads the socket without waiting, takes a bounded amount of what waits there, and costs
 one to two microseconds on a silent session. A connection used within the last half second is lent
 without it, so a busy pool does not pay for it. If the server
-closes such a connection, the operation that takes it fails, as one already in flight does; once the
-pool drops that connection, it checks every other idle one before lending it, however recently it was
-used. A statement inside a transaction always fails with its session: it cannot move to another one.
+closes such a connection, the operation that takes it fails, as one already in flight does. The pool
+drops the connection with that failure, also when the server says why before it closes — a PostgreSQL
+`FATAL`, a MySQL `4031` —, and then checks every other idle one before lending it, however recently it
+was used. A statement inside a transaction always fails with its session: it cannot move to another one.
 
 An idle session that still owes the answer of a withdrawn statement (see
 [Kept sessions](#kept-sessions)) counts as ended only when the server closed it and left nothing to
@@ -559,8 +560,10 @@ window passes the replica is tried again; its `failures` count is kept, so one m
 it again at once, while a read that succeeds on it clears the count (`recover()`).
 
 Only failures the driver marks as connection-level count (`Operation->quarantine`), such as a
-refused or failed dial, a TLS failure, an authentication the driver refuses to finish, or a session
-lost to a transport error. Any failed replica read is still re-run once on the primary with a fresh
+refused or failed dial, a TLS failure, an authentication the driver refuses to finish, a session lost
+to a transport error, or an error the server ends the session with — a PostgreSQL `FATAL`, a MySQL
+`4031`, a login that either refuses — unless the statement brought it on, as one larger than MySQL's
+`max_allowed_packet` does. Any failed replica read is still re-run once on the primary with a fresh
 deadline of the replica's `timeout` — a plain SQL error included — but neither a SQL error nor a
 timeout counts against the replica. So a replica that accepts connections and never answers keeps
 receiving reads, and each one waits for its `timeout` before the primary answers it. A read that

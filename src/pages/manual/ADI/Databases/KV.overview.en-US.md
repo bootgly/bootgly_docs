@@ -382,7 +382,7 @@ catch (RuntimeException $Exception) {
 
 A Redis error reply starts with an upper-case code — `ERR`, `WRONGTYPE`, `NOSCRIPT`, `NOAUTH` — so
 branch on that first word, not on the whole message. It fails only its own command, and the
-connection stays. A failure of the connection itself fails every command on it — the one in flight
+connection stays, unless the server closes it behind the error, as it does with too many clients. A failure of the connection itself fails every command on it — the one in flight
 and the ones pipelined behind it — and closes it: those commands are lost, and the next command
 dials a new connection, so the facade keeps working.
 

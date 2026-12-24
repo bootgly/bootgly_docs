@@ -351,7 +351,7 @@ A failing query throws `RuntimeException` with the driver's message, such as
 message of any of these and exits with status 1.
 
 Currently, when the connection dies while a seeder's transaction is open, the rollback fails
-too and its error replaces the original one: the run reports `PostgreSQL socket closed.`
+too and its error replaces the original one: the run reports `SQL transaction is not active.`
 where the server said `terminating connection due to administrator command`.
 
 ### Related ORM docs

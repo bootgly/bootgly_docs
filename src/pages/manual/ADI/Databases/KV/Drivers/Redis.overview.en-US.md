@@ -282,7 +282,9 @@ and **[Pipeline commands](/manual/ADI/Databases/KV/overview/#pipeline-commands)*
 recipe.
 
 - An error reply fails only its own command: the connection stays, and the next reply goes to the
-  next command.
+  next command. A few are the server's last word before it closes the connection — too many clients,
+  protected mode, a protocol error, a blocking command cut by a failover: the session is dropped with
+  them, and the commands pipelined behind fail with `Redis socket closed.`
 - A lost transport fails everything on the connection. A peer close — a restart, a `CLIENT KILL` —
   fails the command being read and every command pipelined behind it with `Redis socket closed.`, a write the socket refuses with `Redis socket write failed.`,
   and the session is dropped; the next command dials again, with its handshake and preamble. A frame
@@ -380,7 +382,7 @@ received. The facade's side of `cancel()` and `withdraw()` is in
 ## Errors
 
 A Redis error reply keeps its text in the operation's `error` — `ERR …`, `WRONGTYPE …` — and fails
-only its command; deadlines, cancellation and the pool's refusals are in
+only its command, unless the server closes the connection behind it; deadlines, cancellation and the pool's refusals are in
 **[Errors](/manual/ADI/Databases/KV/overview/#errors)**. The failures that come from the driver, or
 from the preamble it sends:
 

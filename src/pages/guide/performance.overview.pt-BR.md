@@ -142,8 +142,10 @@ fora as duas linhas do JIT.
 ```ini
 opcache.enable_cli=1
 opcache.jit=1054
-opcache.jit_buffer_size=256M
+opcache.jit_buffer_size=128M
 ```
+
+128M é o máximo que o PHP aceita em arm64: acima disso, o JIT fica desligado lá e todo comando mostra um aviso.
 
 As imagens não leem `BOOTGLY_JIT`. Nelas, monte um arquivo ini que é carregado por último:
 

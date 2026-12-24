@@ -139,8 +139,10 @@ two JIT lines out.
 ```ini
 opcache.enable_cli=1
 opcache.jit=1054
-opcache.jit_buffer_size=256M
+opcache.jit_buffer_size=128M
 ```
+
+128M is the most PHP takes on arm64: past it, the JIT stays off there and every command prints a warning.
 
 The images do not read `BOOTGLY_JIT`. There, mount an ini file that is loaded last:
 

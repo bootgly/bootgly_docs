@@ -388,7 +388,8 @@ catch (RuntimeException $Exception) {
 
 Uma resposta de erro do Redis começa com um código em maiúsculas — `ERR`, `WRONGTYPE`, `NOSCRIPT`,
 `NOAUTH` —, então decida por essa primeira palavra, não pela mensagem inteira. Ela falha só o
-próprio comando, e a conexão fica. Uma falha da própria conexão falha todo comando nela — o que está
+próprio comando, e a conexão fica, a menos que o servidor a feche em seguida ao erro, como faz com
+clientes demais. Uma falha da própria conexão falha todo comando nela — o que está
 em andamento e os que estão em pipeline atrás dele — e a fecha: esses comandos se perdem, e o
 próximo comando abre uma conexão nova, então a fachada continua funcionando.
 

@@ -284,6 +284,13 @@ On a transport failure (socket write/read error, peer close, framing corruption)
 driver fails every pipelined operation, resets its session state and disconnects, so the
 Pool drops the dead connection instead of keeping it busy.
 
+An error of severity `FATAL` or `PANIC` is the server ending the session — an administrator's
+`pg_terminate_backend()`, a shutdown, `idle_in_transaction_session_timeout`. The driver does not wait
+for the hang-up that follows it: the operation the error answers fails with the server's message and
+SQLSTATE, and the session is dropped as above, so the next operation runs on another one. The other
+operations sent on that session fail with `PostgreSQL socket closed.` An `ERROR` leaves the session in
+use, whatever its SQLSTATE.
+
 ## Cancellation
 
 A cancel reaches the server only once the statement is there. On a pool that has not opened its

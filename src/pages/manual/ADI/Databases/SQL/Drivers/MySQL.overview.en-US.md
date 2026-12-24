@@ -269,6 +269,25 @@ On a transport failure (socket write/read error, peer close, framing corruption)
 driver fails every queued operation, resets its session state and disconnects, so the
 Pool drops the dead connection instead of keeping it busy.
 
+Some errors are the server ending the session. The driver does not wait for the hang-up that follows
+them: the operation the error answers fails with it, and the session is dropped as above, so the next
+operation runs on another one. The other operations queued on that session fail with
+`MySQL socket closed.` The other errors leave the session in use, save the one that answers
+`KILL CONNECTION_ID()`.
+
+| Error | The server ends the session because |
+| --- | --- |
+| `1053` | It is shutting down |
+| `1153` | The statement is larger than its `max_allowed_packet` |
+| `1156` | The packets arrived out of order |
+| `1927` | The connection was killed (MariaDB) |
+| `4031` | The session was idle past `wait_timeout` (MySQL) |
+| `4081`, `4082` | A connection memory limit was exceeded (MySQL) |
+
+The server refuses a statement larger than its `max_allowed_packet` while it still arrives, so it mostly
+fails with `MySQL socket write failed.` or `MySQL socket closed during write.`, and with `1153` only when
+that answer can still be read. The session is dropped in each case.
+
 ## Cancellation
 
 A cancel reaches the server only once the statement is there. On a pool that has not opened its
