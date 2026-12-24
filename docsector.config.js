@@ -263,7 +263,8 @@ export default {
     chat: 'https://t.me/bootgly/',
     email: 'public@bootgly.com',
     changelog: 'https://github.com/bootgly/bootgly/releases/',
-    roadmap: 'https://github.com/bootgly/bootgly/milestones/',
+    // the default order of GitHub starts at the last version
+    roadmap: 'https://github.com/bootgly/bootgly/milestones?sort=due_date&direction=asc',
     // a page of the site opens in place: the standalone sponsors page
     sponsor: '/sponsors/overview/'
   },
