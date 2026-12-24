@@ -283,9 +283,8 @@ recipe.
 
 - An error reply fails only its own command: the connection stays, and the next reply goes to the
   next command.
-- A lost transport fails everything on the connection. A peer close — a restart, a `CLIENT KILL`,
-  the server's idle-client `timeout` — fails the command being read and every command pipelined
-  behind it with `Redis socket closed.`, a write the socket refuses with `Redis socket write failed.`,
+- A lost transport fails everything on the connection. A peer close — a restart, a `CLIENT KILL` —
+  fails the command being read and every command pipelined behind it with `Redis socket closed.`, a write the socket refuses with `Redis socket write failed.`,
   and the session is dropped; the next command dials again, with its handshake and preamble. A frame
   the decoder cannot read — RESP3 attributes (`|`) included — does the same with the decoder's
   message, as in `Unknown RESP type byte: Z`. Those commands may have run: retry only what is safe to
@@ -518,6 +517,15 @@ check (): bool
 
 Whether the connection still owes work to a caller, so the pool must not lend it yet: a command
 still being written, or an unfinished command in the reply queue. Stand-ins do not count.
+
+```php
+probe (): bool
+```
+
+Returns `true` while Redis holds an idle connection open, and `false` once it has
+ended; the pool asks before it lends one. RESP3
+pushes received while idle are dropped; a hang-up or any other reply ends the session, and the driver
+tears it down.
 
 ```php
 drain (): array

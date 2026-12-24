@@ -188,7 +188,7 @@ $Server->configure(
       Listeners: []                    // [] — additional listeners served by the same master and worker pool
    ),
    new RequestConfigs(
-      maxFileSize: 500 * 1024 * 1024,         // 500 MB (default) — max size per uploaded file part
+      maxFileSize: 500 * 1024 * 1024,         // 500 MB (default) — max multipart body, and each file in it
       maxBodySize: 10 * 1024 * 1024,          // 10 MB (default) — max total non-multipart body
       maxHeaderFields: 100,                   // 100 (default) — max header field lines of an HTTP/1.x request (more → 431)
       maxMultipartFieldSize: 1 * 1024 * 1024, // 1 MB (default) — max size per text field value
@@ -337,7 +337,8 @@ the worker really spends.
 When a share is full, the server refuses instead of growing:
 
 - a request body that does not fit is answered `503 Service Unavailable` and the connection is
-  closed (HTTP/1.1); on HTTP/2 only that stream is refused, with `413`;
+  closed (HTTP/1.1); on HTTP/2 only that stream is refused, with `413`,
+  or `503` for the text fields of a multipart form;
 - a `defer()` whose request does not fit throws `Decoders\Bodies\Refusal` before the work starts,
   and so does a read of form fields, cookies, query vars, languages or credentials inside the
   deferred work that does not fit; left uncaught, the request is answered `503 Service Unavailable`
@@ -382,7 +383,8 @@ What the defaults hold at once, with `memory_limit` at 128M or more:
 To accept larger bodies, raise the budget and `memory_limit` together — `memory_limit` at least
 twice the budget. Two raw ceilings still apply on top: the unfinished bodies of one worker hold at
 most 64 MiB of raw bytes (`Decoders\Bodies::$maxWorkerBodySize`), and over HTTP/2 the bodies of one
-connection at most 10 MiB (`Decoder_HTTP2::$maxConnectionBodySize`); the start warning names the one
+connection at most 10 MiB (`Decoder_HTTP2::$maxConnectionBodySize`; its open forms have a
+[limit of their own](/manual/WPI/HTTP/HTTP_Server_CLI/HTTP2/overview/#receive-a-form-with-files)); the start warning names the one
 a `maxBodySize` cannot fit. Set `memory_limit` in `php.ini`, which a
 [reload](/guide/reload/overview/#caveats) reads again, or with `-d memory_limit=`, which a reload keeps
 since v1.5.6 (not on macOS).
@@ -425,7 +427,7 @@ Protocol-level deadlines are enforced independently on the worker's once-a-secon
 
 - **5 s** for incomplete HTTP/1.1 request headers (closed silently without a response).
 - **30 s** for HTTP/1.1 `chunked` bodies (and at most **5 s** for trailers once the terminal zero chunk arrives, still within the 30 s ceiling).
-- **60 s** for HTTP/1.1 `Content-Length` and `multipart/form-data` bodies.
+- **60 s** for HTTP/1.1 `Content-Length` bodies, and for `multipart/form-data` bodies over HTTP/1.1 and HTTP/2.
 
 HTTP/1.1 body deadlines are anchored when body decoding begins and are never refreshed per packet.
 When one expires — even if the peer stops sending bytes — the server answers
@@ -1520,7 +1522,7 @@ Inbound limits. Every parameter is optional; `null` keeps the framework default.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `maxFileSize` | `null\|int` | `null` (= `500 MB`) | Maximum size in bytes per uploaded file part in multipart requests. |
+| `maxFileSize` | `null\|int` | `null` (= `500 MB`) | Maximum size in bytes of a multipart body, and of each file part in it. |
 | `maxBodySize` | `null\|int` | `null` (= `10 MB`) | Maximum total body size in bytes for non-multipart requests. |
 | `maxHeaderFields` | `null\|int` | `null` (= `100`) | Maximum header field lines of an HTTP/1.x request; more is answered `431 Request Header Fields Too Large` and the connection closed. Each parsed field costs far more memory than its bytes. |
 | `maxMultipartFieldSize` | `null\|int` | `null` (= `1 MB`) | Maximum size in bytes of a single multipart text field value. |

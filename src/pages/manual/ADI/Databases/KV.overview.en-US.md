@@ -390,7 +390,7 @@ dials a new connection, so the facade keeps working.
 |---|---|
 | `ERR value is not an integer or out of range` | A Redis error reply; `WRONGTYPE Operation against a key holding the wrong kind of value`, `NOSCRIPT No matching script. Please use EVAL.` and the rest read the same way |
 | `Database operation timed out after 0.5 seconds.` | The command's `timeout` elapsed ([Timeouts](#timeouts)) |
-| `Redis socket closed.` | Redis closed the connection before the reply arrived — a restart, a `CLIENT KILL`, its idle-client `timeout` |
+| `Redis socket closed.` | Redis closed the connection before the reply arrived — a restart, a `CLIENT KILL`. One it closed while idle is [replaced before it is lent](/manual/ADI/Database/Pool/overview/#sessions-the-server-ended) |
 | `Redis connection was torn down before the command was sent.` | The command was created on a connection that was lost before the command was written |
 | `Redis operation was abandoned while writing its command.` | Another command on the connection was given up while it was being written — its deadline passed, or it was cancelled or withdrawn ([Cancel](#cancel), [Withdraw](#withdraw)) |
 | `Redis connection failed: 127.0.0.1:6379 refused the connection (ECONNREFUSED).` | Nothing listens on `host`:`port`; the other dial failures are listed in **[Failures](/manual/ADI/Database/overview/#failures)** |

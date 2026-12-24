@@ -362,6 +362,33 @@ Carregue linhas com `INSERT`s de várias linhas, em lotes — veja
 - **[Dialetos de Schema](/manual/ADI/Databases/SQL/Schema/Dialects/overview/)** — geração
   de DDL, DDL transacional e advisory locks.
 
+### O que um driver anuncia
+
+O `resolve()` e o `fail()` anunciam o fim de uma operação. O único evento que um driver emite por conta
+própria é o `Connected`, quando a sessão dele está pronta para uma instrução:
+
+```php
+Emitter::$Instance->check(Events::Connected)
+   && Announcements::interject(Events::Connected, $this->Connection);
+```
+
+`Bootgly\ADI\Database\Announcements` é a única saída de um evento de dentro de uma chamada do pool:
+emitido direto pelo `Emitter`, os listeners dele usariam uma conexão que ainda está sendo lida.
+
+```php
+Announcements::emit (Event&UnitEnum $Event, mixed ...$payload): void
+```
+
+Anuncia na hora fora de uma chamada do pool, e no fim dela quando dentro de uma. Todo evento que não
+seja o `Connected` passa por ele.
+
+```php
+Announcements::interject (Event&UnitEnum $Event, mixed ...$payload): void
+```
+
+Anuncia na hora mesmo dentro de uma chamada do pool, para um listener que precisa agir antes de a
+chamada continuar. Use-o só onde o driver já leu tudo o que tinha para ler.
+
 ### Contrato de driver e Pool para trabalho retirado
 
 Estes são os membros do `Driver` — e o método do `Pool` — usados para reconciliar o wire quando o
@@ -422,6 +449,17 @@ Se o driver ainda deve trabalho a um chamador, de modo que o Pool não deve entr
 ainda: uma operação em voo que alguém espera ou — no PostgreSQL e no Redis — um batch que outro
 chamador ainda está descarregando. Stand-ins destacados não contam: a próxima operação entregue
 à conexão entra na fila atrás deles e os drena.
+
+```php
+probe (): bool
+```
+
+Retorna `true` enquanto o servidor mantém aberta uma sessão idle, e `false` quando ela já terminou. O
+Pool pergunta antes de emprestar uma conexão que ficou idle por mais de meio segundo, ou qualquer uma
+idle depois de perder uma sessão. Ele roda no meio da busca do Pool, então lê uma quantidade limitada
+e nunca espera. Um driver que encontra a sessão encerrada a derruba: o que estava em voo nela falha, e
+o Pool recebe essas operações de volta pelo `drain()`. O padrão retorna `true`, para um driver sem
+servidor do outro lado, como o SQLite.
 
 ```php
 public bool $detached { get; }

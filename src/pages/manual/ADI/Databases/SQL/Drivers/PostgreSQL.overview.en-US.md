@@ -501,6 +501,15 @@ unfinished operation in the pipeline that somebody waits for, or a batch another
 flushing. Detached stand-ins do not count.
 
 ```php
+probe (): bool
+```
+
+Returns `true` while the server holds an idle session open, and `false` once it has
+ended; the Pool asks before it lends one. A
+notification, a notice or a parameter change received while idle is recorded and the session kept;
+any other message, or a hang-up, ends the session, and the driver tears it down.
+
+```php
 drain (): array
 ```
 

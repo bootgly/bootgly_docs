@@ -463,8 +463,10 @@ comando), um transporte perdido ou uma retirada. `command()`, `await()` e `drain
 exceção por um comando que falhou: leia `$Operation->error`, como o loop acima faz. Uma resposta de
 erro falha só o próprio comando; a conexão, e os comandos em pipeline com ele, seguem em frente.
 
-Num transporte perdido o driver sempre derruba a sessão, seja qual for o tamanho do pool. Um
-fechamento pelo peer — um `timeout` do `redis.conf`, um restart, um failover, um proxy que corta —
+Num transporte perdido o driver sempre derruba a sessão, seja qual for o tamanho do pool. Uma conexão
+que o Redis fechou enquanto estava idle — o `timeout` dele, um restart — é
+[substituída antes de ser emprestada](/manual/ADI/Database/Pool/overview/#sessões-que-o-servidor-encerrou).
+Um fechamento pelo peer com comandos nela — um restart, um failover, um proxy que corta —
 falha o comando em voo e todos os comandos em pipeline atrás dele naquela conexão com
 `Redis socket closed.` — ou `Redis socket write failed.` quando uma escrita percebe o fechamento
 antes —, falha um comando ainda não escrito com

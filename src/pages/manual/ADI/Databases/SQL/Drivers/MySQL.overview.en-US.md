@@ -472,6 +472,15 @@ queued or in-flight command somebody waits for. A stand-in head and a pending se
 count.
 
 ```php
+probe (): bool
+```
+
+Returns `true` while the server holds an idle session open, and `false` once it has
+ended; the Pool asks before it lends one. A MySQL
+server speaks to an idle session only to end it, so any packet, or a hang-up, ends the session, and
+the driver tears it down.
+
+```php
 drain (): array
 ```
 

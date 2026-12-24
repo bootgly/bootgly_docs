@@ -247,7 +247,8 @@ A multipart body may also arrive with `Transfer-Encoding: chunked` — a client 
 upload without knowing its length. Its parts reach `files` and `fields` exactly as with
 `Content-Length`. The bound differs: a chunked body is gathered in memory up to
 `maxBodySize` before its parts are written out, while a `Content-Length` body streams to disk
-up to `maxFileSize`.
+up to `maxFileSize`. Over HTTP/2 a multipart body always streams to disk up to `maxFileSize`, with
+or without a `Content-Length`.
 
 ### Persist an upload (store)
 

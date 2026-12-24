@@ -219,8 +219,10 @@ Pool rules:
 - Defaults are `min` = `0`, `max` = `1`; `max` is capped at 1000 (the Select event backend limit) and `min` is clamped to `max`.
 - `min` pre-dials lazily on the first request — warm connections park idle in the pool.
 - A keep-alive response releases its connection back to the pool; a `Connection: close` response drops it.
-- Stale parked connections are handled transparently: a non-consuming liveness probe discards dead sockets on acquire, and a request dispatched on a reused connection that dies before **any** response byte arrives is replayed once on a fresh connection (any method — it was provably never processed — and it does not consume `maxRetries`).
-- The pool is per-origin by construction: reconfiguring to another host/port retires every pooled connection of the previous origin. When a later `configure()` hands over a Configs without `pool`, the previous bounds are kept.
+- Stale parked connections are handled transparently: a non-consuming liveness probe discards dead sockets on acquire, so a request — a POST included — goes out on a fresh connection when the server had already closed the parked one. `drain()` looks at the connections of a batch once more, for the time the batch waited. One case is not seen: an HTTPS connection over HTTP/2 that the server closed without a `GOAWAY`; its requests fail with status `'Connection Closed'`.
+- Over HTTP/1.1, a reused connection can still end after the request was written and before **any** response byte arrives. The server may have processed that request, so only an idempotent method (GET, HEAD, PUT, DELETE, OPTIONS, TRACE) is replayed, once, on a fresh connection, without consuming `maxRetries`. A POST or a PATCH, even one written only in part, is not sent again: it fails with code `0` and status `'Connection Closed'`, and whether to repeat it is your decision. It is replayed only when none of its bytes had been sent.
+- The pool is per-origin by construction: reconfiguring to another host/port retires every pooled connection of the previous origin. In synchronous and batch modes, a request made for that origin does not go to the new one: what is still queued, in flight or waiting for a retry fails at once with code `0`, so call `drain()` before `configure()`. The same happens when only the TLS options change. When a later `configure()` hands over a Configs without `pool`, the previous bounds are kept.
+- Three cases are not covered by that separation yet; use one client per origin for them. An event-driven client keeps the connection it is using, and sends its next request on it, whatever origin is configured by then. On a host reactor, a connection still opening in a Fiber when `configure()` is called stays in use for the new origin. And a `configure()` called by a timer or a signal handler while a synchronous `request()` waits is undone when that call returns.
 
 Idle connections can be aged out with the pool `expiration` (seconds; `0` = never evict):
 
@@ -311,6 +313,10 @@ HTTP/2 notes:
 - Redirects, timeouts and `maxResponseBytes` work over h2 as over HTTP/1.1; h2 counts the response bytes as they arrive (a declared `Content-Length` fails early on HTTP/1.1 only).
 - HTTP/2 makes the client answer some server frames (PING and SETTINGS acknowledgements, flow-control window updates). A server that keeps sending them without reading the answers cannot make the client owe more than `maxControlBytes` (1 MiB) of them at once — counted since the connection last drained its output: past it the connection is closed and every request on it fails with code `0` and status `'Control Flood'`, never retried. Uploads and request bodies never count. This also applies to HTTPS without any setting, since the client offers h2 by default there.
 - A request that times out while its connection still had unsent bytes queued (for example, the server stopped reading) and no other stream is open closes that connection instead of returning it to the pool.
+- A request the server refused — `REFUSED_STREAM`, or a stream above the last one its `GOAWAY` names — was never processed: it is sent once more, whatever its method, on the same connection when it still takes streams or on another one, and it does not consume `maxRetries`.
+- After a connection error the client itself finds (a malformed frame, for example), the server may have processed the request: only an idempotent method (GET, HEAD, PUT, DELETE, OPTIONS, TRACE) is sent once more, and only when no response head had arrived. A POST or a PATCH fails with code `0` and the error's name, such as `'HTTP/2 Stream Error: Protocol'`.
+- A connection that ends without a `GOAWAY` fails every request on it with code `0` and status `'Connection Closed'`, whatever the method: none is sent again by the pool, and `maxRetries` then applies as to any network failure.
+- A request beyond the streams the server allows waits in the queue for one of them to end. When the server allows none (`SETTINGS_MAX_CONCURRENT_STREAMS` at `0`) and nothing else is in flight, the request is sent as soon as the server allows a stream again, or ends with status `'Timeout'` after `timeout` seconds.
 - `Expect: 100-continue` is HTTP/1.1-only: connection-specific headers are stripped on h2 (RFC 9113 §8.2.2) and the body is sent immediately.
 - The pool co-locates extra acquisitions on multiplexing-capable connections before dialing new ones — an h2 connection advertises its stream capacity to the pool.
 
@@ -510,7 +516,7 @@ Retry rules:
 
 - **Backoff**: `retryDelay` doubles on each attempt, capped at `retryMaxDelay`, plus a proportional jitter of up to `retryJitter` × delay.
 - **Campaign budget**: `retryTimeout` (default `60.0`; `0` = unbounded) is a wall-clock budget per request — a retry whose wait would exceed it is vetoed and the request stays failed.
-- **Network-failure retries** (connection refused/reset, timeout) apply to idempotent methods only: GET, HEAD, PUT, DELETE, OPTIONS. Non-idempotent methods (POST, PATCH) are only retried when the request was provably never sent.
+- **Network-failure retries** (connection refused/reset, timeout) apply to idempotent methods only: GET, HEAD, PUT, DELETE, OPTIONS, TRACE. Non-idempotent methods (POST, PATCH) are only retried when the request was provably never sent.
 - **Deterministic failures are never retried**: `'Response Too Large'`, `'Control Flood'`, `'Response Header Fields Too Large'`, `'Invalid Response'`, `'Invalid Chunked Encoding'`, `'Request Header Fields Too Large'`, `'Insecure Redirect'`, `'Redirect Failed'`, `'Redirect Refused'` and `'Too Many Redirects'` — the same answer would come back. `'Truncated Response'`, `'Connection Lost'` and `'Timeout'` are network failures and follow the rules above.
 - **HTTP-level retries** (`retryOn`) are server-solicited and apply to **any** method. `Retry-After` is honored in both delta-seconds and HTTP-date forms, clamped to 300 seconds (`MAX_RETRY_AFTER`); it can extend the computed backoff wait, never shorten it.
 - `retryOn` requires `maxRetries > 0` — the same budget caps both retry kinds.
@@ -639,7 +645,7 @@ return $Response->defer(function (Response $Response) {
 Every failure terminal resolves the parked episode: the Fiber resumes exactly once, with `code === 0` and a named `status` — the same contract the standalone client honors. That includes the two failures unique to this mode:
 
 - An fd-budget rejection by the host reactor (*selector admission*) fails the in-flight set deterministically instead of hanging the Fiber forever.
-- Capacity starvation — a whole silent deadline elapsed and the queue still could not be paired with a connection while nothing is in flight — fails the queue loud instead of parking indefinitely.
+- Capacity starvation — a whole silent deadline elapsed and the queue still could not be paired with a connection while nothing is in flight — fails the queue loud (`'Connection Failed'`) instead of parking indefinitely. It applies only to a request that nothing else bounds: with a `timeout` or a deadline, the wait ends there with `'Timeout'`, as on the client's own loop.
 
 `abort()` abandons everything at once: queued, in-flight and retrying requests terminalize with code `0` (`'Connection Failed'`, or `'Truncated Response'` once bytes had arrived), and **every** connection is closed — idle keep-alive ones included, because they hold reactor registrations too. The client stays usable and the next `request()` dials afresh, but the pool floor (`pool['min']`) is not re-warmed: warm-up is per configuration, and the pool re-fills on demand up to `pool['max']`. A parked drain episode, if one is open, is woken to observe the quiescence.
 
@@ -713,7 +719,7 @@ Each client instance owns a `Select` reactor of its own — the same reactor cla
 public function configure (Bootgly\ABI\Configs ...$Configs): self
 ```
 
-Adopts one Configs per concern — for this client, `HTTP_Client_CLI\Configs` — in any order, and returns the client for chaining. Throws `InvalidArgumentException` on a repeated Configs class in the same call or on a Configs this node does not accept, and `ArgumentCountError` while `host` and `port` have never been set. Reconfiguring retires every pooled connection of the previous origin.
+Adopts one Configs per concern — for this client, `HTTP_Client_CLI\Configs` — in any order, and returns the client for chaining. Throws `InvalidArgumentException` on a repeated Configs class in the same call or on a Configs this node does not accept, and `ArgumentCountError` while `host` and `port` have never been set. Reconfiguring retires every pooled connection of the previous origin and, in synchronous and batch modes, fails the requests still pending for it with code `0`.
 
 ```php
 new Bootgly\WPI\Nodes\HTTP_Client_CLI\Configs(/* named arguments only */)

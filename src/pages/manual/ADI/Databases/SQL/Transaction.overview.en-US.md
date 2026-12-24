@@ -139,7 +139,9 @@ each before the next, and a page-mode `paginate()` whose items query is still ru
 the `COMMIT` finishes. At a savepoint level (`depth > 1`) it releases the current savepoint
 instead. `commit()` is refused while a statement is still in flight: committing behind an
 un-awaited write would report success for work the server may have rejected or discarded, so await
-the write first.
+the write first. When a listener of `Commit` or `Rollback` loses the session — a statement of its own
+times out there — the statement is not sent and the call returns the
+`SQL transaction is not active.` refusal.
 
 The `COMMIT` can itself fail, and by then the transaction is already closed. PostgreSQL answers
 the `COMMIT` of a transaction in which a statement had failed with a rollback, which Bootgly turns
@@ -165,8 +167,8 @@ meant to contain it.
 
 A statement that had already reached the server is another matter: nobody is left to read its
 answer on the reserved connection, so the pool drops that session. The server rolls the
-transaction back as the session closes, the `ROLLBACK` composed right after fails with
-`Database operation lost the connection it was pinned to.`, and the statement keeps its slot
+transaction back as the session closes, so no `ROLLBACK` is sent: the operation returned is refused
+with `SQL transaction is not active.`, and the statement keeps its slot
 counted until its own deadline, because the server still runs it (see
 **[Lingering slots](/manual/ADI/Database/Pool/overview/#lingering-slots)**). A savepoint rollback is
 an ordinary statement and is refused like any other.
@@ -178,6 +180,10 @@ top-level `ROLLBACK` at any depth, which ends every savepoint with it, discards 
 statement as the outer `rollback()` does, and gives the pool reservation back. Its only refusal is
 `SQL transaction is not active.`, and for now that refusal does not always mean the transaction is
 over (see below). An outer `rollback()` is a `Rollback` event followed by exactly that `abort()`.
+
+Discarding the statement may end the session: a connection still being opened, or one the server is
+still busy on. The server then rolls the transaction back by itself, no `ROLLBACK` is sent, and the
+operation returned is that same refusal, with the transaction closed.
 
 | | `rollback()` | `rollback('name')` | `abort()` |
 | --- | --- | --- | --- |
@@ -267,7 +273,7 @@ Other errors a transaction meets come from elsewhere:
 | --- | --- | --- |
 | `SQL cannot be empty.` | Thrown by `query()` (`InvalidArgumentException`) | The statement is empty or blank |
 | `Database operation was withdrawn: its caller stopped waiting.` | The operation's `error` | An outer `rollback()` or `abort()` discarded the statement |
-| `Database operation lost the connection it was pinned to.` | The operation's `error` | The pinned session was dropped, as for the `ROLLBACK` that follows a discarded statement already on the server |
+| `Database operation lost the connection it was pinned to.` | The operation's `error` | The pinned session was dropped |
 | `Database pool has no capacity for the operation.` | Thrown by `await()` | The awaited `BEGIN` is still parked in `pending` |
 | `SQL transaction was rolled back by the server: a statement inside it had failed.` | The `COMMIT`'s `error` | PostgreSQL: a statement inside the transaction had failed |
 

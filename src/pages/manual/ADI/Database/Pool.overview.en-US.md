@@ -305,6 +305,16 @@ nothing extra is held. A key-value server such as Redis drops a disconnected cli
 (`Driver::LINGERING` is `false`), so a withdrawn KV command never holds its slot past its dropped
 session.
 
+A connection given up while it is still being opened holds nothing either, unless a `Connected`
+listener has a statement running there: its slot then stays counted for one second, or until the
+deadline of the operation it was opened for when that comes first. Meanwhile, on a full pool, a wait
+that gives control back takes its turn and the blocking `await()` is refused at once with
+`Database pool has no capacity for the operation.` That slows down clients that leave one after
+another while the server finishes those statements. One that runs for longer is no longer counted, so
+the server can hold about `pool.max` more sessions for each further second it takes. With a pool
+`timeout` under a second that is `pool.max` more for each `timeout`, and an opening that times out
+holds nothing: keep what a listener sends short.
+
 That accounting keeps a burst of client disconnects from flooding the database with abandoned
 queries: a kept session is one session, and it runs its statements one after another. For a
 dropped session the `pool.max` cap on statements running on the server holds only while those
@@ -447,6 +457,32 @@ A socket that can no longer deliver is dropped rather than held, whatever the dr
 queued on it: it owes an answer it can never bring, and everything that frees the slot happens
 after that check.
 
+### Sessions the server ended
+
+A server ends sessions that sit idle: a restart, an idle timeout (`wait_timeout` on MySQL and
+MariaDB, `idle_session_timeout` on PostgreSQL, `timeout` on Redis), an administrator's kill. Before
+the pool lends a connection that has been idle for more than half a second, it asks the driver
+whether the server still holds the session open (`Driver::probe()`). An ended session is torn down
+and the operation goes to another idle connection or to a new one: nothing had been sent for it, so
+nothing is retried and nothing can run twice. Messages a healthy session receives while idle — a
+PostgreSQL `NOTIFY`, a Redis push — do not end it.
+
+The check reads the socket without waiting, takes a bounded amount of what waits there, and costs
+one to two microseconds on a silent session. A connection used within the last half second is lent
+without it, so a busy pool does not pay for it. If the server
+closes such a connection, the operation that takes it fails, as one already in flight does; once the
+pool drops that connection, it checks every other idle one before lending it, however recently it was
+used. A statement inside a transaction always fails with its session: it cannot move to another one.
+
+An idle session that still owes the answer of a withdrawn statement (see
+[Kept sessions](#kept-sessions)) counts as ended only when the server closed it and left nothing to
+read. While it is passed over for a clean one, it is checked at most once every half second.
+
+An operation another caller had already sent on an ended session fails as in any lost connection, with
+`Redis socket closed.` or its MySQL and PostgreSQL counterparts. A connection lost without a close —
+a firewall that drops the flow, a host that loses power — looks open: the operation that takes it
+fails at its deadline.
+
 ## Transactions
 
 Transactions pin one connection with `lock` and release it with `unlock` after commit or rollback.
@@ -476,6 +512,14 @@ load-balancer recycle, a dropped socket — fails immediately with
 `Database operation lost the connection it was pinned to.` instead of waiting in `pending`. No
 amount of capacity can satisfy a pin, so queueing it would keep it there for good while every
 promotion pass reconsidered it.
+
+A connection another operation is still opening is the exception: the pinned operation waits in
+`pending` until the handshake is over and the `Connected` listeners have returned. If that opening is
+given up, the pinned operation fails with the same error, or runs on its fallback pool when it has one.
+If the caller of the first operation dropped it without a word during the handshake, the pinned one
+opens the connection anew. The opening counts from the first advance of the operation that dials:
+pinned before it, an operation is refused. The blocking `await()` refuses an operation that waits, with
+`Database pool has no capacity for the operation.`: await the one that opens the connection first.
 
 ## Replica health
 
@@ -561,7 +605,7 @@ on SQL.
 assign (Operation $Operation): Operation
 ```
 
-Hands an operation a connection: an idle one, a new one while the pool has room under `max`, or —
+Hands an operation a connection: an idle one the server still holds open, a new one while the pool has room under `max`, or —
 once the pool is full — a ready busy one it can share. Then it binds the driver and lets it compose the
 command (state `Queued`). With no connection to give, the operation parks in `pending`; a pinned
 operation whose connection is gone fails instead. `query()` and `command()` call it. An operation

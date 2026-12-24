@@ -458,8 +458,10 @@ transport or a withdrawal. `command()`, `await()` and `drain()` do not throw for
 read `$Operation->error`, as the loop above does. An error reply fails only its own command; the
 connection, and the commands pipelined with it, carry on.
 
-On a lost transport the driver always drops the session, whatever the pool size. A peer close — a
-`redis.conf` `timeout`, a restart, a failover, a proxy drop — fails the command in flight and every
+On a lost transport the driver always drops the session, whatever the pool size. A connection Redis
+closed while it was idle — its `timeout`, a restart — is
+[replaced before it is lent](/manual/ADI/Database/Pool/overview/#sessions-the-server-ended). A peer
+close with commands on it — a restart, a failover, a proxy drop — fails the command in flight and every
 command pipelined behind it on that connection with `Redis socket closed.` — or
 `Redis socket write failed.` when a write notices the close first —, fails a command not written
 yet with `Redis connection was torn down before the command was sent.`, and takes the connection

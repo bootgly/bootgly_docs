@@ -189,7 +189,7 @@ $Server->configure(
       Listeners: []                    // [] — listeners adicionais servidos pelo mesmo master e pool de workers
    ),
    new RequestConfigs(
-      maxFileSize: 500 * 1024 * 1024,         // 500 MB (default) — max size per uploaded file part
+      maxFileSize: 500 * 1024 * 1024,         // 500 MB (default) — max multipart body, and each file in it
       maxBodySize: 10 * 1024 * 1024,          // 10 MB (default) — max total non-multipart body
       maxHeaderFields: 100,                   // 100 (default) — max header field lines of an HTTP/1.x request (more → 431)
       maxMultipartFieldSize: 1 * 1024 * 1024, // 1 MB (default) — max size per text field value
@@ -340,7 +340,8 @@ acomodam mal quando crescem), e um corpo de 10 MB custa 10 MB mais uma página. 
 Quando uma cota está cheia, o servidor recusa em vez de crescer:
 
 - um corpo de requisição que não cabe recebe `503 Service Unavailable` e a conexão é fechada
-  (HTTP/1.1); no HTTP/2 só aquele stream é recusado, com `413`;
+  (HTTP/1.1); no HTTP/2 só aquele stream é recusado, com `413`, ou
+  `503` para os campos de texto de um formulário multipart;
 - um `defer()` cuja requisição não cabe lança `Decoders\Bodies\Refusal` antes de o trabalho
   começar, assim como uma leitura de campos de formulário, cookies, variáveis de query, idiomas ou
   credenciais dentro do trabalho deferred que não cabe; sem tratamento, a requisição recebe
@@ -388,7 +389,8 @@ O que os padrões seguram ao mesmo tempo, com `memory_limit` em 128M ou mais:
 Para aceitar corpos maiores, aumente o orçamento e o `memory_limit` juntos — o `memory_limit` em pelo
 menos o dobro do orçamento. Dois tetos brutos continuam valendo por cima: os corpos inacabados de um
 worker seguram no máximo 64 MiB de bytes raw (`Decoders\Bodies::$maxWorkerBodySize`) e, no HTTP/2,
-os corpos de uma conexão no máximo 10 MiB (`Decoder_HTTP2::$maxConnectionBodySize`); o aviso da
+os corpos de uma conexão no máximo 10 MiB (`Decoder_HTTP2::$maxConnectionBodySize`; os formulários
+abertos dela têm um [limite próprio](/manual/WPI/HTTP/HTTP_Server_CLI/HTTP2/overview/#receber-um-formulário-com-arquivos)); o aviso da
 partida nomeia aquele em que um `maxBodySize` não cabe. Defina o `memory_limit` no
 `php.ini`, que um [reload](/guide/reload/overview/#ressalvas) lê de novo, ou com `-d memory_limit=`, que
 um reload mantém desde a v1.5.6 (não no macOS).
@@ -432,7 +434,7 @@ worker, mesmo quando `connectionIdleTimeout` é `0` ou maior que o deadline:
 
 - **5 s** para cabeçalhos HTTP/1.1 incompletos (conexão fechada silenciosamente, sem resposta).
 - **30 s** para corpos HTTP/1.1 `chunked` (e no máximo **5 s** para trailers após a chegada do chunk zero terminal, ainda dentro do teto de 30 s).
-- **60 s** para corpos HTTP/1.1 com `Content-Length` e `multipart/form-data`.
+- **60 s** para corpos HTTP/1.1 com `Content-Length`, e para corpos `multipart/form-data` no HTTP/1.1 e no HTTP/2.
 
 Os deadlines de corpo HTTP/1.1 são ancorados quando a decodificação do corpo começa e nunca são
 renovados por pacote. Quando um deles vence — mesmo que o cliente pare de enviar bytes — o servidor
@@ -1551,7 +1553,7 @@ Limites de entrada. Todo parâmetro é opcional; `null` mantém o padrão do fra
 
 | Parâmetro | Tipo | Padrão | Descrição |
 |---|---|---|---|
-| `maxFileSize` | `null\|int` | `null` (= `500 MB`) | Tamanho máximo em bytes por parte de arquivo em requisições multipart. |
+| `maxFileSize` | `null\|int` | `null` (= `500 MB`) | Tamanho máximo em bytes de um corpo multipart, e de cada parte de arquivo nele. |
 | `maxBodySize` | `null\|int` | `null` (= `10 MB`) | Tamanho máximo total do corpo em bytes para requisições não-multipart. |
 | `maxHeaderFields` | `null\|int` | `null` (= `100`) | Número máximo de linhas de header de uma requisição HTTP/1.x; acima disso ela recebe `431 Request Header Fields Too Large` e a conexão é fechada. Cada campo parseado custa bem mais memória que os seus bytes. |
 | `maxMultipartFieldSize` | `null\|int` | `null` (= `1 MB`) | Tamanho máximo em bytes do valor de um campo de texto multipart. |

@@ -475,6 +475,15 @@ ainda: um comando enfileirado ou em andamento pelo qual alguém espera. Uma cabe
 reset de sessão pendente não contam.
 
 ```php
+probe (): bool
+```
+
+Retorna `true` enquanto o servidor mantém aberta uma sessão idle, e `false` quando ela já terminou; o
+Pool pergunta antes de emprestá-la. Um
+servidor MySQL só fala com uma sessão idle para encerrá-la, então qualquer pacote, ou um fechamento,
+encerra a sessão, e o driver a derruba.
+
+```php
 drain (): array
 ```
 

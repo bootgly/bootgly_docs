@@ -141,7 +141,8 @@ e `Connection` para `null` antes de o servidor responder, e a reserva é devolvi
 termina. Num nível de savepoint (`depth > 1`) ele libera o savepoint atual. O `commit()` é recusado
 enquanto uma instrução ainda estiver em voo: commitar atrás de uma escrita não aguardada reportaria
 sucesso para um trabalho que o servidor pode ter rejeitado ou descartado, então aguarde a escrita
-antes.
+antes. Quando um listener de `Commit` ou `Rollback` perde a sessão — uma instrução dele esgota o
+prazo ali —, a instrução não é enviada e a chamada devolve a recusa `SQL transaction is not active.`
 
 O próprio `COMMIT` pode falhar, e a essa altura a transação já está fechada. O PostgreSQL responde
 o `COMMIT` de uma transação em que uma instrução tinha falhado com um rollback, que o Bootgly
@@ -166,8 +167,8 @@ contê-lo.
 
 Uma instrução que já tinha chegado ao servidor é outra história: ninguém sobra para ler a resposta
 dela na conexão reservada, então o pool derruba essa sessão. O servidor faz rollback da transação
-quando a sessão fecha, o `ROLLBACK` composto logo depois falha com
-`Database operation lost the connection it was pinned to.`, e a instrução mantém a vaga contada até
+quando a sessão fecha, então nenhum `ROLLBACK` é enviado: a operação devolvida é recusada com
+`SQL transaction is not active.`, e a instrução mantém a vaga contada até
 o próprio deadline, porque o servidor ainda a executa (veja
 **[Vagas retidas](/manual/ADI/Database/Pool/overview/#vagas-retidas)**). Um rollback de savepoint é
 uma instrução comum e é recusado como qualquer outra.
@@ -180,6 +181,10 @@ junto, descarta uma instrução pendente como o `rollback()` externo faz e devol
 A única recusa dele é `SQL transaction is not active.`, e por enquanto essa recusa nem sempre quer
 dizer que a transação acabou (veja abaixo). Um `rollback()` externo é um evento `Rollback` seguido
 exatamente desse `abort()`.
+
+Descartar a instrução pode encerrar a sessão: uma conexão que ainda está sendo aberta, ou uma em que
+o servidor ainda trabalha. O servidor então desfaz a transação sozinho, nenhum `ROLLBACK` é enviado,
+e a operação devolvida é essa mesma recusa, com a transação encerrada.
 
 | | `rollback()` | `rollback('name')` | `abort()` |
 | --- | --- | --- | --- |
@@ -269,7 +274,7 @@ Outros erros que uma transação encontra vêm de outros lugares:
 | --- | --- | --- |
 | `SQL cannot be empty.` | Lançada pelo `query()` (`InvalidArgumentException`) | A instrução está vazia ou em branco |
 | `Database operation was withdrawn: its caller stopped waiting.` | O `error` da operação | Um `rollback()` externo ou um `abort()` descartou a instrução |
-| `Database operation lost the connection it was pinned to.` | O `error` da operação | A sessão fixada caiu, como para o `ROLLBACK` que segue uma instrução descartada que já estava no servidor |
+| `Database operation lost the connection it was pinned to.` | O `error` da operação | A sessão fixada caiu |
 | `Database pool has no capacity for the operation.` | Lançada pelo `await()` | O `BEGIN` aguardado ainda está estacionado em `pending` |
 | `SQL transaction was rolled back by the server: a statement inside it had failed.` | O `error` do `COMMIT` | PostgreSQL: uma instrução dentro da transação tinha falhado |
 

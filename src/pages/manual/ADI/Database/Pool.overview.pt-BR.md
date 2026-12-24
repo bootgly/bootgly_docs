@@ -311,6 +311,16 @@ Um servidor key-value como o Redis descarta na hora o trabalho de um cliente des
 (`Driver::LINGERING` é `false`), então um comando KV retirado nunca retém a vaga além da sessão
 derrubada.
 
+Uma conexão abandonada enquanto ainda está sendo aberta também não retém nada, a menos que um
+listener de `Connected` tenha um statement rodando nela: a vaga dela então continua contada por um
+segundo, ou até o deadline da operação para a qual ela foi aberta, quando ele vem antes. Enquanto
+isso, com o pool cheio, uma espera que devolve o controle aguarda a vez, e o `await()` bloqueante é
+recusado na hora com `Database pool has no capacity for the operation.` Isso freia clientes que saem
+um atrás do outro enquanto o servidor termina esses statements. Um que roda por mais tempo deixa de
+ser contado, então o servidor pode ter cerca de `pool.max` sessões a mais para cada segundo adicional
+que ele leva. Com um `timeout` do pool abaixo de um segundo são `pool.max` a mais a cada `timeout`, e
+uma abertura cujo prazo se esgota não retém nada: mantenha curto o que um listener envia.
+
 Essa contabilidade impede que uma rajada de desconexões de clientes inunde o banco com queries
 abandonadas: uma sessão mantida é uma sessão, e ela roda os statements um depois do outro. Para uma
 sessão derrubada, o teto de `pool.max` statements rodando no servidor só vale enquanto esses
@@ -454,6 +464,34 @@ Um socket que não consegue mais entregar é descartado em vez de retido, não i
 ainda tenha enfileirado nele: ele deve uma resposta que nunca poderá trazer, e tudo o que libera a
 vaga acontece depois dessa checagem.
 
+### Sessões que o servidor encerrou
+
+Um servidor encerra sessões paradas: um restart, um timeout de inatividade (`wait_timeout` no MySQL
+e no MariaDB, `idle_session_timeout` no PostgreSQL, `timeout` no Redis), um kill do administrador.
+Antes de emprestar uma conexão que está idle há mais de meio segundo, o pool pergunta ao driver se o
+servidor ainda mantém a sessão aberta (`Driver::probe()`). Uma sessão encerrada é derrubada e a
+operação vai para outra conexão idle ou para uma nova: nada tinha sido enviado por ela, então nada é
+repetido e nada pode rodar duas vezes. Mensagens que uma sessão saudável recebe enquanto está idle —
+um `NOTIFY` do PostgreSQL, um push do Redis — não a encerram.
+
+A checagem lê o socket sem esperar, pega uma quantidade limitada do que espera ali e custa de um a
+dois microssegundos em uma sessão silenciosa. Uma conexão usada no último meio segundo é emprestada
+sem ela, então um pool ocupado não paga por isso. Se o servidor fecha uma
+conexão assim, a operação que a recebe falha, como falha uma que já estava em voo; depois que o pool
+descarta essa conexão, ele checa todas as outras idle antes de emprestá-las, por mais recente que
+tenha sido o uso. Um statement dentro de uma transação sempre falha junto com a sessão: ele não pode
+passar para outra.
+
+Uma sessão idle que ainda deve a resposta de um statement retirado (veja
+[Sessões mantidas](#sessões-mantidas)) só conta como encerrada quando o servidor a fechou e não
+deixou nada para ler. Enquanto é preterida por uma limpa, ela é checada no máximo uma vez a cada
+meio segundo.
+
+Uma operação que outro chamador já tinha enviado em uma sessão encerrada falha como em qualquer
+conexão perdida, com `Redis socket closed.` ou os equivalentes do MySQL e do PostgreSQL. Uma conexão
+perdida sem fechamento — um firewall que descarta o fluxo, um host que perde energia — parece aberta:
+a operação que a recebe falha no deadline dela.
+
 ## Transações
 
 Transações fixam uma conexão com `lock` e liberam com `unlock` depois de commit ou rollback. A
@@ -483,6 +521,14 @@ reciclagem de load balancer, socket derrubado — falha na hora com
 `Database operation lost the connection it was pinned to.` em vez de esperar em `pending`. Nenhuma
 capacidade satisfaz um pin, então enfileirá-la a manteria ali para sempre enquanto cada passe de
 promoção a reconsiderasse.
+
+A exceção é uma conexão que outra operação ainda está abrindo: a operação presa a ela espera em
+`pending` até o handshake acabar e os listeners de `Connected` retornarem. Se essa abertura for
+abandonada, a operação presa falha com o mesmo erro, ou roda no pool de fallback dela quando tem um.
+Se o chamador da primeira operação a descartou sem avisar durante o handshake, a presa abre a conexão
+de novo. A abertura conta a partir do primeiro avanço da operação que conecta: presa antes disso, uma
+operação é recusada. O `await()` bloqueante recusa uma operação que espera, com
+`Database pool has no capacity for the operation.`: aguarde antes a que abre a conexão.
 
 ## Saúde das réplicas
 
@@ -569,8 +615,8 @@ driver para cada conexão nova. As fachadas criam seus pools sozinhas: `$Databas
 assign (Operation $Operation): Operation
 ```
 
-Entrega uma conexão a uma operação: uma idle, uma nova enquanto o pool tem espaço abaixo do `max`,
-ou — com o pool cheio — uma busy pronta que ela possa dividir. Depois vincula o driver e o deixa compor
+Entrega uma conexão a uma operação: uma idle que o servidor ainda mantém aberta, uma nova enquanto o
+pool tem espaço abaixo do `max`, ou — com o pool cheio — uma busy pronta que ela possa dividir. Depois vincula o driver e o deixa compor
 o comando (estado `Queued`). Sem conexão para dar, a operação é estacionada em `pending`; uma
 operação presa a uma conexão que sumiu falha em vez disso. `query()` e `command()` o chamam. Uma
 operação que o driver termina na hora — uma operação SQLite que conseguiu uma conexão — é liberada

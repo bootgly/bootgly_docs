@@ -555,12 +555,15 @@ Emitter::$Instance->listen(Events::Failed, function (Emission $Emission): void {
   `SQL transaction operation is still active.` — whose `code` is `null`. Bootgly's `Users` security
   store also announces it for a password-hash upgrade that did not land: that operation resolved, so
   its `error` is `null`.
-- A read that fails on a replica announces `Failed`, and is then re-run once on the primary (see
+- A read that fails on a replica announces `Failed`, and is re-run once on the primary (see
   [Read-after-write scope](#read-after-write-scope)), which announces again: `Executed` — the
   caller sees a success — or `Failed` a second time for the same operation. A cancelled or
-  withdrawn read is not re-run. To count each operation once, skip the `Failed` that precedes a
-  re-run; in the listener, that is when
-  `$Operation->FallbackPool !== null && $Operation->fallback === false && $Operation->cancelled === false && $Operation->revoked === false`.
+  withdrawn read is not re-run. The re-run may have started by the time the first `Failed` is heard,
+  so it carries a copy: the operation as the failed attempt left it, with its `error`. To count each
+  operation once, skip the `Failed` that belongs to a re-run: `$Operation->retriable` is `true` there.
+  That count misses one case: when several reads share a replica connection, a call made for one of them
+  can find another failed. That one is re-run only if its own caller advances it again, as `await()`
+  on the database does; a caller that stops once the operation has finished keeps the replica's error.
 - `Slow` is off until you set the static `Operation::$slow` (`Bootgly\ADI\Databases\SQL\Operation`),
   in seconds; at `0.0`, the default, the check costs nothing. Set it at boot, before the first
   `query()`: an operation created while it was `0.0` has no start time, so one that resolves after
@@ -572,9 +575,37 @@ Emitter::$Instance->listen(Events::Failed, function (Emission $Emission): void {
   endpoint.
 - These events implement `Bootgly\ABI\Events\Emitter\Observing`: the event bus isolates each
   listener, so one that throws is reported through `Throwables::notify()` and never reaches the
-  operation, the pool or the next listener. Listeners run inside the driver's read loop, so keep
-  them short. The transaction events — `Begin`, `Commit`, `Rollback` — keep the steering contract
+  operation, the pool or the next listener. A listener runs when the call that ended the operation —
+  `query()`, `advance()`, `await()`, `cancel()` — is about to return, and that caller waits for it,
+  so keep it short. The transaction events — `Begin`, `Commit`, `Rollback` — keep the steering contract
   instead (see **[ADI — SQL database](/guide/events/overview/#adi--sql-database)**).
+- A listener may query the same database, for an audit row for instance: on a busy pool its query
+  can share a connection with other callers, and each one still gets its own answer. Guard it
+  against re-entry, since that query announces its own events. An `await()` there holds up the caller
+  above and the events still to be announced, and on a full pool it can fail with
+  `Database pool has no capacity for the operation.` While the pool has room for a new
+  connection, a listener's query is not lent one still answering a withdrawn statement. On a full pool
+  the blocking `await()` is refused at once with that error, and a wait that gives control back — the
+  database resource of a response — takes its turn behind that statement.
+- `Connected` is the exception to the timing above: it runs at once, when the new connection is ready
+  and before its first statement. Prepare the session there through its driver:
+  `$Protocol = $Connection->Protocol; $Protocol->advance($Protocol->query('SET …'));` sends the
+  statement ahead of every other one, with nothing to wait for. To read its answer, wait for that
+  operation as for any other: `$Database->await($Protocol->query('SET …'))` throws when the server
+  refuses it, and the connection still serves its caller. No other caller is lent the connection
+  before the listener returns, so it may wait for anything else too. Should the operation the
+  connection was opened for be withdrawn or cancelled meanwhile, the connection is closed: a statement
+  the listener still waits for fails with `Database connection was closed before it was ready.`, and the
+  next caller gets a new connection, prepared by the listener again. On a full pool a wait that
+  gives control back may take up to a second for it, and the blocking `await()` or `transact()` is
+  refused at once meanwhile (see
+  [Lingering slots](/manual/ADI/Database/Pool/overview/#lingering-slots)).
+- A listener of `Connected` that asks through the pool — `$Database->query()` — asks for another
+  connection, which runs the listener too: guard it against re-entry. With no room for one,
+  `await()` is refused at once, and a wait that gives control back holds the caller until a connection
+  frees or the time runs out, which on a pool of one connection is always the latter.
+- A withdrawn statement announces `Failed` once, when it is withdrawn. The answer the server still
+  sends for it is drained with no event.
 - Each worker process has its own `Emitter` and its own `Operation::$slow`: a listener registered,
   or a threshold set, in one process does not reach the others (see
   **[Events](/guide/events/overview/)**).

@@ -160,11 +160,23 @@ listadas em [Erros do pool](/manual/ADI/Database/Pool/overview/#erros).
 | `cancelled` | `bool` | Um cancel foi enviado para a instrução que a sessão estava executando (`CancelRequest`; no MySQL, só depois que o servidor aceitou o `KILL QUERY`). Trabalho retirado antes de chegar ao servidor o mantém `false` — veja **[Cancele um statement em execução](/manual/ADI/Database/Pool/overview/#cancele-um-statement-em-execução)**. |
 | `revoked` | `bool` | Quem chamou desistiu dela — `cancel()` ou `withdraw()` — mesmo quando nada foi enviado; nenhum fallback a refaz. |
 | `fallback` | `bool` | Ela foi refeita no pool de fallback. |
+| `retriable` | `bool` | O `FallbackPool` dela ainda pode executá-la, se ela falhar: não foi refeita, cancelada nem abandonada. Somente leitura. |
 | `quarantine` | `bool` | Marcado pelo driver numa falha de conexão, que conta contra a saúde de um pool de réplica — veja [Saúde das réplicas](/manual/ADI/Database/Pool/overview/#saúde-das-réplicas). |
 
 Os demais campos pertencem ao pool e aos drivers: `Protocol` (o driver vinculado à operação),
 `Readiness` (o socket e a direção a esperar em seguida), `lock` / `unlock` (a reserva da conexão
 pela transação) e `Waker` (um hook de conclusão para quem aguarda estacionado).
+
+Um `Waker` roda uma vez, quando a chamada do pool que encerrou a operação está para retornar: a
+conexão já está em ordem, então ele pode usar o pool. Deixe-o apenas agendar trabalho. Se ele lança,
+a exceção sai por essa chamada do pool, que pode ser de outro chamador, e os outros que aguardam e os
+eventos esperam a próxima chamada do pool. Se essa chamada estava atribuindo uma operação, ela é
+retirada, e a retirada é essa próxima chamada: os outros são avisados antes de a exceção sair e, se um
+deles também lança, é a exceção dele que sai, com a primeira como anterior.
+
+Confira `finished` no `Waker`. Ele é `false` quando a operação falhou numa réplica e essa mesma chamada
+do pool já a executa de novo no primário: quem espera continua avançando a operação, e define o
+`Waker` outra vez antes de estacionar, porque a primeira execução o consumiu.
 
 Uma operação SQL (`Bootgly\ADI\Databases\SQL\Operation`) acrescenta `SQL` — o texto do statement —
 e `code`, mais `status`, `rows`, `columns` e `affected`, que o driver preenche enquanto lê e que
@@ -346,7 +358,8 @@ Termina a operação com um `Result` (estado `Finished`) e acorda quem aguarda e
 fail (string $error): self
 ```
 
-Termina a operação com um `error` (estado `Failed`) e acorda quem aguarda estacionado.
+Termina a operação com um `error` (estado `Failed`) e acorda quem aguarda estacionado — na hora, ou no
+fim da chamada do pool em que ela falha.
 
 ```php
 retry (null|Connection $Connection = null): self

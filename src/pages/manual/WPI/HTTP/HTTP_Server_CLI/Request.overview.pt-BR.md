@@ -252,7 +252,8 @@ Um corpo multipart também pode chegar com `Transfer-Encoding: chunked` — um c
 um upload em streaming sem saber o tamanho. As parts chegam a `files` e `fields` exatamente
 como com `Content-Length`. O limite é outro: um corpo chunked é reunido em memória até
 `maxBodySize` antes de as parts serem gravadas, enquanto um corpo com `Content-Length` vai
-em streaming para o disco até `maxFileSize`.
+em streaming para o disco até `maxFileSize`. No HTTP/2, um corpo multipart sempre vai em streaming
+para o disco até `maxFileSize`, com ou sem `Content-Length`.
 
 ### Persistir um upload (store)
 

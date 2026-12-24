@@ -285,9 +285,8 @@ receita com a fachada.
 
 - Uma resposta de erro falha só o próprio comando: a conexão fica, e a próxima resposta vai para o
   próximo comando.
-- Um transporte perdido falha tudo na conexão. Um peer que fecha — um restart, um `CLIENT KILL`, o
-  `timeout` de cliente ocioso do servidor — falha o comando em leitura e todo comando em pipeline
-  atrás dele com `Redis socket closed.`, uma escrita que o socket recusa, com
+- Um transporte perdido falha tudo na conexão. Um peer que fecha — um restart, um `CLIENT KILL` —
+  falha o comando em leitura e todo comando em pipeline atrás dele com `Redis socket closed.`, uma escrita que o socket recusa, com
   `Redis socket write failed.`, e a sessão é derrubada; o próximo comando disca de novo, com o
   handshake e o preâmbulo dele. Um frame que o decoder não consegue ler — atributos RESP3 (`|`)
   inclusive — faz o mesmo com a mensagem do decoder, como em `Unknown RESP type byte: Z`. Esses
@@ -519,6 +518,15 @@ check (): bool
 
 Se a conexão ainda deve trabalho a um chamador, de modo que o pool não pode emprestá-la ainda: um
 comando ainda sendo escrito, ou um comando não finalizado na fila de respostas. Stand-ins não contam.
+
+```php
+probe (): bool
+```
+
+Retorna `true` enquanto o Redis mantém aberta uma conexão idle, e `false` quando ela já terminou; o
+pool pergunta antes de emprestá-la. Pushes
+RESP3 recebidos enquanto ela estava idle são descartados; um fechamento ou qualquer outra resposta
+encerra a sessão, e o driver a derruba.
 
 ```php
 drain (): array

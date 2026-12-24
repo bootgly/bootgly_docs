@@ -506,6 +506,16 @@ ainda: uma operação não terminada no pipeline pela qual alguém espera, ou um
 chamador ainda está descarregando. Stand-ins destacados não contam.
 
 ```php
+probe (): bool
+```
+
+Retorna `true` enquanto o servidor mantém aberta uma sessão idle, e `false` quando ela já terminou; o
+Pool pergunta antes de emprestá-la. Uma
+notificação, um aviso ou uma mudança de parâmetro recebidos enquanto ela estava idle são registrados
+e a sessão é mantida; qualquer outra mensagem, ou um fechamento, encerra a sessão, e o driver a
+derruba.
+
+```php
 drain (): array
 ```
 

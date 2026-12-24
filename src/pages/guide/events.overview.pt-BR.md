@@ -360,9 +360,10 @@ O que um **throw** de listener faz depende do contrato declarado pelo evento:
   cada listener é isolado, então um Throwable nunca escapa do `emit()`, nunca cega
   listeners de prioridade menor e nunca aborta a entrega — ele é reportado via
   `Throwables::notify()`. Os eventos SQL do ADI (`Connected`, `Executed`, `Slow`,
-  `Failed`) são Observing: eles são emitidos de dentro dos read loops e caminhos de
-  teardown dos drivers, onde uma exceção de listener escapando corromperia o pool de
-  conexões. Não escreva gates ou validadores como listeners de um evento Observing.
+  `Failed`) são Observing: todos menos `Connected`, que é emitido quando a conexão abre, são
+  emitidos no fim da chamada do pool que encerrou a operação. Isso muitas vezes ocorre
+  durante a requisição de outro chamador, e uma exceção de listener escapando falharia essa
+  outra. Não escreva gates ou validadores como listeners de um evento Observing.
 
 Nos dois casos, um listener de entrega única que lança não volta: ele foi removido antes
 de rodar.

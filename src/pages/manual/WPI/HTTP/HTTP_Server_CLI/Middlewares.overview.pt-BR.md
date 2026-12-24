@@ -401,7 +401,7 @@ Requisições sem `Content-Encoding` seguem direto para `$next` sem custo de inf
 
 **Política de recusa:**
 
-- **`415 Unsupported Media Type`** (com o header `Accept-Encoding` anunciando os codecs configurados) — headers `Content-Encoding:` vazios, tokens malformados segundo a RFC 9110 (como parâmetros ou codecs separados por espaço), excesso de elementos/linhas vazias (`> 16`), codecs desconhecidos ou fora da allowlist (como `br` ou `zstd`), cadeias acima de `maxLayers` (contando `identity`) ou corpos `multipart/form-data` em streaming no HTTP/1.1 (`$Body->streaming`).
+- **`415 Unsupported Media Type`** (com o header `Accept-Encoding` anunciando os codecs configurados) — headers `Content-Encoding:` vazios, tokens malformados segundo a RFC 9110 (como parâmetros ou codecs separados por espaço), excesso de elementos/linhas vazias (`> 16`), codecs desconhecidos ou fora da allowlist (como `br` ou `zstd`), cadeias acima de `maxLayers` (contando `identity`) ou corpos `multipart/form-data`, que vão em streaming para o disco antes de qualquer middleware (`$Body->streaming`).
 - **`400 Bad Request`** — corpo vazio com codec diferente de `identity` em métodos distintos de `HEAD`, streams corrompidos ou truncados (sem trailer CRC32/ISIZE ou Adler-32 válido), streams RFC 1951 puros sob `Content-Encoding: deflate`, bytes residuais após o fim do stream, mais de `16` membros `gzip` concatenados ou enxurradas patológicas sem emissão / padding de cabeçalho (déficit contínuo limitado em zero `consumido - 2 × emitido > max(4096, maxSize / 64)`).
 - **`413 Content Too Large`** — camada comprimida acima de `maxSize + max(4096, maxSize / 64)` antes da inflação, corpo descomprimido acima de `maxSize`, razão de expansão acima do limite opcional `maxRatio` (ou do teto intermediário relativo ao fio `max(4096, 4 × wireSize)` quando `maxLayers > 1`), ou JSON descomprimido que excede o orçamento estrutural de memória do `Request::check()`.
 
@@ -558,7 +558,7 @@ new RateLimit(
 
 ### BodyParser
 
-Recusa uma requisição cujo corpo passa de `maxSize` bytes. Ele confere primeiro o header `Content-Length`, depois o tamanho do corpo que a requisição tem, e responde `413 Request Entity Too Large` com o corpo `Payload Too Large` — o handler nunca executa. Ele só mede: o servidor preenche `$Request->fields` e `$Request->files` com ele ou sem ele.
+Recusa uma requisição cujo corpo passa de `maxSize` bytes. Ele confere primeiro o header `Content-Length`, depois os bytes que a requisição recebeu — também os de um corpo `multipart/form-data`, cujos arquivos estão em disco, e também sem `Content-Length` (chunks do HTTP/1.1, HTTP/2; desde a v1.5.7) — e responde `413 Request Entity Too Large` com o corpo `Payload Too Large` — o handler nunca executa. Ele só mede: o servidor preenche `$Request->fields` e `$Request->files` com ele ou sem ele.
 
 ```php
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\BodyParser;

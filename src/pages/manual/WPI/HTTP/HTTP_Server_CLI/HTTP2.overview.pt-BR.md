@@ -161,6 +161,52 @@ cookies, sessões, middlewares, o Router — se comporta exatamente como no HTTP
 pseudo-header `:authority` é exposto como header `host`, e campos `cookie` duplicados
 são unidos conforme a RFC 9113 §8.2.3.
 
+## Receber um formulário com arquivos
+
+Um formulário `multipart/form-data` é interpretado como no HTTP/1.1: as parts de texto chegam a
+`$Request->fields` e os arquivos a `$Request->files`, gravados em disco enquanto o corpo chega. Não há
+nada a ligar, e o mesmo handler atende os dois protocolos:
+
+```php
+$HTTP_Server_CLI->on(
+   Events::RequestReceived,
+   function ($Request, Response $Response): Response {
+      $name = $Request->fields['name'] ?? '';
+      $file = $Request->files['file'] ?? null;
+
+      return $Response->send($file === null
+         ? 'no file'
+         : "{$name} sent {$file['name']}, {$file['size']} bytes"
+      );
+   }
+);
+```
+
+```bash
+curl -sk --http2 -F name=ana -F file=@photo.jpg https://127.0.0.1:8443/
+# ana sent photo.jpg, 48213 bytes
+```
+
+Os limites são os do HTTP/1.1, e uma recusa é a resposta daquela única requisição:
+
+- o formulário inteiro é limitado por `Request\Configs(maxFileSize:)`, não por `maxBodySize` (`413`
+  acima dele), e os campos e arquivos pelos demais limites multipart;
+- um `boundary` ausente ou malformado, ou um corpo que para antes do último delimitador, é um `400`;
+- os campos de texto, e o registro de cada arquivo, ficam em memória: o que não cabe no
+  [orçamento de memória](/manual/WPI/HTTP/HTTP_Server_CLI/overview/#orçamento-de-memória) do worker recebe
+  `503`, e o que todos os formulários abertos de uma conexão guardam, com os outros corpos dela, é limitado
+  a três vezes `Decoder_HTTP2::$maxConnectionBodySize`, contado pelo que o alocador gasta (`413` acima disso);
+- o corpo tem 60 segundos para chegar (`408` depois deles); um cliente que silencia perde a conexão
+  antes disso, para o `connectionIdleTimeout`;
+- um formulário maior que 64 KiB, ou enviado sem `content-length`, recebe uma janela de recepção de
+  576 KiB em vez de 64 KiB, para que um cliente distante use toda a sua banda; os bytes seguem para o
+  disco, não para a memória;
+- os arquivos de um upload recusado, resetado ou perdido com a sua conexão são removidos na hora, e os
+  que o handler não moveu, depois da resposta.
+
+> Antes da v1.5.7, um formulário multipart sobre HTTP/2 chegava ao handler com `fields` e `files`
+> vazios, e os seus bytes raw em `$Request->input`.
+
 ## Proteção embutida
 
 O decoder HTTP/2 aplica os limites da RFC 9113 por conexão, com padrões seguros:
@@ -170,15 +216,17 @@ O decoder HTTP/2 aplica os limites da RFC 9113 por conexão, com padrões seguro
 - **Frames de 16 KB e listas de headers decodificadas de 16 KB** — entradas maiores são
   erro de conexão.
 - **Mitigação de rapid-reset** (CVE-2023-44487) — mais de 64 resets de stream numa
-  janela de 10 segundos fecha a conexão com `ENHANCE_YOUR_CALM`.
+  janela de 10 segundos fecha a conexão com `ENHANCE_YOUR_CALM`. Os dados que ainda estavam a
+  caminho quando o servidor recusou uma requisição são descartados e não contam.
 - **Controle de fluxo** nas duas direções — respostas maiores que a janela do cliente
   ficam estacionadas e drenam conforme chega crédito de `WINDOW_UPDATE`; corpos de
-  request respeitam o mesmo `Request\Configs(maxBodySize:)` do HTTP/1.1 (413 acima dele).
+  request respeitam o mesmo `Request\Configs(maxBodySize:)` do HTTP/1.1, e formulários com
+  arquivos, o `maxFileSize` (413 acima dele).
 - **Orçamento de memória do worker** — o corpo de cada stream é cobrado pelo que o alocador
   gasta para mantê-lo (um corpo acima de cerca de 680 KiB é cobrado como um chunk inteiro de 2 MiB) na cota
   de corpos do [orçamento de memória](/manual/WPI/HTTP/HTTP_Server_CLI/overview/#orçamento-de-memória)
   do worker, dividida com os corpos HTTP/1.1; um stream que não cabe é recusado com `413`
-  enquanto a conexão e os seus outros streams seguem. Caudas de resposta estacionadas são
+  (`503` para os campos de texto de um formulário) enquanto a conexão e os seus outros streams seguem. Caudas de resposta estacionadas são
   cobradas do mesmo jeito, na cota de saída e nos 12 MiB que uma conexão pode segurar — uma cauda
   que não cabe reseta o seu stream.
 - Requests malformados (nomes de header em maiúsculas, campos connection-specific,
@@ -193,9 +241,6 @@ O decoder HTTP/2 aplica os limites da RFC 9113 por conexão, com padrões seguro
 - **As APIs de streaming de resposta são orientadas a HTTP/1.1**: sobre HTTP/2, os
   ranges de arquivo de `$Response->upload()` são materializados em frames DATA (até
   16 MiB) e `Transfer-Encoding` é removido — chunked framing não existe no HTTP/2.
-- **Corpos multipart de request** sobre HTTP/2 são bufferizados em memória (limitados
-  por `Request\Configs(maxBodySize:)`) e não são transmitidos para disco — a paridade de streaming
-  de `$Request->files` está planejada.
 - **WebSockets sobre HTTP/2** (extended CONNECT, RFC 8441) está fora de escopo — o
   upgrade de WebSocket permanece no HTTP/1.1.
 

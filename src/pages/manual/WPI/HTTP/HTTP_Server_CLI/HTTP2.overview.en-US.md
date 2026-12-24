@@ -158,6 +158,51 @@ cookies, sessions, middlewares, the Router — behaves exactly as on HTTP/1.1. T
 `:authority` pseudo-header is exposed as the `host` header, and duplicated `cookie`
 fields are joined per RFC 9113 §8.2.3.
 
+## Receive a form with files
+
+A `multipart/form-data` form is parsed as over HTTP/1.1: the text parts reach `$Request->fields`
+and the files `$Request->files`, written to disk while the body arrives. Nothing to enable, and the
+same handler serves both protocols:
+
+```php
+$HTTP_Server_CLI->on(
+   Events::RequestReceived,
+   function ($Request, Response $Response): Response {
+      $name = $Request->fields['name'] ?? '';
+      $file = $Request->files['file'] ?? null;
+
+      return $Response->send($file === null
+         ? 'no file'
+         : "{$name} sent {$file['name']}, {$file['size']} bytes"
+      );
+   }
+);
+```
+
+```bash
+curl -sk --http2 -F name=ana -F file=@photo.jpg https://127.0.0.1:8443/
+# ana sent photo.jpg, 48213 bytes
+```
+
+The limits are those of HTTP/1.1, and a refusal is the answer of that one request:
+
+- the whole form is bounded by `Request\Configs(maxFileSize:)`, not by `maxBodySize` (`413` past it),
+  and so are the fields and files by the other multipart limits;
+- a missing or malformed `boundary`, or a body that stops before its last delimiter, is a `400`;
+- the text fields, and the record of each file, stay in memory: what does not fit the worker's
+  [memory budget](/manual/WPI/HTTP/HTTP_Server_CLI/overview/#memory-budget) is answered `503`, and what
+  all the open forms of a connection hold, with its other bodies, is limited to three
+  times `Decoder_HTTP2::$maxConnectionBodySize`, counted at what the allocator spends (`413` past it);
+- the body has 60 seconds to arrive (`408` past them); a peer that goes silent loses its connection
+  before that, to `connectionIdleTimeout`;
+- a form larger than 64 KiB, or sent without a `content-length`, gets a receive window of 576 KiB
+  instead of 64 KiB, so a distant client can fill its bandwidth; the bytes go on to disk, not to memory;
+- the files of an upload that is refused, reset or lost with its connection are removed at once, and
+  those the handler did not move, after its response.
+
+> Before v1.5.7 a multipart form over HTTP/2 reached the handler with empty `fields` and `files`,
+> its raw bytes in `$Request->input`.
+
 ## Built-in protection
 
 The HTTP/2 decoder enforces RFC 9113 limits per connection, with safe defaults:
@@ -166,15 +211,17 @@ The HTTP/2 decoder enforces RFC 9113 limits per connection, with safe defaults:
   without killing the connection.
 - **16 KB frames and 16 KB decoded header lists** — larger input is a connection error.
 - **Rapid-reset mitigation** (CVE-2023-44487) — more than 64 stream resets inside a
-  10-second window closes the connection with `ENHANCE_YOUR_CALM`.
+  10-second window closes the connection with `ENHANCE_YOUR_CALM`. The data that was still on its way
+  when the server refused a request is discarded and does not count.
 - **Flow control** on both directions — responses larger than the peer's window are
   parked and drained as `WINDOW_UPDATE` credit arrives; request bodies are capped by
-  the same `Request\Configs(maxBodySize:)` used for HTTP/1.1 (413 past it).
+  the same `Request\Configs(maxBodySize:)` used for HTTP/1.1, and forms with files by
+  `maxFileSize` (413 past it).
 - **Worker memory budget** — each stream body is charged at what the allocator spends to
   keep it (a body over about 680 KiB is charged a whole 2 MiB chunk) to the bodies share of the
   worker's [memory budget](/manual/WPI/HTTP/HTTP_Server_CLI/overview/#memory-budget), shared with
-  HTTP/1.1 bodies; a stream that does not fit is refused with `413` while the connection and
-  its other streams carry on. Parked response tails are charged the same way, to the output
+  HTTP/1.1 bodies; a stream that does not fit is refused with `413` (`503` for the text
+  fields of a form) while the connection and its other streams carry on. Parked response tails are charged the same way, to the output
   share and to the 12 MiB a connection may hold — a tail that does not fit resets its stream.
 - Malformed requests (uppercase header names, connection-specific fields, `content-length`
   mismatch) are rejected per stream with `400`/`RST_STREAM` — one bad stream never takes
@@ -188,9 +235,6 @@ The HTTP/2 decoder enforces RFC 9113 limits per connection, with safe defaults:
 - **Response streaming APIs are HTTP/1.1-oriented**: over HTTP/2, `$Response->upload()`
   file ranges are materialized into DATA frames (up to 16 MiB) and `Transfer-Encoding`
   is stripped — chunked framing does not exist in HTTP/2.
-- **Multipart request bodies** over HTTP/2 are buffered in memory (bounded by
-  `Request\Configs(maxBodySize:)`) and are not streamed to disk — `$Request->files` streaming
-  parity is planned.
 - **WebSockets over HTTP/2** (RFC 8441 extended CONNECT) is out of scope — WebSocket
   upgrades stay on HTTP/1.1.
 

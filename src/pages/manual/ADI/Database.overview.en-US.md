@@ -158,11 +158,23 @@ The pool adds its own failures — no capacity, deadlines, cancellation, withdra
 | `cancelled` | `bool` | A cancel was sent for the statement its session was running (`CancelRequest`; on MySQL, only once the server accepted the `KILL QUERY`). Work withdrawn before reaching the server keeps it `false` — see **[Cancel a running statement](/manual/ADI/Database/Pool/overview/#cancel-a-running-statement)**. |
 | `revoked` | `bool` | The caller gave it up — `cancel()` or `withdraw()` — even when nothing was sent; no fallback re-runs it. |
 | `fallback` | `bool` | It was re-run on its fallback pool. |
+| `retriable` | `bool` | Its `FallbackPool` may still run it, should it fail: it was not re-run, cancelled or given up. Read-only. |
 | `quarantine` | `bool` | Set by the driver on a connection-level failure, which counts against a replica pool's health — see [Replica health](/manual/ADI/Database/Pool/overview/#replica-health). |
 
 The remaining fields belong to the pool and the drivers: `Protocol` (the driver bound to the
 operation), `Readiness` (the socket and direction to wait on next), `lock` / `unlock` (the
 transaction reservation of its connection) and `Waker` (a completion hook for a parked awaiter).
+
+A `Waker` runs once, when the pool call that ended the operation is about to return: the connection
+is settled by then, so it may use the pool. Let it only schedule work. If it throws, the exception
+leaves that pool call, which may be another caller's, and the other awaiters and events wait for the
+next pool call. If that call was assigning an operation, the operation is withdrawn, and the withdrawal
+is that next call: the others are told before the exception leaves, and if one of them throws too, its
+exception is the one that leaves, with the first as its previous.
+
+Check `finished` in the `Waker`. It is `false` when the operation failed on a replica and that same
+pool call already runs it again on the primary: whoever waits goes on advancing the operation, and
+sets the `Waker` again before parking, because the first run used it up.
 
 A SQL operation (`Bootgly\ADI\Databases\SQL\Operation`) adds `SQL` — the statement text — and
 `code`, plus `status`, `rows`, `columns` and `affected`, which the driver fills while it reads and
@@ -342,7 +354,8 @@ Finishes the operation with a `Result` (state `Finished`) and wakes a parked awa
 fail (string $error): self
 ```
 
-Finishes the operation with an `error` (state `Failed`) and wakes a parked awaiter.
+Finishes the operation with an `error` (state `Failed`) and wakes a parked awaiter — at once, or at
+the end of the pool call it fails in.
 
 ```php
 retry (null|Connection $Connection = null): self

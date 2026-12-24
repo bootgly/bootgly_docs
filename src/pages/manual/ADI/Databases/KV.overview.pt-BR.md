@@ -396,7 +396,7 @@ próximo comando abre uma conexão nova, então a fachada continua funcionando.
 |---|---|
 | `ERR value is not an integer or out of range` | Uma resposta de erro do Redis; `WRONGTYPE Operation against a key holding the wrong kind of value`, `NOSCRIPT No matching script. Please use EVAL.` e as demais se leem do mesmo jeito |
 | `Database operation timed out after 0.5 seconds.` | O `timeout` do comando venceu ([Timeouts](#timeouts)) |
-| `Redis socket closed.` | O Redis fechou a conexão antes de a resposta chegar — um restart, um `CLIENT KILL`, o `timeout` dele para clientes ociosos |
+| `Redis socket closed.` | O Redis fechou a conexão antes de a resposta chegar — um restart, um `CLIENT KILL`. Uma que ele fechou enquanto estava idle é [substituída antes de ser emprestada](/manual/ADI/Database/Pool/overview/#sessões-que-o-servidor-encerrou) |
 | `Redis connection was torn down before the command was sent.` | O comando foi criado numa conexão que se perdeu antes de o comando ser escrito |
 | `Redis operation was abandoned while writing its command.` | Outro comando da conexão foi abandonado enquanto era escrito — o prazo dele passou, ou ele foi cancelado ou retirado ([Cancelamento](#cancelamento), [Retirada](#retirada)) |
 | `Redis connection failed: 127.0.0.1:6379 refused the connection (ECONNREFUSED).` | Nada escuta em `host`:`port`; as outras falhas de conexão estão em **[Falhas](/manual/ADI/Database/overview/#falhas)** |

@@ -354,6 +354,33 @@ Load rows with multi-row `INSERT`s instead, in batches — see
 - **[Schema dialects](/manual/ADI/Databases/SQL/Schema/Dialects/overview/)** — DDL
   generation, transactional DDL and advisory locks.
 
+### What a driver announces
+
+`resolve()` and `fail()` announce the end of an operation. The one event a driver emits itself is
+`Connected`, once its session is ready for a statement:
+
+```php
+Emitter::$Instance->check(Events::Connected)
+   && Announcements::interject(Events::Connected, $this->Connection);
+```
+
+`Bootgly\ADI\Database\Announcements` is the only way out of a pool call for an event: emitted
+directly through the `Emitter`, its listeners would use a connection that is still being read.
+
+```php
+Announcements::emit (Event&UnitEnum $Event, mixed ...$payload): void
+```
+
+Announces at once outside a pool call, and at its end inside one. Any event but `Connected` goes
+through it.
+
+```php
+Announcements::interject (Event&UnitEnum $Event, mixed ...$payload): void
+```
+
+Announces at once even inside a pool call, for a listener that has to act before the call goes on.
+Use it only where the driver has read all it had to read.
+
 ### Driver and Pool contract for withdrawn work
 
 These are the `Driver` members — and the `Pool` method — used to reconcile the wire when the Pool
@@ -414,6 +441,17 @@ Whether the driver still owes work to a caller, so the Pool must not lend its co
 in-flight operation somebody waits for or — on PostgreSQL and Redis — a batch another caller is
 still flushing. Detached stand-ins do not count: the next operation handed the connection queues
 behind them and drains them.
+
+```php
+probe (): bool
+```
+
+Returns `true` while the server holds an idle session open, and `false` once it has ended. The Pool
+asks before it lends a connection that idled for more than half a second, or any idle one after it
+lost a session. It runs in the middle of the Pool's search, so it reads a bounded amount and never
+waits. A driver that finds the session ended tears it down: what was in flight on it fails, and the
+Pool takes it back through `drain()`. The default returns `true`, for a driver with no server at the
+other end, such as SQLite.
 
 ```php
 public bool $detached { get; }

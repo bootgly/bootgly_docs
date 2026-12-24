@@ -353,8 +353,10 @@ What a listener **throw** does depends on the event's declared contract:
   listener is isolated, so a Throwable never escapes `emit()`, never blinds
   lower-priority listeners and never aborts delivery — it is reported through
   `Throwables::notify()` instead. The ADI SQL database events (`Connected`, `Executed`,
-  `Slow`, `Failed`) are Observing: they are emitted from driver read loops and teardown
-  paths, where an escaping listener exception would corrupt the connection pool. Do not
+  `Slow`, `Failed`) are Observing: all but `Connected`, which is emitted as the connection
+  opens, are emitted at the end of the pool call that ended the operation. That is often
+  while another caller's request runs, and an escaping listener exception would fail that
+  one. Do not
   write gates or validators as listeners of an Observing event.
 
 Either way a one-shot listener that throws does not come back: it was removed before it
