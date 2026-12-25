@@ -1,2 +1,231 @@
 // Import Docsector Reader's base styles
 @import '@docsector/docsector-reader/src/css/app.sass'
+
+// * Homepage Landing Hero (scoped via :has(.b-home-hero))
+body.body--light
+  --b-hero-title: #1a1610
+  --b-hero-lead: #4b5059
+  --b-hero-divider: rgba(101, 85, 41, 0.16)
+  --b-hero-logo-shadow: 0 12px 28px rgba(101, 85, 41, 0.24), 0 0 0 1px rgba(101, 85, 41, 0.22)
+  --b-badge-bg: rgba(101, 85, 41, 0.08)
+  --b-badge-border: rgba(101, 85, 41, 0.2)
+  --b-badge-text: #594a22
+  --b-badge-accent-bg: rgba(101, 85, 41, 0.14)
+  --b-badge-accent-border: rgba(101, 85, 41, 0.36)
+  --b-badge-accent-text: #453816
+  --b-btn-primary-bg: #655529
+  --b-btn-primary-bg-hover: #52441f
+  --b-btn-primary-text: #ffffff
+  --b-btn-primary-shadow: 0 6px 18px rgba(101, 85, 41, 0.28)
+  --b-btn-secondary-bg: #fffdf8
+  --b-btn-secondary-bg-hover: #f6efe0
+  --b-btn-secondary-border: rgba(101, 85, 41, 0.28)
+  --b-btn-secondary-text: #3d3317
+  --b-btn-ghost-bg-hover: rgba(101, 85, 41, 0.08)
+  --b-btn-ghost-border: rgba(15, 23, 42, 0.18)
+  --b-btn-ghost-text: #2e3440
+
+body.body--dark
+  --b-hero-title: #f5efe2
+  --b-hero-lead: #c5c8d0
+  --b-hero-divider: rgba(255, 235, 194, 0.12)
+  --b-hero-logo-shadow: 0 14px 32px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(193, 166, 103, 0.38)
+  --b-badge-bg: rgba(193, 166, 103, 0.1)
+  --b-badge-border: rgba(193, 166, 103, 0.24)
+  --b-badge-text: #d8c088
+  --b-badge-accent-bg: rgba(193, 166, 103, 0.2)
+  --b-badge-accent-border: rgba(193, 166, 103, 0.44)
+  --b-badge-accent-text: #efe0b8
+  --b-btn-primary-bg: #c1a667
+  --b-btn-primary-bg-hover: #d2b97e
+  --b-btn-primary-text: #17140d
+  --b-btn-primary-shadow: 0 6px 20px rgba(193, 166, 103, 0.24)
+  --b-btn-secondary-bg: rgba(255, 248, 235, 0.05)
+  --b-btn-secondary-bg-hover: rgba(255, 248, 235, 0.11)
+  --b-btn-secondary-border: rgba(255, 235, 194, 0.2)
+  --b-btn-secondary-text: #f0e7d1
+  --b-btn-ghost-bg-hover: rgba(255, 255, 255, 0.07)
+  --b-btn-ghost-border: rgba(255, 255, 255, 0.2)
+  --b-btn-ghost-text: #d8dce4
+
+#scroll-container:has(.b-home-hero)
+  > header
+    .d-page-bar
+      margin-bottom: 4px
+
+    > hr
+      display: none
+
+    > h1.d-h1
+      display: flex
+      flex-direction: column
+      align-items: center
+      text-align: center
+      gap: 18px
+      max-width: 780px
+      margin: 8px auto 14px
+      padding: 8px 12px 0
+      font-size: clamp(1.75rem, 3.1vw, 2.5rem)
+      line-height: 1.15
+      font-weight: 800
+      letter-spacing: -0.025em
+      color: var(--b-hero-title)
+      cursor: default
+
+      &:hover
+        color: var(--b-hero-title)
+
+      &:hover:after
+        content: none
+
+      &::before
+        content: ''
+        display: block
+        width: 84px
+        height: 84px
+        border-radius: 20px
+        background-image: url('/images/logo/bootgly-logo.webp')
+        background-size: cover
+        background-position: center
+        box-shadow: var(--b-hero-logo-shadow)
+
+  // Symmetric 3x2 grid and compact icon header for the 6-card Documentation Books section
+  .d-cards__grid
+    grid-template-columns: repeat(3, minmax(0, 1fr))
+
+  .d-cards__icon-surface
+    min-height: 88px
+
+    .q-icon
+      font-size: 38px !important
+
+.b-home-hero
+  display: flex
+  flex-direction: column
+  align-items: center
+  text-align: center
+  max-width: 780px
+  margin: 0 auto 28px
+  padding: 0 8px 30px
+  border-bottom: 1px solid var(--b-hero-divider)
+
+.b-home-hero__badges
+  display: flex
+  flex-wrap: wrap
+  justify-content: center
+  gap: 8px
+  margin-bottom: 18px
+
+.b-home-badge
+  display: inline-flex
+  align-items: center
+  padding: 4px 12px
+  border-radius: 999px
+  border: 1px solid var(--b-badge-border)
+  background: var(--b-badge-bg)
+  color: var(--b-badge-text)
+  font-size: 0.78rem
+  font-weight: 600
+  letter-spacing: 0.01em
+  line-height: 1.3
+
+.b-home-badge--accent
+  border-color: var(--b-badge-accent-border)
+  background: var(--b-badge-accent-bg)
+  color: var(--b-badge-accent-text)
+
+#scroll-container .b-home-hero__lead
+  max-width: 700px
+  margin: 0 auto 26px
+  font-size: 1.05rem
+  line-height: 1.7
+  color: var(--b-hero-lead)
+
+  code
+    white-space: nowrap
+
+.b-home-hero__actions
+  display: flex
+  flex-wrap: wrap
+  justify-content: center
+  gap: 10px
+
+// ? ID selector (#scroll-container) beats DocSector's `.content a:not(...)`
+//   (0,6,2 / 0,7,2) so button padding, radius, color and borders stay crisp.
+#scroll-container .b-home-hero a.b-home-btn
+  display: inline-flex
+  align-items: center
+  justify-content: center
+  gap: 6px
+  min-height: 42px
+  padding: 10px 20px
+  border-radius: 10px
+  font-size: 0.94rem
+  font-weight: 600
+  line-height: 1.2
+  text-decoration: none
+  transition: transform 160ms ease, background-color 160ms ease, box-shadow 160ms ease, border-color 160ms ease
+
+  &:hover
+    transform: translateY(-1px)
+
+  &:focus-visible
+    outline: 2px solid var(--q-primary)
+    outline-offset: 2px
+
+#scroll-container .b-home-hero a.b-home-btn--primary
+  background: var(--b-btn-primary-bg)
+  color: var(--b-btn-primary-text)
+  border: 1px solid transparent
+  box-shadow: var(--b-btn-primary-shadow)
+
+  &:hover
+    background: var(--b-btn-primary-bg-hover)
+    color: var(--b-btn-primary-text)
+
+#scroll-container .b-home-hero a.b-home-btn--secondary
+  background: var(--b-btn-secondary-bg)
+  color: var(--b-btn-secondary-text)
+  border: 1px solid var(--b-btn-secondary-border)
+
+  &:hover
+    background: var(--b-btn-secondary-bg-hover)
+    color: var(--b-btn-secondary-text)
+
+#scroll-container .b-home-hero a.b-home-btn--ghost
+  background: transparent
+  color: var(--b-btn-ghost-text)
+  border: 1px solid var(--b-btn-ghost-border)
+
+  &:hover
+    background: var(--b-btn-ghost-bg-hover)
+    color: var(--b-btn-ghost-text)
+
+@media (max-width: 899px)
+  #scroll-container:has(.b-home-hero) .d-cards__grid
+    grid-template-columns: repeat(2, minmax(0, 1fr))
+
+@media (max-width: 599px)
+  #scroll-container:has(.b-home-hero)
+    > header > h1.d-h1::before
+      width: 68px
+      height: 68px
+      border-radius: 16px
+
+    .d-cards__grid
+      grid-template-columns: 1fr
+
+  .b-home-hero__actions
+    display: grid
+    grid-template-columns: repeat(2, minmax(0, 1fr))
+    width: 100%
+
+  #scroll-container .b-home-hero a.b-home-btn
+    padding: 10px 14px
+
+  #scroll-container .b-home-hero a.b-home-btn--primary
+    grid-column: 1 / -1
+
+@media (max-width: 419px)
+  #scroll-container .b-home-hero__lead code
+    white-space: normal

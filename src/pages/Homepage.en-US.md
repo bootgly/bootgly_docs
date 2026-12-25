@@ -1,12 +1,27 @@
 ---
-seoTitle: Bootgly PHP Framework Documentation — Native Async Web & Console
+seoTitle: Bootgly Framework Documentation — Native Async PHP Web & Console
 desc: Official documentation for Bootgly, a native zero-dependency PHP 8.5+ framework for async HTTP/2 and WebSocket servers, CLI apps, DBAL/ORM, queues and built-in testing.
 keys: bootgly php framework documentation async http2 websocket server cli console dbal orm queues testing
 ---
 
-# Bootgly PHP Framework Documentation
+# Bootgly Framework Documentation
 
-Official documentation for **[Bootgly](https://github.com/bootgly/bootgly/)** — a native, zero-dependency **PHP 8.5+** framework built around an event-loop core and the one-way **Interface-to-Platform (I2P)** architecture (`ABI → ACI → ADI → API → CLI → WPI`) for both **Web** and **Console** platforms.
+<div class="b-home-hero">
+  <div class="b-home-hero__badges">
+    <span class="b-home-badge b-home-badge--accent">PHP 8.5+</span>
+    <span class="b-home-badge">Zero Dependencies</span>
+    <span class="b-home-badge">I2P Architecture</span>
+    <span class="b-home-badge">MIT License</span>
+  </div>
+  <p class="b-home-hero__lead">Official documentation for <strong>Bootgly</strong> — a native, zero-dependency <strong>PHP 8.5+</strong> framework built around an event-loop core and the one-way <strong>Interface-to-Platform (I2P)</strong> architecture (<code>ABI → ACI → ADI → API → CLI → WPI</code>) for both <strong>Web</strong> and <strong>Console</strong> platforms.</p>
+  <div class="b-home-hero__actions">
+    <a class="button b-home-btn b-home-btn--primary" href="/guide/getting-started/overview/">Get Started →</a>
+    <a class="button b-home-btn b-home-btn--secondary" href="/manual/Bootgly/basic/architecture/overview/">Manual</a>
+    <a class="button b-home-btn b-home-btn--secondary" href="/cookbook/about/cookbook/overview/">Cookbook</a>
+    <a class="button b-home-btn b-home-btn--secondary" href="/testing/about/testing/overview/">Testing</a>
+    <a class="button b-home-btn b-home-btn--ghost" href="https://github.com/bootgly/bootgly/" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+  </div>
+</div>
 
 ## Start in One Command
 
@@ -20,14 +35,14 @@ Read the full installation, macOS/WSL2, and wizard walkthrough in [Getting start
 
 ## Documentation Books
 
-<d-quick-links>
-  <d-quick-link icon="flag" title="Getting Started" description="One-command install, kit setup, and project wizard" to="/guide/getting-started/overview/" />
-  <d-quick-link icon="school" title="Guide" description="Platforms, queues, scheduler, auth, database, caching, and production workflows" to="/guide/web-platform/overview/" />
-  <d-quick-link icon="menu_book" title="Manual" description="Complete reference for ABI, ACI, ADI, API, CLI, and WPI modules" to="/manual/Bootgly/basic/architecture/overview/" />
-  <d-quick-link icon="science" title="Testing" description="Built-in test runner, fluent assertions, coverage, doubles, and snapshots" to="/testing/about/testing/overview/" />
-  <d-quick-link icon="restaurant_menu" title="Cookbook" description="Real Web and Console projects built step by step from scratch" to="/cookbook/about/cookbook/overview/" />
-  <d-quick-link icon="favorite" title="Sponsors" description="Support Bootgly development and reach PHP developers in the docs" to="/sponsors/overview/" />
-</d-quick-links>
+<d-block-cards>
+  <d-block-card icon="flag" title="Getting Started" description="One-command install, kit setup, and project wizard" to="/guide/getting-started/overview/" />
+  <d-block-card icon="school" title="Guide" description="Platforms, queues, scheduler, auth, database, caching, and production workflows" to="/guide/web-platform/overview/" />
+  <d-block-card icon="menu_book" title="Manual" description="Complete reference for ABI, ACI, ADI, API, CLI, and WPI modules" to="/manual/Bootgly/basic/architecture/overview/" />
+  <d-block-card icon="science" title="Testing" description="Built-in test runner, fluent assertions, coverage, doubles, and snapshots" to="/testing/about/testing/overview/" />
+  <d-block-card icon="restaurant_menu" title="Cookbook" description="Real Web and Console projects built step by step from scratch" to="/cookbook/about/cookbook/overview/" />
+  <d-block-card icon="favorite" title="Sponsors" description="Support Bootgly development and reach PHP developers in the docs" to="/sponsors/overview/" />
+</d-block-cards>
 
 ## Platforms & Architecture
 

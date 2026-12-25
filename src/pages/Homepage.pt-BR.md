@@ -1,12 +1,27 @@
 ---
-seoTitle: Documentação do Bootgly PHP Framework — Web Assíncrono e Console Nativos
+seoTitle: Documentação do Bootgly Framework — Web Assíncrono e Console Nativos em PHP
 desc: Documentação oficial do Bootgly, framework PHP 8.5+ nativo sem dependências para servidores HTTP/2 e WebSocket assíncronos, apps CLI, DBAL/ORM, filas e testes nativos.
 keys: bootgly php framework documentação assíncrono http2 websocket servidor cli console dbal orm filas testes
 ---
 
-# Documentação do Bootgly PHP Framework
+# Documentação do Bootgly Framework
 
-Documentação oficial do **[Bootgly](https://github.com/bootgly/bootgly/)** — um framework **PHP 8.5+** nativo e sem dependências de terceiros, construído sobre um núcleo orientado a event-loop e a arquitetura **Interface-to-Platform (I2P)** em sentido único (`ABI → ACI → ADI → API → CLI → WPI`) para as plataformas **Web** e **Console**.
+<div class="b-home-hero">
+  <div class="b-home-hero__badges">
+    <span class="b-home-badge b-home-badge--accent">PHP 8.5+</span>
+    <span class="b-home-badge">Sem Dependências</span>
+    <span class="b-home-badge">Arquitetura I2P</span>
+    <span class="b-home-badge">Licença MIT</span>
+  </div>
+  <p class="b-home-hero__lead">Documentação oficial do <strong>Bootgly</strong> — um framework <strong>PHP 8.5+</strong> nativo e sem dependências de terceiros, construído sobre um núcleo orientado a event-loop e a arquitetura <strong>Interface-to-Platform (I2P)</strong> em sentido único (<code>ABI → ACI → ADI → API → CLI → WPI</code>) para as plataformas <strong>Web</strong> e <strong>Console</strong>.</p>
+  <div class="b-home-hero__actions">
+    <a class="button b-home-btn b-home-btn--primary" href="/guide/getting-started/overview/">Começar →</a>
+    <a class="button b-home-btn b-home-btn--secondary" href="/manual/Bootgly/basic/architecture/overview/">Manual</a>
+    <a class="button b-home-btn b-home-btn--secondary" href="/cookbook/about/cookbook/overview/">Cookbook</a>
+    <a class="button b-home-btn b-home-btn--secondary" href="/testing/about/testing/overview/">Testes</a>
+    <a class="button b-home-btn b-home-btn--ghost" href="https://github.com/bootgly/bootgly/" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+  </div>
+</div>
 
 ## Comece em Um Comando
 
@@ -20,14 +35,14 @@ Leia o passo a passo completo de instalação, macOS/WSL2 e wizard em [Começand
 
 ## Livros da Documentação
 
-<d-quick-links>
-  <d-quick-link icon="flag" title="Começando" description="Instalação em um comando, setup do kit e wizard de projetos" to="/guide/getting-started/overview/" />
-  <d-quick-link icon="school" title="Guia" description="Plataformas, filas, agendador, autenticação, banco de dados, cache e produção" to="/guide/web-platform/overview/" />
-  <d-quick-link icon="menu_book" title="Manual" description="Referência completa dos módulos ABI, ACI, ADI, API, CLI e WPI" to="/manual/Bootgly/basic/architecture/overview/" />
-  <d-quick-link icon="science" title="Testes" description="Runner de testes nativo, asserções fluentes, cobertura, doubles e snapshots" to="/testing/about/testing/overview/" />
-  <d-quick-link icon="restaurant_menu" title="Cookbook" description="Projetos reais Web e Console construídos passo a passo do zero" to="/cookbook/about/cookbook/overview/" />
-  <d-quick-link icon="favorite" title="Patrocinadores" description="Apoie o desenvolvimento do Bootgly e alcance devs PHP na documentação" to="/sponsors/overview/" />
-</d-quick-links>
+<d-block-cards>
+  <d-block-card icon="flag" title="Começando" description="Instalação em um comando, setup do kit e wizard de projetos" to="/guide/getting-started/overview/" />
+  <d-block-card icon="school" title="Guia" description="Plataformas, filas, agendador, autenticação, banco de dados, cache e produção" to="/guide/web-platform/overview/" />
+  <d-block-card icon="menu_book" title="Manual" description="Referência completa dos módulos ABI, ACI, ADI, API, CLI e WPI" to="/manual/Bootgly/basic/architecture/overview/" />
+  <d-block-card icon="science" title="Testes" description="Runner de testes nativo, asserções fluentes, cobertura, doubles e snapshots" to="/testing/about/testing/overview/" />
+  <d-block-card icon="restaurant_menu" title="Cookbook" description="Projetos reais Web e Console construídos passo a passo do zero" to="/cookbook/about/cookbook/overview/" />
+  <d-block-card icon="favorite" title="Patrocinadores" description="Apoie o desenvolvimento do Bootgly e alcance devs PHP na documentação" to="/sponsors/overview/" />
+</d-block-cards>
 
 ## Plataformas e Arquitetura
 
