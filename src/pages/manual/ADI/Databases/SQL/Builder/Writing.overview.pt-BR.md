@@ -314,7 +314,7 @@ PostgreSQL e SQLite compilam `ON CONFLICT ("name") DO NOTHING`, e o MySQL
 `` ON DUPLICATE KEY UPDATE `name` = `name` ``, que deixa a linha como estava: a primeira execução
 insere a tag, e a segunda não muda nada.
 
-## Escolha o que um upsert atualiza
+## Escolha o que um upsert atualiza :version="v1.6.0";
 
 O `reconcile()` recebe a lista do que atualizar em um conflito, e depois as colunas da chave única a
 que ele responde. Uma coluna na lista recebe o valor que chega; um par `'coluna' => Expression`

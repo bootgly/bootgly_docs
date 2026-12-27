@@ -42,7 +42,7 @@ Read the release notes on the [GitHub release](https://github.com/bootgly/bootgl
 they are the changelog — and act on any deprecation notice they carry. A kit-based platform
 upgrades its pinned framework with `bootgly kit upgrade`.
 
-### Upgrading to v1.6.0
+### Upgrading to v1.6.0 :version="v1.6.0";
 
 - **Docker base image (`php:8.6-nts-bookworm`)**: Both `bootgly/bootgly` and `bootgly/bootgly.kit` now default to PHP 8.6 NTS with the native `Io\Poll` (`epoll`) event loop and `opcache.jit=1054` active. Pass `--build-arg PHP_IMAGE=php:8.5-cli-bookworm` to revert to PHP 8.5; custom images adding native extensions must build them against PHP 8.6 NTS. Host compatibility stays PHP 8.5+. See [Docker — Go back to PHP 8.5](/guide/docker/overview/#go-back-to-php-85).
 - **`ext-shmop` requirement**: `Cache\Drivers\Shared` (and components backed by it such as `RateLimit` and `Router\MCP`) now stores raw bytes over `ext-shmop` decoded under an explicit allow-list instead of `ext-sysvshm` serialization. Ensure `ext-shmop` is enabled in your PHP installation; existing `v1.5` shared-memory segments are never overwritten in place.

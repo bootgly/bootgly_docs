@@ -48,7 +48,7 @@ return $Response->View->render('welcome', [
 
 > **View names** are restricted to `[A-Za-z0-9_/-]` — a `..` or `.` segment, a leading `/`, or a null byte is rejected with `403`. Use a plain name (optionally with `/` for subdirectories), without the `.template.php` suffix.
 
-## Stream responses (`$Response->Stream`)
+## Stream responses (`$Response->Stream`) :version="v1.6.0";
 
 Use `$Response->Stream` inside `$Response->defer()` to send chunked bodies or NDJSON feeds
 incrementally over both HTTP/1.1 (`Transfer-Encoding: chunked`) and HTTP/2 (`DATA` frames +
@@ -331,7 +331,7 @@ shared the session took at session level outside a transaction, so take such loc
 the value explicitly. An operation queued behind a withdrawn statement waits for it; if it times out,
 what it already sent may still run on the server, so its outcome is unknown.
 
-## Await outside defer()
+## Await outside defer() :version="v1.6.0";
 
 `Database` and `KV` await in two modes, and where the code runs selects one.
 

@@ -353,7 +353,7 @@ A project path may **not** start with a reserved platform namespace root — tho
 
 `AI` and `Desktop` are reserved since v1.6.0. A project that already had one of these names keeps running, and `bootgly projects list` points it out. Creating or importing one under that name is refused, in a deploy script too.
 
-#### Renaming a project
+#### Renaming a project :version="v1.6.0";
 
 From `Desktop` to `Office`, for example:
 

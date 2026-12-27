@@ -393,7 +393,7 @@ A thousand clients sleeping at once cost one timer each, not one blocked worker 
 
 Clamp every duration that comes from the request: a parked deferral is exempt from the connection idle timeout and from capacity reclaim, so an unbounded `ms` lets a client hold its connection for as long as it likes. Work that also waits on something open-ended gets a `timeout:` as well.
 
-### When the client leaves
+### When the client leaves :version="v1.6.0";
 
 By default in 1.x (`deferredEviction: false`), a client disconnecting while deferred work is parked destroys the Fiber without resuming it: no `catch` runs, and only pending `finally` blocks execute (synchronously for `Database` and `KV`).
 
@@ -464,7 +464,7 @@ It returns at once for `0` (without counting toward the `256`-call refusal cap),
 
 - `$seconds` (int|float): Seconds to pause — finite, zero or more. A negative, `NAN` or infinite value throws an `InvalidArgumentException`.
 
-## Streamed Responses (`open()`)
+## Streamed Responses (`open()`) :version="v1.6.0";
 
 Inside `Response::defer()`, call `$Response->open()` to commit the status and headers immediately
 and stream body chunks incrementally with backpressure and optional trailing header fields — on

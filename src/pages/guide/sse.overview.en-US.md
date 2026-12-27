@@ -183,7 +183,7 @@ Cross-worker fan-out (broadcasting to streams held by other worker processes) is
 built in yet — scale reads with one worker per stream-heavy port, or relay through your
 own pub/sub for now.
 
-## Stream inside `defer()`
+## Stream inside `defer()` :version="v1.6.0";
 
 When your events come from an asynchronous source — an upstream LLM/API stream, a database
 cursor, or `$Response->sleep()` — use `$Response->SSE->stream()` inside `$Response->defer()`.

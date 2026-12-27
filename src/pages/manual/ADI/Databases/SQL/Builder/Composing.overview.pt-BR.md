@@ -140,7 +140,7 @@ o MySQL, por padrão, lê `"created"` como a string `'created'`, não como uma c
 escreve `` `created` ``). Nunca monte o texto a partir de entrada do usuário: dê os valores separados,
 como abaixo. Um texto vazio lança `SQL expression cannot be empty.`
 
-### Vincule os valores de uma expressão
+### Vincule os valores de uma expressão :version="v1.6.0";
 
 O segundo argumento de `Expression` é uma lista de valores, e cada `?` no texto recebe o próximo:
 

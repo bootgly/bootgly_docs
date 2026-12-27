@@ -207,7 +207,7 @@ Passar `resolveLiterals: true` garante que endpoints com literal IP (`http://169
 portas (tanto no modo autônomo quanto no modo deferido com `Response:`). Sem
 `resolveLiterals: true` (o padrão `false`), URLs com literal IP não passam por `Resolution`.
 
-## Streaming e retomada de event streams
+## Streaming e retomada de event streams :version="v1.6.0";
 
 Quando um servidor responde a um `POST` com `Content-Type: text/event-stream`, o transporte alimenta
 os chunks incrementalmente em `Bootgly\WPI\Modules\HTTP\Client\SSE` à medida que chegam em vez de

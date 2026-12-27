@@ -186,7 +186,7 @@ $Ada->compile()->SQL;    // SELECT "id", "name" FROM "users" WHERE "active" IS T
 $Latest->compile()->SQL; // SELECT "id", "name" FROM "users" WHERE "active" IS TRUE ORDER BY "id" DESC LIMIT 10
 ```
 
-### Reuse a compiled query
+### Reuse a compiled query :version="v1.6.0";
 
 The offset is a parameter, so every page of a list is one SQL text, which the driver prepares once.
 `Query::slice()` returns a copy of a compiled query with another offset, another row count or both,

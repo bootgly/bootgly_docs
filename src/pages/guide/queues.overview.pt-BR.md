@@ -41,7 +41,7 @@ final class SendEmail implements Handler
 > (`Job::__construct()` recusa objetos e enums com `InvalidArgumentException`). Ao contrário de um
 > `Schedule\Job` agendado, que pode guardar uma Closure em memória.
 
-### Renovando o lease em handlers longos
+### Renovando o lease em handlers longos :version="v1.6.0";
 
 Como um handler bloqueante pausa o loop do worker enquanto executa, chame `$Job->renew()` entre
 etapas de um job demorado para estender sua reserva antes que `visibility` expire:
@@ -242,7 +242,7 @@ Queues::push($Job, 'emails');
 | **Redis** | um servidor Redis | cross-host | workers multi-host de alta vazão; transições atômicas em Lua (`EVAL`) indexadas por token único `<seq>:<id>` em `<scope>:queue:<name>` |
 | **Sync** | nenhum | em processo | testes e verificação local; executa jobs sincronamente dentro de `enqueue()` sem disco, SQL nem Redis |
 
-### Configuração do driver Database
+### Configuração do driver Database :version="v1.6.0";
 
 Gere a migration portável `bootgly_jobs` (funciona igual no PostgreSQL, MySQL e SQLite) e
 aplique-a:
@@ -369,7 +369,7 @@ disponibilidade e um novo número de sequência).
   real do driver (queda do banco, falha de transporte do Redis, erro de sistema de arquivos) segue
   emitindo `Events::Failed` e relançando.
 
-### Drene uma fila real em processo nos testes (`Worker::drain()`)
+### Drene uma fila real em processo nos testes (`Worker::drain()`) :version="v1.6.0";
 
 Quando quiser testar serialização real, cadeias de jobs atrasados ou reivindicação no banco/disco
 sem subir um subprocesso worker nem dormir, chame `Worker::drain()`:

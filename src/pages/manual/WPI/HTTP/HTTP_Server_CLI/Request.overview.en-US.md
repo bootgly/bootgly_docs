@@ -159,7 +159,7 @@ $Request->cookies; // Array ( [cookie_name] => cookie_value )
 $Request->Body;
 ```
 
-### Streamed request bodies (`Body->read()`)
+### Streamed request bodies (`Body->read()`) :version="v1.6.0";
 
 When a route is opted in via `Router::route(..., stream: true)`, HTTP/2 dispatches the
 request on `HEADERS` without buffering the body first. Read chunks inside `Response::defer()` with
@@ -733,7 +733,7 @@ With the Cache or Database handler, `Session::$lifetime` is also each record's T
 
 A value you assign wins. `php.ini` — `session.gc_maxlifetime`, `session.gc_probability`/`session.gc_divisor` and the cookie params — fills only the statics still holding their declared default, so a policy written at boot is never replaced when the first session initializes; with an untouched `php.ini` that makes the cookie a browser-session one and takes PHP's GC odds. `$secure`, `$httpOnly` and `$sameSite` are never read from `php.ini`. A static assigned after the first session takes effect on the next cookie or purge.
 
-### Database-backed sessions
+### Database-backed sessions :version="v1.6.0";
 
 To share sessions across multiple hosts using your existing SQL database (PostgreSQL, MySQL 5.7/8.4, or SQLite), scaffold the portable `bootgly_sessions` table and point `Session\Handler` at `Handlers\Database` before the server starts:
 

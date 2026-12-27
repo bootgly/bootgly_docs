@@ -697,7 +697,7 @@ Se a requisição já contém o header especificado, o valor existente é preser
 
 ---
 
-### SecureHeaders
+### SecureHeaders :updated="v1.6.0";
 
 Adiciona headers de segurança para proteção contra vulnerabilidades web comuns (XSS, clickjacking, MIME sniffing, etc.).
 
@@ -908,7 +908,7 @@ public private(set) null|Closure $Fallback
 
 A callback customizada de recusa `429` (`Closure(Request, Response): object`), ou `null` para recusas negociadas por `Accept`.
 
-### Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\SecureHeaders
+### Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\SecureHeaders :updated="v1.6.0";
 
 ```php
 public function __construct (string $contentSecurityPolicy = "default-src 'self'", bool $hsts = true, int $hstsMaxAge = 31536000, string $permissionsPolicy = 'camera=(), microphone=(), geolocation=()')

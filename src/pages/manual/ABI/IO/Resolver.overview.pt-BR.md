@@ -65,7 +65,7 @@ resposta dele é final — uma consulta que falha não é refeita de outro jeito
    fonte, é um nome DNS comum e os registros AAAA dele são pedidos. Sem o arquivo, o macOS (que
    não tem um, e responde `*.local` por DNS multicast) pula a consulta; os outros sistemas a fazem.
 
-## Classificar um endereço IP
+## Classificar um endereço IP :version="v1.6.0";
 
 `Resolver::classify()` mapeia um IP literal para o seu caso de `Bootgly\ABI\IO\Resolver\Scopes` —
 a regra de saída compartilhada usada por `OAuth\Remote` e `JWT\Remote` (`ACME_Client` mantém a

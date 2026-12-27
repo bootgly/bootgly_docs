@@ -195,7 +195,7 @@ lança como um nome não mapeado. Carregue o nível seguinte pelo repositório d
 passe os posts que um primeiro carregamento anexou a `$Database->map(Post::class)->load()`, e então
 aguarde e faça `attach()` por esse repositório.
 
-## Relações ordenadas
+## Relações ordenadas :version="v1.6.0";
 
 Passe `order:` ao `#[Relation]` para compilar uma cláusula `ORDER BY` na query em lote da relação.
 A ordenação vale para todos os modos de carregamento — eager, deferido, `load()` explícito e

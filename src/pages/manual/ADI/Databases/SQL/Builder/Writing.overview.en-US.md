@@ -312,7 +312,7 @@ PostgreSQL and SQLite compile `ON CONFLICT ("name") DO NOTHING`, and MySQL
 `` ON DUPLICATE KEY UPDATE `name` = `name` ``, which leaves the row as it was: the first run
 inserts the tag, and the second changes nothing.
 
-## Choose what an upsert updates
+## Choose what an upsert updates :version="v1.6.0";
 
 `reconcile()` takes the list of what to update on a conflict, and then the columns of the unique key
 it answers. A column in the list takes the incoming value; a `'column' => Expression` pair computes

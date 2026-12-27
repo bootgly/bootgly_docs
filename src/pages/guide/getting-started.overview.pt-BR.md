@@ -353,7 +353,7 @@ O caminho de um projeto **não** pode começar com uma raiz de namespace de plat
 
 `AI` e `Desktop` são reservados desde a v1.6.0. Um projeto que já tinha um desses nomes continua funcionando, e o `bootgly projects list` avisa sobre ele. Criar ou importar um projeto com esse nome é recusado, inclusive num script de deploy.
 
-#### Renomeando um projeto
+#### Renomeando um projeto :version="v1.6.0";
 
 De `Desktop` para `Office`, por exemplo:
 

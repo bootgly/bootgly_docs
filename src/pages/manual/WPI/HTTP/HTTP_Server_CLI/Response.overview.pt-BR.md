@@ -394,7 +394,7 @@ Mil clientes dormindo ao mesmo tempo custam um timer cada, não um worker bloque
 
 Limite toda duração que vem do request: um deferral estacionado fica isento do idle timeout da conexão e da recuperação de capacidade, então um `ms` sem limite deixa um cliente prender a conexão pelo tempo que quiser. Um trabalho que também espera algo sem fim definido recebe um `timeout:` além disso.
 
-### Quando o cliente sai
+### Quando o cliente sai :version="v1.6.0";
 
 Por padrão na 1.x (`deferredEviction: false`), um cliente que desconecta enquanto o trabalho deferred está estacionado destrói a Fiber sem retomá-la: nenhum `catch` roda, e apenas os blocos `finally` pendentes executam (de forma síncrona para `Database` e `KV`).
 
@@ -465,7 +465,7 @@ Retorna na hora para `0` (sem contar para o limite de `256` recusas) e fora de u
 
 - `$seconds` (int|float): Segundos de pausa — finito, zero ou mais. Um valor negativo, `NAN` ou infinito lança uma `InvalidArgumentException`.
 
-## Respostas em Streaming (`open()`)
+## Respostas em Streaming (`open()`) :version="v1.6.0";
 
 Dentro de `Response::defer()`, chame `$Response->open()` para comprometer o status e os cabeçalhos
 imediatamente e transmitir chunks do corpo de forma incremental com contrapressão e trailers

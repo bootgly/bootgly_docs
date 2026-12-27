@@ -175,7 +175,7 @@ $Client->configure(
 
 When `secure` is not `null` and `peer_name` is not set, the client automatically uses the `host` parameter (with brackets stripped for IPv6 literals) for hostname verification.
 
-### Close-delimited responses over TLS
+### Close-delimited responses over TLS :version="v1.6.0";
 
 Over TLS, a response without `Content-Length` or `Transfer-Encoding: chunked` (a close-delimited body) is only accepted as complete when the peer ends the TLS session cleanly with a `close_notify` alert (RFC 9112 §9.8). A bare TCP `FIN` without `close_notify`, a TCP `RST`, a truncated TLS record (header or payload), or a corrupt TLS record / bad MAC fails the call with `code === 0` (`'Connection Lost'` / `'Truncated Response'`) instead of returning `200 OK` on partial bytes.
 
@@ -590,7 +590,7 @@ echo $Response2->code;  // 200
 echo $Response3->code;  // 200
 ```
 
-## Streaming Bodies, Trailers & Per-Call Cancel
+## Streaming Bodies, Trailers & Per-Call Cancel :version="v1.6.0";
 
 Buffered requests remain the default. To stream large downloads, live feeds, uploads or bidirectional exchanges without buffering whole payloads in memory, attach per-request `Request\Events::Receive` / `Request\Events::Send` callbacks via `on()` (one-shot or under a reusable `$key`), pass a `Generator` directly in `$body` for linear uploads, and optionally set `$Client->idleTimeout` — the same API works on both HTTP/1.1 and HTTP/2.
 

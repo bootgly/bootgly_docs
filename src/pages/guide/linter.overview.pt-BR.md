@@ -426,7 +426,7 @@ uma propriedade Metadata gravável publicamente (restrinja com `private(set)`, `
 `readonly`). Em qual seção uma propriedade fica é julgamento seu — a regra só checa que a
 organização se mantém.
 
-## Relaxations
+## Relaxations :version="v1.6.0";
 
 A regra `relaxations` pega chamadas que relaxam um padrão de segurança sem um motivo registrado.
 Um parâmetro cujo valor fora do padrão enfraquece uma garantia padrão carrega o atributo

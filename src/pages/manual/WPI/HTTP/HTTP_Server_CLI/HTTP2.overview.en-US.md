@@ -205,7 +205,7 @@ The limits are those of HTTP/1.1, and a refusal is the answer of that one reques
 > Before v1.5.7 a multipart form over HTTP/2 reached the handler with empty `fields` and `files`,
 > its raw bytes in `$Request->input`.
 
-## Stream request bodies and full-duplex responses
+## Stream request bodies and full-duplex responses :version="v1.6.0";
 
 By default, Bootgly buffers each request body up to `Request\Configs(maxBodySize:)` before
 invoking your handler. Routes that accept large uploads, incremental ingestion, or full-duplex

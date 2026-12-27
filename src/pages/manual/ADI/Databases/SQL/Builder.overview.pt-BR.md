@@ -190,7 +190,7 @@ $Ada->compile()->SQL;    // SELECT "id", "name" FROM "users" WHERE "active" IS T
 $Latest->compile()->SQL; // SELECT "id", "name" FROM "users" WHERE "active" IS TRUE ORDER BY "id" DESC LIMIT 10
 ```
 
-### Reaproveite uma query compilada
+### Reaproveite uma query compilada :version="v1.6.0";
 
 O offset é um parâmetro, então toda página de uma lista é um só texto SQL, que o driver prepara uma
 vez. O `Query::slice()` retorna uma cópia de uma query compilada com outro offset, outra quantidade de

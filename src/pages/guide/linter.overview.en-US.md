@@ -421,7 +421,7 @@ Metadata property that is publicly writable (restrict it with `private(set)`, `p
 `readonly`). Which section a property belongs to is your judgement — the rule checks only that
 the layout keeps it.
 
-## Relaxations
+## Relaxations :version="v1.6.0";
 
 The `relaxations` rule catches calls that relax a security default without a recorded reason.
 A parameter whose non-default value weakens a default guarantee carries the

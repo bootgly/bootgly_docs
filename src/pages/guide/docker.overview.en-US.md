@@ -719,7 +719,7 @@ Swoole 6.3.2 does not compile on PHP 8.6. For `WITH_SWOOLE`, `WITH_HYPERF` and
 `WITH_LARAVEL_OCTANE`, name a framework image that you build on PHP 8.5, as the next section shows:
 `--build-arg BOOTGLY_FRAMEWORK_IMAGE=bootgly:php85`.
 
-## Go back to PHP 8.5
+## Go back to PHP 8.5 :version="v1.6.0";
 
 Since v1.6.0 the images carry PHP 8.6, where TCP, HTTP and WebSocket servers run on the
 [Poll](/manual/WPI/Events/Poll/overview/) event loop. The published tags have one PHP each, so for

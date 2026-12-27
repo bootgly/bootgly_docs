@@ -729,7 +729,7 @@ O Swoole 6.3.2 não compila no PHP 8.6. Para `WITH_SWOOLE`, `WITH_HYPERF` e `WIT
 aponte uma imagem do framework que você constrói no PHP 8.5, como a próxima seção mostra:
 `--build-arg BOOTGLY_FRAMEWORK_IMAGE=bootgly:php85`.
 
-## Volte para o PHP 8.5
+## Volte para o PHP 8.5 :version="v1.6.0";
 
 Desde a v1.6.0 as imagens trazem o PHP 8.6, em que os servidores TCP, HTTP e WebSocket rodam no event loop
 [Poll](/manual/WPI/Events/Poll/overview/). Cada tag publicada tem um só PHP, então para o 8.5 você

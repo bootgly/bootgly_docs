@@ -905,7 +905,7 @@ cast (string|Expression $expression): self
 Define a expressão `USING` do PostgreSQL, SQL raw escrito como está, e mantém a mudança de tipo.
 MySQL e SQLite a recusam.
 
-### Key
+### Key :version="v1.6.0";
 
 ```php
 __construct (string $table, Keys $Type, array $columns, null|string $name = null)
@@ -940,7 +940,7 @@ O nome da constraint: o que foi passado, `<tabela>_<colunas>_unique` (com pontos
 e encurtado depois de 63 bytes) para um `Keys::Unique` sem nome, ou `null` para um `Keys::Primary`
 sem nome.
 
-### Check
+### Check :version="v1.6.0";
 
 ```php
 __construct (string|Expression $expression, null|string $name = null)

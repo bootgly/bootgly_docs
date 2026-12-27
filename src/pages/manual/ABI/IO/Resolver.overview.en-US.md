@@ -63,7 +63,7 @@ asks:
    source, it is a plain DNS name and its AAAA records are asked. Without the file, macOS (which
    has none, and answers `*.local` over multicast DNS) skips the query; other systems ask it.
 
-## Classify an IP address
+## Classify an IP address :version="v1.6.0";
 
 `Resolver::classify()` maps an IP literal to its `Bootgly\ABI\IO\Resolver\Scopes` case — the
 shared outbound rule used by `OAuth\Remote` and `JWT\Remote` (`ACME_Client` keeps its own

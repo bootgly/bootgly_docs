@@ -23,6 +23,8 @@ keys: bootgly php framework documentation async http2 websocket server cli conso
   </div>
 </div>
 
+<d-block-release-pages />
+
 ## Start in One Command
 
 Install the Bootgly Kit starter template, initialize the platform submodules, and open the interactive project wizard:

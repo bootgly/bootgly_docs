@@ -203,7 +203,7 @@ Without `Resolution`, the HTTP client's own resolver dials every address the nam
 ports (on both standalone and deferred `Response:` transports). Without `resolveLiterals: true`
 (the default `false`), IP-literal URLs bypass `Resolution`.
 
-## Streaming and resuming event streams
+## Streaming and resuming event streams :version="v1.6.0";
 
 When a server answers a `POST` with `Content-Type: text/event-stream`, the transport feeds chunks
 incrementally into `Bootgly\WPI\Modules\HTTP\Client\SSE` as they arrive instead of buffering the

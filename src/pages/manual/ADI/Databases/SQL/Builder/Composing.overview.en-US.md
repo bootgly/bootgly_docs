@@ -137,7 +137,7 @@ SQLite, and MySQL, by default, reads `"created"` as the string `'created'`, not 
 writes `` `created` ``). Never build the text from user input: give its values apart, as below. An
 empty text throws `SQL expression cannot be empty.`
 
-### Bind the values of an expression
+### Bind the values of an expression :version="v1.6.0";
 
 The second argument of `Expression` is a list of values, and each `?` in the text takes the next one:
 

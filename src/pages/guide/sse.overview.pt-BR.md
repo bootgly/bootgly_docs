@@ -186,7 +186,7 @@ Fan-out entre workers (broadcast para streams mantidos por outros processos work
 não vem embutido — escale leituras com um worker por porta de streams, ou faça relay pelo
 seu próprio pub/sub por enquanto.
 
-## Transmita dentro de `defer()`
+## Transmita dentro de `defer()` :version="v1.6.0";
 
 Quando seus eventos vêm de uma fonte assíncrona — um stream de LLM/API upstream, um cursor
 de banco ou `$Response->sleep()` — use `$Response->SSE->stream()` dentro de

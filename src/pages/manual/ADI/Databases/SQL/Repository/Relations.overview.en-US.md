@@ -194,7 +194,7 @@ as an unmapped name. Load the next level through the repository of the related c
 posts a first load attached to `$Database->map(Post::class)->load()`, then await and `attach()`
 through that repository.
 
-## Ordered relations
+## Ordered relations :version="v1.6.0";
 
 Pass `order:` to `#[Relation]` to compile an `ORDER BY` clause into the relation's batch query.
 The order applies across every loading mode — eager, deferred, explicit `load()` and `lazy: true`

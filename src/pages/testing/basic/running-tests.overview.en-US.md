@@ -288,7 +288,7 @@ php bootgly test --parallel=4 --shard=1/4 --durations-in=durations.json
 - When `--durations-in=PATH` is supplied, the scheduler orders suites heaviest-first (LPT) and greedily assigns each suite to the shard with the lowest cumulative weight; unknown suites inherit the median known duration. If the input file does not exist yet (e.g. a cold CI cache), the runner warns on `stderr` and falls back to uniform round-robin sharding.
 - `--durations[=N]` prints the top `N` slowest suites (default `10`) in human mode; `--durations-out=PATH` writes the JSON timing ledger atomically.
 
-## Retry a flaky test
+## Retry a flaky test :version="v1.6.0";
 
 A test that fails now and then teaches everyone to ignore a red run. Bootgly can run what failed
 again, and it never calls the result a pass: a test that fails and then passes is **flaky**, and
@@ -420,7 +420,7 @@ Test files must remain free of static-analysis errors. Run PHPStan with the proj
 vendor/bin/phpstan analyse -c @/phpstan.neon
 ```
 
-## Tests that launch a server
+## Tests that launch a server :version="v1.6.0";
 
 A test that starts a server in another process has to choose its port first. `Ports::reserve()`
 gives one from outside the range the system hands out by itself, so nothing takes it before the

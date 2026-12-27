@@ -209,7 +209,7 @@ Os limites são os do HTTP/1.1, e uma recusa é a resposta daquela única requis
 > Antes da v1.5.7, um formulário multipart sobre HTTP/2 chegava ao handler com `fields` e `files`
 > vazios, e os seus bytes raw em `$Request->input`.
 
-## Streaming de corpos de requisição e respostas full-duplex
+## Streaming de corpos de requisição e respostas full-duplex :version="v1.6.0";
 
 Por padrão, o Bootgly bufferiza cada corpo de requisição até `Request\Configs(maxBodySize:)` antes
 de chamar o seu handler. Rotas que recebem uploads grandes, ingestão incremental ou trocas

@@ -288,7 +288,7 @@ php bootgly test --parallel=4 --shard=1/4 --durations-in=durations.json
 - Com `--durations-in=PATH`, o agendador ordena as suítes da mais pesada para a mais leve (LPT) e distribui cada uma ao shard com menor carga acumulada; suítes desconhecidas herdam a mediana das durações conhecidas. Se o arquivo ainda não existir (ex.: cache frio de CI), o runner avisa na `stderr` e usa distribuição uniforme.
 - `--durations[=N]` imprime as `N` suítes mais lentas (padrão `10`) em modo humano; `--durations-out=PATH` grava o arquivo JSON de tempos atomicamente.
 
-## Repetir um teste instável (flaky)
+## Repetir um teste instável (flaky) :version="v1.6.0";
 
 Um teste que falha de vez em quando ensina todo mundo a ignorar um run vermelho. O Bootgly consegue
 rodar de novo o que falhou, e nunca chama o resultado de aprovação: um teste que falha e depois passa
@@ -420,7 +420,7 @@ Arquivos de teste devem permanecer livres de erros de análise estática. Execut
 vendor/bin/phpstan analyse -c @/phpstan.neon
 ```
 
-## Testes que iniciam um servidor
+## Testes que iniciam um servidor :version="v1.6.0";
 
 Um teste que inicia um servidor em outro processo precisa escolher a porta antes. `Ports::reserve()`
 dá uma porta fora da faixa que o sistema distribui sozinho, então nada a ocupa antes do servidor, e

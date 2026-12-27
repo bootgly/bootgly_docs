@@ -159,7 +159,7 @@ $Request->cookies; // Array ( [cookie_name] => cookie_value )
 $Request->Body;
 ```
 
-### Corpos de requisição em streaming (`Body->read()`)
+### Corpos de requisição em streaming (`Body->read()`) :version="v1.6.0";
 
 Quando uma rota faz opt-in via `Router::route(..., stream: true)`, o HTTP/2 despacha a
 requisição nos `HEADERS` sem bufferizar o corpo antes. Leia os chunks dentro de `Response::defer()`
@@ -739,7 +739,7 @@ Com o handler Cache ou Database, `Session::$lifetime` também é o TTL de cada r
 
 Um valor que você atribui vence. O `php.ini` — `session.gc_maxlifetime`, `session.gc_probability`/`session.gc_divisor` e os parâmetros do cookie — preenche só os statics que ainda estão no padrão declarado, então uma política escrita no boot nunca é substituída quando a primeira sessão inicializa; com um `php.ini` intocado isso faz o cookie ser de sessão do navegador e adota a chance de GC do PHP. `$secure`, `$httpOnly` e `$sameSite` nunca são lidos do `php.ini`. Um static atribuído depois da primeira sessão vale no próximo cookie ou purga.
 
-### Sessões em banco de dados
+### Sessões em banco de dados :version="v1.6.0";
 
 Para compartilhar sessões entre vários hosts usando o banco SQL existente (PostgreSQL, MySQL 5.7/8.4 ou SQLite), gere a migração portável da tabela `bootgly_sessions` e aponte `Session\Handler` para `Handlers\Database` antes de o servidor subir:
 

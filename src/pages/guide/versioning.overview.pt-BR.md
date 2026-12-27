@@ -43,7 +43,7 @@ Leia as notas na [release do GitHub](https://github.com/bootgly/bootgly/releases
 changelog — e aja sobre qualquer aviso de descontinuação que elas tragam. Uma plataforma baseada
 no kit atualiza o framework pinado com `bootgly kit upgrade`.
 
-### Atualizando para a v1.6.0
+### Atualizando para a v1.6.0 :version="v1.6.0";
 
 - **Imagem base Docker (`php:8.6-nts-bookworm`)**: Tanto `bootgly/bootgly` quanto `bootgly/bootgly.kit` passam a usar PHP 8.6 NTS por padrão, com o loop nativo `Io\Poll` (`epoll`) e `opcache.jit=1054` ativos. Passe `--build-arg PHP_IMAGE=php:8.5-cli-bookworm` para voltar ao PHP 8.5; imagens customizadas que compilam extensões nativas precisam compilá-las contra o PHP 8.6 NTS. A compatibilidade no host continua PHP 8.5+. Veja [Docker — Volte para o PHP 8.5](/guide/docker/overview/#volte-para-o-php-85).
 - **Requisito de `ext-shmop`**: `Cache\Drivers\Shared` (e componentes apoiados nele, como `RateLimit` e `Router\MCP`) agora armazenam bytes crus em `ext-shmop` decodificados sob uma allow-list explícita em vez da serialização de `ext-sysvshm`. Garanta que `ext-shmop` esteja habilitada na instalação do PHP; segmentos de memória compartilhada da `v1.5` nunca são sobrescritos no lugar.

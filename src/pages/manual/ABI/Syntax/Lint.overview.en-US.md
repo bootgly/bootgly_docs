@@ -352,7 +352,7 @@ enum Rules: string
 (`'spacing'`), `Casing` (`'casing'`), `Sections` (`'sections'`) and `Relaxations`
 (`'relaxations'`).
 
-### Relaxation
+### Relaxation :version="v1.6.0";
 
 ```php
 #[Attribute(Attribute::TARGET_PARAMETER)]
@@ -363,7 +363,7 @@ new Relaxation (string $description = '')
 optional `$description` is read-only (`$Relaxation->description`) and shown in `Rules::Relaxations`
 diagnostics.
 
-### Relaxations
+### Relaxations :version="v1.6.0";
 
 ```php
 new Relaxations (null|Index $Index = null)

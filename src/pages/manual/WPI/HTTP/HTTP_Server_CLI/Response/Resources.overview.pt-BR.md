@@ -49,7 +49,7 @@ return $Response->View->render('welcome', [
 
 > **Nomes de view** são restritos a `[A-Za-z0-9_/-]` — um segmento `..` ou `.`, uma `/` inicial ou um byte nulo são rejeitados com `403`. Use um nome simples (opcionalmente com `/` para subdiretórios), sem o sufixo `.template.php`.
 
-## Respostas em stream (`$Response->Stream`)
+## Respostas em stream (`$Response->Stream`) :version="v1.6.0";
 
 Use `$Response->Stream` dentro de `$Response->defer()` para enviar corpos chunked ou feeds
 NDJSON de forma incremental sobre HTTP/1.1 (`Transfer-Encoding: chunked`) e HTTP/2 (frames
@@ -336,7 +336,7 @@ locks dentro de `transact()`, cuja conexão é reservada. Variáveis de sessão 
 retirado espera por ele; se expirar, o que ela já enviou ainda pode rodar no servidor, então o
 resultado dela é desconhecido.
 
-## Aguardar fora do defer()
+## Aguardar fora do defer() :version="v1.6.0";
 
 `Database` e `KV` aguardam em dois modos, e o lugar onde o código roda escolhe um deles.
 

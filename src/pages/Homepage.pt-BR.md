@@ -23,6 +23,8 @@ keys: bootgly php framework documentação assíncrono http2 websocket servidor 
   </div>
 </div>
 
+<d-block-release-pages />
+
 ## Comece em Um Comando
 
 Instale o template inicial Bootgly Kit, inicialize os submódulos da plataforma e abra o wizard interativo de projetos:
