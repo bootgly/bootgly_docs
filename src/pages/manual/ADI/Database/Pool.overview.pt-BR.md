@@ -468,25 +468,20 @@ vaga acontece depois dessa checagem.
 
 Um servidor encerra sessões paradas: um restart, um timeout de inatividade (`wait_timeout` no MySQL
 e no MariaDB, `idle_session_timeout` no PostgreSQL, `timeout` no Redis), um kill do administrador.
-Antes de emprestar uma conexão que está idle há mais de meio segundo, o pool pergunta ao driver se o
+Antes de emprestar qualquer conexão idle, o pool pergunta ao driver se o
 servidor ainda mantém a sessão aberta (`Driver::probe()`). Uma sessão encerrada é derrubada e a
 operação vai para outra conexão idle ou para uma nova: nada tinha sido enviado por ela, então nada é
 repetido e nada pode rodar duas vezes. Mensagens que uma sessão saudável recebe enquanto está idle —
 um `NOTIFY` do PostgreSQL, um push do Redis — não a encerram.
 
 A checagem lê o socket sem esperar, pega uma quantidade limitada do que espera ali e custa de um a
-dois microssegundos em uma sessão silenciosa. Uma conexão usada no último meio segundo é emprestada
-sem ela, então um pool ocupado não paga por isso. Se o servidor fecha uma
-conexão assim, a operação que a recebe falha, como falha uma que já estava em voo. O pool descarta a
-conexão junto com essa falha, também quando o servidor diz o motivo antes de fechar — um `FATAL` do
-PostgreSQL, um `4031` do MySQL —, e então checa todas as outras idle antes de emprestá-las, por mais
-recente que tenha sido o uso. Um statement dentro de uma transação sempre falha junto com a sessão: ele não pode
-passar para outra.
+dois microssegundos em uma sessão silenciosa, evitando falhas em rajada mesmo quando o servidor fecha
+conexões milissegundos após a última consulta. Um statement dentro de uma transação sempre falha
+junto com a sessão: ele não pode passar para outra.
 
 Uma sessão idle que ainda deve a resposta de um statement retirado (veja
 [Sessões mantidas](#sessões-mantidas)) só conta como encerrada quando o servidor a fechou e não
-deixou nada para ler. Enquanto é preterida por uma limpa, ela é checada no máximo uma vez a cada
-meio segundo.
+deixou nada para ler.
 
 Uma operação que outro chamador já tinha enviado em uma sessão encerrada falha como em qualquer
 conexão perdida, com `Redis socket closed.` ou os equivalentes do MySQL e do PostgreSQL. Uma conexão

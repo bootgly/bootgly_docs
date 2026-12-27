@@ -72,8 +72,8 @@ yield $Router->route('/queue', function (Request $Request, Response $Response) {
 
 The worker is a **separate process** from the server. Address your project by name so the CLI
 **mounts** the project environment (`BOOTGLY_PROJECT`, `Bootgly\ABI\Context`, configs, Composer
-autoloader, and per-project queue isolation under `projects/<Name>/storage/queues/` (ignoring
-`BOOTGLY_STORAGE_DIR`) or `<scope>:queue:<name>` on Redis) without starting the HTTP server:
+autoloader, and per-project queue isolation under `projects/<Name>/storage/queues/` (or `<BOOTGLY_STORAGE_DIR>/projects/<slug>/...` when
+`BOOTGLY_STORAGE_DIR` is set in the environment) or `<scope>:queue:<name>` on Redis) without starting the HTTP server:
 
 ```bash
 bootgly project App queue run emails                    # drains the 'emails' queue until SIGTERM/SIGINT

@@ -39,7 +39,7 @@ a trava é destruído no processo que a adquiriu, `__destruct()` libera o lock a
 (filhos criados por fork nunca liberam o lock do pai).
 
 Quando um projeto está montado (`Project::mount()`), o `path` padrão isola por projeto em
-`projects/<Name>/storage/locks/` (ignorando `BOOTGLY_STORAGE_DIR`; `storage/locks/` quando
+`projects/<Name>/storage/locks/` (ou `<BOOTGLY_STORAGE_DIR>/projects/<slug>/...` quando `BOOTGLY_STORAGE_DIR` é definida no ambiente; `storage/locks/` quando
 desmontado), e `prefix` usa `Context::qualify('')` por padrão.
 
 ## Advisory locks no banco entre múltiplos hosts

@@ -39,7 +39,7 @@ destroyed in the process that acquired it, `__destruct()` releases the lock auto
 (forked children never release a parent's lock).
 
 When a project is mounted (`Project::mount()`), the default `path` isolates per project under
-`projects/<Name>/storage/locks/` (ignoring `BOOTGLY_STORAGE_DIR`; `storage/locks/` when
+`projects/<Name>/storage/locks/` (or `<BOOTGLY_STORAGE_DIR>/projects/<slug>/...` when `BOOTGLY_STORAGE_DIR` is set in the environment; `storage/locks/` when
 unmounted), and `prefix` defaults to `Context::qualify('')`.
 
 ## Database advisory locks across hosts

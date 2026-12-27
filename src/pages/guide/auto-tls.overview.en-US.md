@@ -35,7 +35,7 @@ That is the whole setup. The same Configs still accepts the raw SSL context arra
 3. The issued certificate is installed and **hot-swapped** into every live worker — new TLS handshakes present the real certificate, without a restart.
 4. A supervision tick in the master **renews automatically** (~30 days before expiry, checked every 12h, lock-guarded), hot-swapping again on success.
 
-If the CA is unreachable, the server keeps serving on its current certificate and retries with backoff (60s → 5m → 15m → 1h → 6h). Issuance failures never take the server down.
+If the CA is unreachable, the server keeps serving on its current certificate and retries with backoff (60s → 5m → 15m → 1h → 6h). The schedule (`attempts`, `retry`, `error`) is persisted in `order.json` inside the certificate store: both the failure log and any server restarted while waiting log the next retry time (UTC) and the last error. To force an immediate retry after fixing an outage, delete `order.json`. Issuance failures never take the server down.
 
 **Startup is a barrier.** The server does not advertise itself as started until *every* worker has bound its socket, activated the certificate and acknowledged it. A worker that cannot activate its credential refuses traffic and exits, and the launcher reports the failure with a non-zero exit — you never get a half-started server silently listening with the wrong identity.
 
@@ -54,6 +54,27 @@ Challenges::configure('/path/to/projects/<Name>/storage/security/tls/challenges/
 
   With it set, that instance answers `/.well-known/acme-challenge/` before any middleware or route — nothing you configure can break a validation.
 - **Another server (nginx, etc.) on port 80** — proxy `/.well-known/acme-challenge/` to this host; Auto-TLS logs a notice and keeps working through the proxy.
+
+### Behind a mapped port or TCP proxy (`publicPort`) :version="v1.6.0";
+
+By default, the port-80 helper redirects plain HTTP requests (`308`) to the port the Auto-TLS listener binds. When Bootgly listens on an internal port behind Docker port mapping (`-p 443:8443`), NAT, or a TCP pass-through balancer, pass `publicPort:` so browsers are redirected to the external port instead (`443` is omitted from the URL):
+
+```php
+$Server->configure(
+   new ServerConfigs(
+      host: '0.0.0.0',
+      port: 8443,
+      workers: 8,
+      AutoTLS: new AutoTLS(
+         domains: ['example.com'],
+         email: 'admin@example.com',
+         publicPort: 443
+      )
+   )
+);
+```
+
+Requests to `http://example.com/path` then receive `308` with `Location: https://example.com/path` (or `https://example.com:9443/path` when `publicPort: 9443`).
 
 ### Privileged ports without root
 
@@ -80,7 +101,9 @@ A swap only counts as applied once **every live worker acknowledges the exact ce
 bootgly project reload   # SIGUSR2 — graceful re-exec, re-reads the secure config
 ```
 
-**Full-disk and unwritable-store resilience (since v1.6.0).** If the certificate store, swap directory, or temporary directory becomes unwritable (full disk, read-only mount, exhausted inodes, or full `TMPDIR`) while the server already holds a valid certificate, Auto-TLS degrades instead of crashing or downgrading a CA-issued certificate back to the self-signed bootstrap: startup and reloads verify worker activation via an internal beacon, log the failing path once, suppress `SIGUSR2` fallback loops, and keep an in-memory certifier backoff ladder (`60 s → 5 m → 15 m → 1 h → 6 h`) whenever `order.json` cannot be persisted. `reload()` pre-seals active TLS credentials before draining workers so a full `TMPDIR` aborts the reload cleanly without dropping traffic, and workers converge automatically on the 15-second manifest watch once storage becomes writable again.
+**Full-disk and unwritable-store resilience (since v1.6.0).** If the certificate store, swap directory, or temporary directory becomes unwritable (full disk, read-only mount, exhausted inodes, or full `TMPDIR`) while the server already holds a valid certificate, Auto-TLS degrades instead of crashing or downgrading a CA-issued certificate back to the self-signed bootstrap: startup and reloads verify worker activation via an internal beacon, log the failing path once, suppress `SIGUSR2` fallback loops, and keep an in-memory certifier backoff ladder (`60 s → 5 m → 15 m → 1 h → 6 h`) whenever `order.json` cannot be persisted. When `TMPDIR` is full or unwritable, bootstrap generation, sealed credential copies, and reload handoff fall back to `/dev/shm` automatically (and report every tried directory if all fail). If `/tmp` cleanup removes the master's sealed copy while the server is running, `reload()` recovers the credential from its open file handles instead of aborting, and cleans up the previous master's private copies after the reload settles.
+
+**Resuming interrupted issuances (since v1.6.0).** Before calling ACME `finalize`, the certifier persists the pending order URL (`pending.json`) and its private key (`pending.key.pem`, mode `0600`) inside the identity-named certificate store. If a `reload`, stop/restart, or polling timeout interrupts issuance after `finalize`, the next attempt resumes the existing order and installs the issued certificate instead of placing a duplicate order against the CA's rate limits.
 
 ## Staging and local testing
 
@@ -119,7 +142,7 @@ The repository ships this exact scenario as an opt-in suite: `BOOTGLY_ACME_E2E=1
 ## Storage
 
 By default, mounted projects isolate ACME state under `projects/<Name>/storage/security/tls/`
-(`Context::locate('security/tls/')`, always ignoring `BOOTGLY_STORAGE_DIR`; `storage/security/tls/`
+(`Context::locate('security/tls/')` — or `<BOOTGLY_STORAGE_DIR>/projects/<slug>/...` when `BOOTGLY_STORAGE_DIR` is set in the environment; `storage/security/tls/`
 when unmounted, overridable via `path:`), plain PEM guarded by file permissions — inspectable with
 `openssl x509` and portable to other tooling:
 
@@ -130,6 +153,9 @@ projects/<Name>/storage/security/tls/   (or storage/security/tls/ when unmounted
 ├── certificates/{domain}-{id128}/  ← one store per configuration identity
 │   ├── bootstrap.pem               ← temporary self-signed (with the SAN set)
 │   ├── current.json                ← atomic manifest (the commit point)
+│   ├── order.json                  ← backoff schedule (attempts, retry, error)
+│   ├── pending.json                ← in-flight ACME order metadata (resumed after reload)
+│   ├── pending.key.pem             ← pending order private key (0600)
 │   └── {issued-ts}/                ← versioned: fullchain.pem, certificate.pem,
 │                                      chain.pem, key.pem (0600)
 ├── challenges/                     ← HTTP-01 tokens (shared across processes)
@@ -161,11 +187,12 @@ public function __construct (
    bool $verify = true,
    array $options = [],
    array $authorities = [],
-   bool $allowPrivate = false
+   bool $allowPrivate = false,
+   null|int $publicPort = null
 )
 ```
 
-Validates the whole configuration at construction (`InvalidArgumentException` on any invalid value — misconfiguration never reaches the CA). `domains` is the SAN set; `domains[0]` is the Common Name and names the certificate directory. `directory` overrides `staging`. `path` overrides the TLS storage base directory (defaults to `Context::locate('security/tls/')` — `projects/<Name>/storage/security/tls/` when a project is mounted, ignoring `BOOTGLY_STORAGE_DIR`, or `storage/security/tls/` when unmounted). `threshold` is the renew-when-fewer-days-remain trigger (1–89). `bits` sizes the RSA account and certificate keys (≥ 2048). `agreement` is the RFC 8555 Terms-of-Service agreement — configuring Auto-TLS implies it (the Caddy model), so it defaults to `true` and passing `false` throws. `port` is the HTTP-01 validation port the CA connects to. `verify` controls TLS peer verification toward the ACME directory. `challenges` overrides the HTTP-01 token spool directory — instances sharing one validation port must point at the same spool. `options` are extra SSL context options merged into the server socket context (explicit options win over managed values) — except the credential-selecting keys `local_cert`, `local_pk`, `passphrase` and `SNI_server_certs`, which are managed by Auto-TLS and rejected at construction: no accepted option can serve a certificate outside the validated, acknowledged generation. `authorities` lists extra `https://` origins (no path, query, credentials or fragment) trusted for CA-delegated ACME endpoints — the directory's own origin is always trusted. `allowPrivate` is the explicit opt-in for reaching a private or test CA (each origin still pins its first resolved IP).
+Validates the whole configuration at construction (`InvalidArgumentException` on any invalid value — misconfiguration never reaches the CA). `domains` is the SAN set; `domains[0]` is the Common Name and names the certificate directory. `directory` overrides `staging`. `path` overrides the TLS storage base directory (defaults to `Context::locate('security/tls/')` — `projects/<Name>/storage/security/tls/` when a project is mounted — or `<BOOTGLY_STORAGE_DIR>/projects/<slug>/...` when `BOOTGLY_STORAGE_DIR` is set in the environment — or `storage/security/tls/` when unmounted). `threshold` is the renew-when-fewer-days-remain trigger (1–89). `bits` sizes the RSA account and certificate keys (≥ 2048). `agreement` is the RFC 8555 Terms-of-Service agreement — configuring Auto-TLS implies it (the Caddy model), so it defaults to `true` and passing `false` throws. `port` is the HTTP-01 validation port the CA connects to. `verify` controls TLS peer verification toward the ACME directory. `challenges` overrides the HTTP-01 token spool directory — instances sharing one validation port must point at the same spool. `options` are extra SSL context options merged into the server socket context (explicit options win over managed values) — except the credential-selecting keys `local_cert`, `local_pk`, `passphrase` and `SNI_server_certs`, which are managed by Auto-TLS and rejected at construction: no accepted option can serve a certificate outside the validated, acknowledged generation. `authorities` lists extra `https://` origins (no path, query, credentials or fragment) trusted for CA-delegated ACME endpoints — the directory's own origin is always trusted. `allowPrivate` is the explicit opt-in for reaching a private or test CA (each origin still pins its first resolved IP). `publicPort` (`1`–`65535`, default `null`) overrides the HTTPS port advertised by the port-80 `308` redirect helper when the server sits behind port mapping, NAT, or a TCP pass-through proxy (`null` uses the listener's bound port; `443` is omitted from the URL).
 
 ```php
 public function check (): bool
@@ -183,13 +210,19 @@ Ensures a servable certificate exists: reuses the current one while unexpired, e
 public function renew (): bool
 ```
 
-Threshold-, lock- and backoff-guarded issuance: registers the account when needed, orders, installs. Returns `true` when a new certificate was installed (the hot-swap signal), `false` when nothing was due or another process holds the renewal lock. Failures record the backoff and are rethrown as `Exceptioning` (the ACME exception marker).
+Threshold-, lock- and backoff-guarded issuance: registers the account when needed, orders, installs. Returns `true` when a new certificate was installed (the hot-swap signal), `false` when nothing was due, issuance is waiting inside its recorded backoff window, or another process holds the renewal lock. Failures record the backoff and are rethrown as `Exceptioning` (the ACME exception marker).
 
 ```php
-public private(set) array $context
+public array $context
 ```
 
 The SSL stream-context options for the server socket — the installed certificate when committed, else the bootstrap. Never cached: the underlying manifest changes under a live server.
+
+```php
+public array $backoff
+```
+
+Read-only snapshot of the persisted issuance backoff schedule from `order.json`: `['attempts' => int, 'retry' => int, 'error' => string]` (zeros and empty string when no backoff is active).
 
 ### HTTP Server
 
@@ -210,7 +243,7 @@ new Bootgly\WPI\Nodes\HTTP_Server_CLI\Configs(
 )
 ```
 
-`AutoTLS` hands the certificate lifecycle to the server (bootstrap, background issuance, hot swap, renewal); `secure` keeps the raw SSL context array. They are mutually exclusive — one certificate source, never two — and passing both throws `InvalidArgumentException`. In both forms the server socket never requests a **client** certificate: `verify_peer` and `verify_peer_name` default to `false` server-side (PHP's inherited `true` would make browsers prompt for mTLS). Enable mTLS deliberately via the AutoTLS `options: ['verify_peer' => true, 'cafile' => ...]` — explicit options always win. Named arguments only: the Configs constructor's first slot is the `Bootgly\ABI\Argument` guard, so a positional call raises a `TypeError`.
+`AutoTLS` hands the certificate lifecycle to the server (bootstrap, background issuance, hot swap, renewal); `secure` keeps the raw SSL context array. They are mutually exclusive — one certificate source, never two — and passing both throws `InvalidArgumentException`. In both forms the server socket never requests a **client** certificate: `verify_peer` and `verify_peer_name` default to `false` server-side (PHP's inherited `true` would make browsers prompt for mTLS). Enable mTLS deliberately via the AutoTLS `options: ['verify_peer' => true, 'cafile' => ...]` (or `capath` / `peer_fingerprint` with `verify_peer => true`) — explicit options always win and are probed with the real server SSL context across TLS 1.2 and TLS 1.3 during activation. Named arguments only: the Configs constructor's first slot is the `Bootgly\ABI\Argument` guard, so a positional call raises a `TypeError`.
 
 ```php
 public function swap (array $secure): bool

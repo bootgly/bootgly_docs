@@ -384,20 +384,18 @@ os mesmos tipos PHP:
   `TINYINT(1)`, incluído. Um `BIGINT UNSIGNED` acima de `PHP_INT_MAX` é uma string decimal exata
   (veja
   **[Chaves maiores que um int do PHP](/manual/ADI/Databases/SQL/Drivers/overview/#chaves-maiores-que-um-int-do-php)**).
-- `FLOAT` e `DOUBLE` são `float`. Um `FLOAT` guarda precisão simples, que só o protocolo de texto
-  arredonda de volta: `1.1` é lido como `1.1` sem parâmetros e como `1.100000023841858` com eles — um
-  `limit()` ou um `skip()` também é um parâmetro.
-  Use `DOUBLE` onde você compara floats.
+- `FLOAT` e `DOUBLE` são `float`. Ambos os protocolos respeitam o metadado `decimals` da coluna,
+  então `FLOAT` (precisão simples, 6 dígitos significativos) e `FLOAT(M,D)` arredondam da mesma
+  forma com ou sem parâmetros. Use `DOUBLE` onde precisar de dupla precisão.
 - `DECIMAL` é string, e também toda expressão desse tipo: `SUM()` sobre uma coluna `INT`, `AVG()` e
   um literal como `1.5`.
 - `DATE`, `DATETIME` e `TIMESTAMP` são `DateTimeImmutable` no fuso padrão do PHP, montados a partir
   do horário de relógio que o servidor envia — para um `TIMESTAMP`, no `time_zone` da sessão. Datas
-  zero continuam strings, que mudam com o protocolo: um `DATE` zero é lido como `'0000-00-00'` sem
-  parâmetros e como `'0000-00-00 00:00:00'` com eles.
+  zero continuam strings nos dois protocolos: `'0000-00-00'` para `DATE` e `'0000-00-00 00:00:00'`
+  (com `.000…` acompanhando a precisão fracionária da coluna) para `DATETIME` e `TIMESTAMP`.
 - `TIME` é string, já que guarda uma duração que pode passar de 24 horas ou ser negativa:
-  `'-838:59:59'`. A fração dele depende do protocolo: sem parâmetros ela tem os dígitos da coluna,
-  e com eles seis dígitos, ou nenhum quando é zero — `09:30:00.5` em uma coluna `TIME(1)` é lido
-  como `'09:30:00.5'` sem parâmetros e como `'09:30:00.500000'` com eles.
+  `'-838:59:59'`. Ambos os protocolos formatam frações de segundo conforme a precisão declarada na
+  coluna — `09:30:00.5` em uma coluna `TIME(1)` é lido como `'09:30:00.5'` com ou sem parâmetros.
 - `BIT`, `BLOB` e `VARBINARY` são strings de bytes raw — `b'101'` é lido de volta como `"\x05"` —,
   e `JSON`, `ENUM` e `SET` são strings.
 

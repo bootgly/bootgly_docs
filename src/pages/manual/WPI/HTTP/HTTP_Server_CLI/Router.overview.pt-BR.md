@@ -234,9 +234,9 @@ yield $Router->route('/pagina/:*', function () use ($Router) {
 
 ## Rotas Catch-All
 
-### Catch-all genérico (fallback 404)
+### Catch-all genérico (fallback 404) :updated="v1.6.0";
 
-Corresponde a qualquer URL que não foi correspondida pelas rotas anteriores:
+Quando um Router possui ao menos uma rota, nenhuma rota casa com a requisição e o handler deixa `$Response` intacto, o servidor responde automaticamente com `404` passando pelos middlewares registrados via `$Router->intercept()` no escopo raiz (um handler `void` que pretenda devolver um `200` vazio explícito junto a rotas registradas deve retornar `$Response` ou chamar `$Response->send()` / `$Response->end()`). Registre uma rota `/*` quando quiser personalizar o corpo ou os cabeçalhos da resposta 404:
 
 ```php
 yield $Router->route('/*', function ($Request, $Response) {
@@ -581,6 +581,12 @@ public bool $populated { get; }
 ```
 
 Se este Router já possui rotas registradas ou grupos pendentes (ou está aquecido), permitindo que `HTTP_Server_CLI` faça auto-wiring e auto-warm de registros diretos `$Router->route(...)` antes da primeira conexão.
+
+```php
+public function miss (Request $Request, Response $Response): Response
+```
+
+Responde uma requisição sem rota correspondente em um Router aquecido e ativo com um `404` vazio passando pelos middlewares interceptados no escopo raiz. Devolve `$Response` inalterado quando o Router não possui rotas ou está pausado.
 
 ```php
 warm (null|Generator $Routes = null) : void

@@ -14,10 +14,22 @@ use Bootgly\WPI\Nodes\HTTP_Server_CLI\Request;
 $Request->address; // '127.0.0.1'
 ```
 
-`port`: O número da porta por onde a requisição foi transmitida.
+`port`: O número da porta do cliente remoto que abriu a conexão.
 
 ```php
-$Request->port; // '52252'
+$Request->port; // 52252
+```
+
+`serverPort` :version="v1.6.0";: A porta local do listener do servidor que aceitou a conexão (`0` em requisições sintéticas sem socket). Derivada do socket que aceitou a conexão — nunca do cabeçalho `Host` enviado pelo cliente — para que handlers com múltiplos listeners distingam portas públicas e internas com segurança tanto em HTTP/1.1 quanto em HTTP/2.
+
+```php
+$Request->serverPort; // 8080
+```
+
+`listener` :version="v1.6.0";: O índice (iniciando em `0`) do listener que aceitou a conexão (`0` = listener primário em `Configs`, `1+` = entradas de `Configs::$Listeners` na ordem). Somente leitura fora de `Request`.
+
+```php
+$Request->listener; // 0
 ```
 
 `scheme`: O esquema de protocolo, seja `http` ou `https`.
@@ -227,8 +239,11 @@ $Request->fields; // Array ( [field_name] => field_value )
 
 `files`: Um array associativo de arquivos enviados através da requisição. Substitui a
 superglobal legada `$_FILES`, e cada registro carrega as mesmas chaves: `name` (o nome
-de arquivo sanitizado), `type`, `size`, `error` (uma constante `UPLOAD_ERR_*`) e
-`tmp_name` (o arquivo temporário que o decoder de streaming escreveu em disco).
+de arquivo sanitizado — preservando letras UTF-8 válidas e marcas combinantes como
+acentos enquanto remove travessia de diretório, pontos iniciais, bytes de controle e
+símbolos inseguros, recorrendo a ASCII quando o nome não é UTF-8 válido), `type`, `size`,
+`error` (uma constante `UPLOAD_ERR_*`) e `tmp_name` (o arquivo temporário que o decoder
+de streaming escreveu em disco).
 
 ```php
 $Request->files; // Array ( [file_name] => file_attributes )
@@ -238,7 +253,7 @@ $Request->files; // Array ( [file_name] => file_attributes )
 dica, nunca uma prova: qualquer coisa pode se declarar `image/png`. Para aceitar um arquivo pelo que ele
 realmente é, valide-o com a [regra `MIME`](/manual/ADI/Validators/overview/#mime), que
 inspeciona os bytes. `tmp_name` fica em `Context::upload()` — `projects/<Name>/storage/temp/files/downloaded/`
-quando um projeto está montado (sempre ignorando `BOOTGLY_STORAGE_DIR`), ou `BOOTGLY_UPLOADS_DIR` (`BOOTGLY_STORAGE_DIR . 'temp/files/downloaded/'`)
+quando um projeto está montado (ou `<BOOTGLY_STORAGE_DIR>/projects/<slug>/...` quando `BOOTGLY_STORAGE_DIR` é definida no ambiente), ou `BOOTGLY_UPLOADS_DIR` (`BOOTGLY_STORAGE_DIR . 'temp/files/downloaded/'`)
 fora de projeto — uma pasta que pertence ao servidor daquele projeto (subir outro projeto limpa
 apenas o próprio diretório de staging): persista o upload com `store()`
 antes de a requisição terminar. Numa inicialização como root com um `user` de runtime, o servidor
@@ -247,7 +262,12 @@ entrega essa pasta ao `user` antes do fork dos workers, ou diz por que não cons
 
 O bloco de cabeçalhos de cada part é interpretado pela gramática multipart (RFC 7578): os
 parâmetros do `Content-Disposition` podem vir em qualquer ordem, com ou sem aspas, com ou sem
-espaço depois de `:` e `;`, e o `Content-Type` pode vir antes ou depois dele. Uma part que
+espaço depois de `:` e `;`, e o `Content-Type` pode vir antes ou depois dele. A lista de
+parâmetros do cabeçalho `Content-Type: multipart/form-data` segue rigorosamente a RFC 9110 §5.6.6
+e a RFC 2046 §5.1.1: `boundary` é reconhecido sem distinção de maiúsculas/minúsculas em qualquer
+posição (com ou sem aspas, aceitando espaços internos quando entre aspas), enquanto aspas não
+fechadas ou avulsas, parâmetros `boundary` duplicados, espaços finais e parâmetros malformados
+são recusados com **`400 Bad Request`**. Uma part que
 quebra a gramática transforma a requisição inteira em **`400 Bad Request`**, antes de qualquer
 arquivo temporário ser escrito para ela:
 
@@ -698,7 +718,7 @@ Request::$maxRanges = 0;
 `Session`: o objeto de sessão, inicializado sob demanda e persistido pelo handler configurado (baseado em cache, driver `file` por padrão).
 
 Por padrão, projetos montados isolam seu armazenamento de sessões sob `projects/<Name>/storage/sessions/`
-(`Context::locate('sessions')`, sempre ignorando `BOOTGLY_STORAGE_DIR`) — registros em `sessions/cache` ao lado da chave de sessão
+(`Context::locate('sessions')` — ou `<BOOTGLY_STORAGE_DIR>/projects/<slug>/...` quando `BOOTGLY_STORAGE_DIR` é definida no ambiente) — registros em `sessions/cache` ao lado da chave de sessão
 `sessions/.cache.key` (ou `sessions/.secret` no handler File), com o contexto HMAC e qualquer
 segmento SysV padrão derivados de `Context::identify()` para que projetos no mesmo kit nunca
 compartilhem chaves nem registros de sessão. Fora de um projeto montado os caminhos resolvem para

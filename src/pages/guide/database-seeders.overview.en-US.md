@@ -98,7 +98,7 @@ bootgly project <name> seed list       # also what `seed` alone does
 │ Parameters   ["frank.davis@test.org","Frank Davis"]                │
 └────────────────────────────────────────────────────────────────────┘
 
- ATTENTION  Dry run only; no seeder SQL was executed.
+ ATTENTION  Dry run only; seeder closures ran, returned SQL was not executed.
 ```
 
 When the database dialect supports transactions — PostgreSQL and SQLite — the queries a seeder

@@ -37,14 +37,20 @@ reload
 ## What happens on reload
 
 1. The master receives the reload signal (`SIGUSR2`).
-2. Each worker stops accepting new connections, closes the ones nobody is using, **finishes its
+2. **Preflight check (since v1.6.0).** Before draining any worker or stopping the Auto-TLS
+   certifier, the master boots the new image on disk inside an isolated, read-only child process up
+   to `Server::start()` (bounded to 10 seconds). This validates PHP syntax, configuration, duplicate
+   listeners, and static `secure:` TLS certificate/key files without binding ports or firing
+   `Project.Shutdown`. If preflight fails, the reload is aborted with a logged reason while the
+   running server keeps serving uninterrupted.
+3. Each worker stops accepting new connections, closes the ones nobody is using, **finishes its
    in-flight requests** (graceful drain), then exits. After `drainTimeout` seconds (default `30`)
    it leaves with whatever is still open, and one that is stuck is force-stopped.
-3. The master replaces its own process image with a fresh one (`pcntl_exec`) using the command it
+4. The master replaces its own process image with a fresh one (`pcntl_exec`) using the command it
    was launched with, its PHP options (`-d`, `-c`, `-n`) included. Because the process image is
    replaced, PHP re-parses every file from disk — this is why classes reload, which an in-place
    reboot cannot do — and reads `php.ini` again.
-4. The fresh master takes over the listening sockets of the old one, applies the configuration as it
+5. The fresh master takes over the listening sockets of the old one, applies the configuration as it
    is now, and forks new workers running the new code.
 
 The master PID never changes, so PID files, `project status` and any supervisor stay valid.
@@ -67,9 +73,10 @@ server:
 | `user` or `group` | **Restart.** A server that dropped its privileges cannot take another identity: it goes on with the one it has, and logs a warning on every reload while the configuration asks for another |
 | PHP options of the launch command (`-d`) and its environment variables | **Restart**: the reload keeps those of the launch |
 
-An additional listener that cannot be bound is left out, and the others answer. The server says so with a
-critical record: `Reloaded without the listener 0.0.0.0:8443: it could not be bound.` An Auto-TLS that only
-this listener uses pauses with it.
+An additional listener that cannot be bound — including a port already held by another Bootgly server,
+probed exclusively without `SO_REUSEPORT` since v1.6.0 — is left out, and the others answer. The server says
+so with a critical record: `Reloaded without the listener 0.0.0.0:8443: it could not be bound.` An Auto-TLS
+that only this listener uses pauses with it.
 
 The next reload tries the address again. After you change an address, read the log or ask the new
 address before you point clients at it: `project reload` reports that the signal was sent, not what came
@@ -176,9 +183,14 @@ cold start.
   to `drainTimeout`.
 - **A client that opens a TLS port and says nothing** — a TCP connection that never starts its
   handshake — holds the reload until `TCP_Server_CLI::$handshakeTimeout` (10 seconds) closes it.
-- **A version that does not boot.** A syntax error, a missing class or a configuration that throws ends
-  the server: the new code runs for the first time after the old workers left. Try the version — its
-  configuration too — before you reload a live server into it.
+- **Preflight scope and double boot.** Since v1.6.0, a syntax error, a missing class, a throwing
+  configuration, a duplicate listener, a premature `die()`/`exit()`, or a missing/unreadable static
+  TLS certificate/key file aborts the reload in preflight while the running server stays up. Keep two
+  tradeoffs in mind: (1) boot code that runs before `Server::start()` executes **twice** per reload
+  (once in preflight and once in the live re-exec), so keep boot-time initialization side-effect-free
+  or gate side effects outside `getenv('BOOTGLY_RELOAD_PREFLIGHT') !== false`; (2) preflight is
+  bounded to 10 seconds and cannot see code loaded lazily on the first request or files modified
+  between preflight and `pcntl_exec`.
 - **PHP options.** Since v1.5.6, a reload keeps the PHP options the server was launched with: those of
   `php -d … bootgly project <name> start`, and those the global `bootgly` command adds for OPcache and
   the JIT. A value set there wins over `php.ini`, so a new one needs a `restart`, which takes the options

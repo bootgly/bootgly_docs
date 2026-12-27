@@ -15,10 +15,12 @@ chunks, so even a multi-gigabyte file never lands whole in PHP memory.
 > `BOOTGLY_STORAGE_DIR` environment variable — validated at boot, see
 > **[Move the storage directory](/guide/docker/overview/#move-the-storage-directory)** — or
 > pre-define the constant in a launcher of your own. Inside a mounted project (`Bootgly\ABI\Context`),
-> the default **local** disk is **always** isolated under `projects/<Name>/storage/files`
-> (`Context::locate('files')`, ignoring `BOOTGLY_STORAGE_DIR` even in read-only containers; falling
-> back to `BOOTGLY_STORAGE_DIR` only when unmounted). HTTP uploads stream into `Context::upload()` —
-> `projects/<Name>/storage/temp/files/downloaded/` when mounted (ignoring `BOOTGLY_STORAGE_DIR`),
+> the default **local** disk is isolated under `projects/<Name>/storage/files`
+> (`Context::locate('files')`) by default, or under `<BOOTGLY_STORAGE_DIR>/projects/<slug>/files`
+> when `BOOTGLY_STORAGE_DIR` is explicitly set in the process environment (falling
+> back to `BOOTGLY_STORAGE_DIR` directly when unmounted). HTTP uploads stream into `Context::upload()` —
+> `projects/<Name>/storage/temp/files/downloaded/` (or `<BOOTGLY_STORAGE_DIR>/projects/<slug>/temp/files/downloaded/`
+> when `BOOTGLY_STORAGE_DIR` comes from the environment) when mounted,
 > or `BOOTGLY_UPLOADS_DIR` (`BOOTGLY_STORAGE_DIR . 'temp/files/downloaded/'`) when unmounted: each
 > server sweeps only its own staging directory at start, so booting one project never removes
 > another project's in-flight uploads (`BOOTGLY_UPLOADS_DIR` follows `BOOTGLY_STORAGE_DIR` and
@@ -42,7 +44,10 @@ never leave these folders writable by the group or by everyone, whatever the uma
 `0002`). What an earlier release created stays as it was: a request that uses the session answers
 `500`, and `project <Name> schedule run` does not start. Log files keep being written only where
 `storage/logs/` already exists. The message names every folder to correct and the command for each:
-on the terminal when a server starts in Daemon mode, and in the error itself otherwise. To correct
+on the terminal when a server starts in either Daemon or Foreground mode, and in the error itself otherwise.
+When an ancestor outside your control cannot be tightened (e.g. a shared group-writable parent you do not own),
+export `BOOTGLY_STORAGE_DIR` pointing at a safe directory owned by you or root (`0700`/`0755`) so mounted projects
+store runtime state under `<BOOTGLY_STORAGE_DIR>/projects/<slug>/` instead. To correct
 a kit at once, from its folder:
 
 ```bash :toolbar="true";
@@ -531,7 +536,8 @@ per Fiber).
   Built-in drivers are `local`, `memory` and `s3`.
 - **ABI component** — storage is an ABI resource, so the Local driver is blocking. Bootgly's
   internal runtime paths resolve through `Bootgly\ABI\Context::locate()` (`projects/<Name>/storage/`
-  for mounted projects, ignoring `BOOTGLY_STORAGE_DIR`, and `BOOTGLY_STORAGE_DIR` for global `pids/`
+  for mounted projects by default, or `<BOOTGLY_STORAGE_DIR>/projects/<slug>/` when `BOOTGLY_STORAGE_DIR`
+  is explicitly set in the environment; and `BOOTGLY_STORAGE_DIR` for global `pids/`
   and unmounted processes) rather than this facade, keeping hot, lock-based paths overhead-free.
 
 ## Next references

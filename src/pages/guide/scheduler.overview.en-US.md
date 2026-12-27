@@ -92,7 +92,7 @@ at most once per matching minute even if a tick lands after `:00`.
 
 Call `lock()` so a slow run can never overlap the next one. `Schedule\Lock` delegates to
 [`ACI\Locks\Drivers\File`](/guide/locks/overview/) and takes a non-blocking exclusive `flock` on
-`projects/<Name>/storage/schedule/<id>.lock` (ignoring `BOOTGLY_STORAGE_DIR`;
+`projects/<Name>/storage/schedule/<id>.lock` (or `<BOOTGLY_STORAGE_DIR>/projects/<slug>/...` when `BOOTGLY_STORAGE_DIR` is set in the environment;
 `storage/schedule/<id>.lock` when unmounted) before dispatching — preserving the exact v1.5 lock
 filename for rolling upgrades. If the lock is held, the run is skipped and a `Skipped` event
 (`'overlap'`) is emitted:
@@ -115,7 +115,7 @@ $Job->recover(Catchups::Once);   // run a single catch-up, then resume
 
 The worker calls `Schedule->recover(time())` once on startup. Last-run timestamps are
 persisted per job in `projects/<Name>/storage/schedule/state.json` when mounted
-(ignoring `BOOTGLY_STORAGE_DIR`; `storage/schedule/state.json` when unmounted), so two projects in the same kit using the
+(or `<BOOTGLY_STORAGE_DIR>/projects/<slug>/...` when `BOOTGLY_STORAGE_DIR` is set in the environment; `storage/schedule/state.json` when unmounted), so two projects in the same kit using the
 same job id (such as `cleanup`) never share locks or catch-up history.
 
 **Atomic, lock-safe state and corruption recovery.** Constructing `Schedule\State` is strictly
@@ -248,8 +248,9 @@ priorities, propagation).
 - **Lock & State** — `Schedule\Lock` (delegates to `ACI\Locks\Drivers\File`, per-job `flock`) and `Schedule\State` (locked,
   atomic JSON last-run map with `0600` POSIX-ACL sealing on `state.json.lock` and `.seal-<nonce>`,
   `state.json.bak` backup with `RuntimeException` on backup write failure, and corruption recovery),
-  both isolated under `projects/<Name>/storage/schedule/` when mounted (ignoring
-  `BOOTGLY_STORAGE_DIR`; `storage/schedule/` when unmounted) via
+  both isolated under `projects/<Name>/storage/schedule/` when mounted (or
+  `<BOOTGLY_STORAGE_DIR>/projects/<slug>/schedule/` when `BOOTGLY_STORAGE_DIR` is set in the
+  environment; `storage/schedule/` when unmounted) via
   `Bootgly\ABI\Context::locate('schedule/')`. Orchestrated by the engine, never by `Job`.
 - **CLI** — `ScheduleCommand` lives in the CLI layer, formats `list` output as `Y-m-d H:i:s` for
   6-field sub-minute jobs (`Y-m-d H:i` for 5-field jobs), wakes at the earliest due second on

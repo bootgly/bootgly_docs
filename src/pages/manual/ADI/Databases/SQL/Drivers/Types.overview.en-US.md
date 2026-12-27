@@ -374,20 +374,18 @@ the same PHP types:
 - `TINYINT`, `SMALLINT`, `MEDIUMINT`, `INT`, `BIGINT` and `YEAR` are `int` — `BOOLEAN`, a
   `TINYINT(1)`, included. A `BIGINT UNSIGNED` past `PHP_INT_MAX` is an exact decimal string (see
   **[Keys wider than a PHP int](/manual/ADI/Databases/SQL/Drivers/overview/#keys-wider-than-a-php-int)**).
-- `FLOAT` and `DOUBLE` are `float`. A `FLOAT` holds single precision, which only the text protocol
-  rounds back: `1.1` reads as `1.1` without parameters and as `1.100000023841858` with them — a
-  `limit()` or a `skip()` is a parameter too. Use
-  `DOUBLE` where you compare floats.
+- `FLOAT` and `DOUBLE` are `float`. Both protocols honor the column's `decimals` metadata, so
+  `FLOAT` (single precision, 6 significant digits) and fixed `FLOAT(M,D)` round identically with or
+  without parameters. Use `DOUBLE` where you need double precision.
 - `DECIMAL` is a string, and so is every expression of that type: `SUM()` over an `INT` column,
   `AVG()` and a literal such as `1.5`.
 - `DATE`, `DATETIME` and `TIMESTAMP` are `DateTimeImmutable` in PHP's default time zone, built from
   the wall-clock time the server sends — for a `TIMESTAMP`, in the session's `time_zone`. Zero
-  dates stay strings, which differ by protocol: a zero `DATE` reads as `'0000-00-00'` without
-  parameters and as `'0000-00-00 00:00:00'` with them.
+  dates stay strings in both protocols: `'0000-00-00'` for `DATE`, and `'0000-00-00 00:00:00'`
+  (with `.000…` matching the column's fractional precision) for `DATETIME` and `TIMESTAMP`.
 - `TIME` is a string, since it holds a duration that can pass 24 hours or be negative:
-  `'-838:59:59'`. Its fraction depends on the protocol: without parameters it has the column's
-  digits, and with them six digits, or none when it is zero — `09:30:00.5` in a `TIME(1)` column
-  reads as `'09:30:00.5'` without parameters and as `'09:30:00.500000'` with them.
+  `'-838:59:59'`. Both protocols format fractional seconds to the column's declared precision —
+  `09:30:00.5` in a `TIME(1)` column reads as `'09:30:00.5'` with or without parameters.
 - `BIT`, `BLOB` and `VARBINARY` are strings of raw bytes — `b'101'` reads back as `"\x05"` — and
   `JSON`, `ENUM` and `SET` are strings.
 

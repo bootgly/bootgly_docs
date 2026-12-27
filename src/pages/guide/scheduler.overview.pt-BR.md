@@ -92,7 +92,7 @@ vez por minuto correspondente mesmo que o tick ocorra após `:00`.
 
 Chame `lock()` para que uma execução lenta nunca sobreponha a próxima. `Schedule\Lock` delega
 para [`ACI\Locks\Drivers\File`](/guide/locks/overview/) e obtém um `flock` exclusivo
-não-bloqueante em `projects/<Name>/storage/schedule/<id>.lock` (ignorando `BOOTGLY_STORAGE_DIR`;
+não-bloqueante em `projects/<Name>/storage/schedule/<id>.lock` (ou `<BOOTGLY_STORAGE_DIR>/projects/<slug>/...` quando `BOOTGLY_STORAGE_DIR` é definida no ambiente;
 `storage/schedule/<id>.lock` quando desmontado) antes de despachar — preservando exatamente o
 nome do arquivo da v1.5 para atualizações rolling. Se o lock estiver retido, a execução é pulada
 e um evento `Skipped` (`'overlap'`) é emitido:
@@ -115,7 +115,7 @@ $Job->recover(Catchups::Once);   // roda uma única recuperação, depois retoma
 
 O worker chama `Schedule->recover(time())` uma vez na inicialização. Os timestamps da última
 execução são persistidos por job em `projects/<Name>/storage/schedule/state.json` quando
-montado (ignorando `BOOTGLY_STORAGE_DIR`; `storage/schedule/state.json` quando desmontado), para que dois projetos no mesmo kit
+montado (ou `<BOOTGLY_STORAGE_DIR>/projects/<slug>/...` quando `BOOTGLY_STORAGE_DIR` é definida no ambiente; `storage/schedule/state.json` quando desmontado), para que dois projetos no mesmo kit
 usando o mesmo id de job (como `cleanup`) nunca compartilhem locks nem histórico de catch-up.
 
 **Estado atômico, protegido por lock e com recuperação de corrupção.** Construir `Schedule\State` é
@@ -252,8 +252,9 @@ Veja o guia **[Events](/guide/events/overview/)** para a API completa do barrame
 - **Lock & State** — `Schedule\Lock` (delega para `ACI\Locks\Drivers\File`, `flock` por job) e `Schedule\State` (mapa JSON atômico
   protegido por lock com selamento `0600` contra POSIX ACLs em `state.json.lock` e `.seal-<nonce>`,
   backup `state.json.bak` lançando `RuntimeException` em falha de gravação e recuperação de
-  corrupção), ambos isolados em `projects/<Name>/storage/schedule/` quando montado (ignorando
-  `BOOTGLY_STORAGE_DIR`; `storage/schedule/` quando desmontado) por meio de
+  corrupção), ambos isolados em `projects/<Name>/storage/schedule/` quando montado (ou
+  `<BOOTGLY_STORAGE_DIR>/projects/<slug>/schedule/` quando `BOOTGLY_STORAGE_DIR` é definida no
+  ambiente; `storage/schedule/` quando desmontado) por meio de
   `Bootgly\ABI\Context::locate('schedule/')`. Orquestrados pelo motor, nunca pelo `Job`.
 - **CLI** — `ScheduleCommand` fica na camada CLI, formata `list` como `Y-m-d H:i:s` para jobs
   sub-minuto de 6 campos (`Y-m-d H:i` para 5 campos), desperta no segundo devido mais próximo em

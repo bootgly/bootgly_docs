@@ -234,9 +234,9 @@ yield $Router->route('/page/:*', function () use ($Router) {
 
 ## Catch-All Routes
 
-### Generic catch-all (404 fallback)
+### Generic catch-all (404 fallback) :updated="v1.6.0";
 
-Matches any URL that was not matched by previous routes:
+When a Router holds at least one route, no route matches the request, and the handler leaves `$Response` untouched, the server automatically responds with `404` through the middlewares registered via `$Router->intercept()` on the root scope (a void handler that intends an explicit empty `200` alongside registered routes must return `$Response` or call `$Response->send()` / `$Response->end()`). Register a `/*` route when you want to customize the 404 body or headers:
 
 ```php
 yield $Router->route('/*', function ($Request, $Response) {
@@ -576,6 +576,12 @@ public bool $populated { get; }
 ```
 
 Whether this Router already holds registered routes or pending groups (or is warm), allowing `HTTP_Server_CLI` to auto-wire and auto-warm direct `$Router->route(...)` setups before the first connection arrives.
+
+```php
+public function miss (Request $Request, Response $Response): Response
+```
+
+Answers an unmatched request on a warm, active Router with an empty `404` passed through the middlewares intercepted on the root scope. Returns `$Response` unchanged when the Router holds no routes or is paused.
 
 ```php
 warm (null|Generator $Routes = null) : void

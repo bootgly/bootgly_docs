@@ -14,10 +14,22 @@ use Bootgly\WPI\Nodes\HTTP_Server_CLI\Request;
 $Request->address; // '127.0.0.1'
 ```
 
-`port`: The port number through which the request was transmitted.
+`port`: The port number of the remote client that opened the connection.
 
 ```php
-$Request->port; // '52252'
+$Request->port; // 52252
+```
+
+`serverPort` :version="v1.6.0";: The local port of the server listener that accepted the connection (`0` on unbound synthetic requests). Derived from the accepting socket — never from the client-controlled `Host` header — so multi-listener handlers can reliably distinguish public and internal ports over both HTTP/1.1 and HTTP/2.
+
+```php
+$Request->serverPort; // 8080
+```
+
+`listener` :version="v1.6.0";: The zero-based listener index that accepted the connection (`0` = primary `Configs` listener, `1+` = extra `Configs::$Listeners` in order). Read-only from outside `Request`.
+
+```php
+$Request->listener; // 0
 ```
 
 `scheme`: The protocol scheme, either `http` or `https`.
@@ -227,8 +239,11 @@ $Request->fields; // Array ( [field_name] => field_value )
 
 `files`: An associative array of files uploaded through the request. It replaces the
 legacy `$_FILES` superglobal, and each record carries the same keys: `name` (the
-sanitized file name), `type`, `size`, `error` (an `UPLOAD_ERR_*` constant) and
-`tmp_name` (the temp file the streaming decoder wrote to disk).
+sanitized file name — preserving valid UTF-8 letters and combining marks such as
+accents while stripping directory traversal, leading dots, control bytes and
+unsafe symbols, falling back to ASCII on invalid UTF-8), `type`, `size`, `error`
+(an `UPLOAD_ERR_*` constant) and `tmp_name` (the temp file the streaming decoder
+wrote to disk).
 
 ```php
 $Request->files; // Array ( [file_name] => file_attributes )
@@ -238,14 +253,18 @@ $Request->files; // Array ( [file_name] => file_attributes )
 anything can claim `image/png`. To accept a file by what it really is, validate it with the
 [`MIME` rule](/manual/ADI/Validators/overview/#mime), which sniffs the bytes.
 `tmp_name` lives in `Context::upload()` — `projects/<Name>/storage/temp/files/downloaded/` when a
-project is mounted (always ignoring `BOOTGLY_STORAGE_DIR`), or `BOOTGLY_UPLOADS_DIR` (`BOOTGLY_STORAGE_DIR . 'temp/files/downloaded/'`) when
+project is mounted (or `<BOOTGLY_STORAGE_DIR>/projects/<slug>/...` when `BOOTGLY_STORAGE_DIR` is set in the environment), or `BOOTGLY_UPLOADS_DIR` (`BOOTGLY_STORAGE_DIR . 'temp/files/downloaded/'`) when
 unmounted — a folder owned by that project's server (booting another project only sweeps its own
 staging directory): persist an upload with `store()` before the request ends. On a root launch with a
 runtime `user`, the server hands that folder to the `user` before the workers fork, or says why it cannot (see [Privilege Dropping](/manual/WPI/TCP/TCP_Server_CLI/overview/#privilege-dropping)).
 
 Each part's header block is parsed by the multipart grammar (RFC 7578): the
 `Content-Disposition` parameters may come in any order, quoted or not, with or without a space
-after `:` and `;`, and `Content-Type` may come before or after it. A part that breaks the
+after `:` and `;`, and `Content-Type` may come before or after it. The outer
+`multipart/form-data` `Content-Type` parameter list follows RFC 9110 §5.6.6 and RFC 2046 §5.1.1
+strictly: `boundary` is matched case-insensitively in any parameter position (quoted or unquoted,
+with internal spaces allowed when quoted), while unmatched or stray quotes, duplicate `boundary`
+parameters, trailing spaces, and malformed parameters are rejected with **`400 Bad Request`**. A part that breaks the
 grammar makes the whole request a **`400 Bad Request`**, before any temp file is written for
 it:
 
@@ -692,7 +711,7 @@ Request::$maxRanges = 0;
 `Session`: the session object, lazy-initialized and persisted through the configured handler (cache-backed, `file` driver by default).
 
 By default, mounted projects isolate their session store under `projects/<Name>/storage/sessions/`
-(`Context::locate('sessions')`, always ignoring `BOOTGLY_STORAGE_DIR`) — records in `sessions/cache` beside the session key
+(`Context::locate('sessions')` — or `<BOOTGLY_STORAGE_DIR>/projects/<slug>/...` when `BOOTGLY_STORAGE_DIR` is set in the environment) — records in `sessions/cache` beside the session key
 `sessions/.cache.key` (or `sessions/.secret` for the File handler), with HMAC context and any
 default SysV segment derived from `Context::identify()` so projects in the same kit never share
 session keys or records. Outside a mounted project the paths resolve to `storage/sessions/cache` and

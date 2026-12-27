@@ -145,6 +145,40 @@ O driver **Redis** é nativo por padrão — um socket bloqueante falando RESP v
 compartilhado `Bootgly\ABI\Data\RESP`, sem dependência Composer. Quando `ext-redis` está
 carregada, ela é usada como transporte mais rápido (caminho em C) atrás da mesma interface.
 
+### Injetar um driver customizado :version="v1.6.0";
+
+Passe uma instância pronta de `Cache\Driver` como segundo argumento (ou nomeado `Driver:`) para
+usar um backend customizado sem criar uma subclasse de `Cache`. A resolução no registro é
+ignorada — nenhum driver embutido é instanciado ou conectado, mesmo quando
+`$Driver->Config->driver` nomeia um driver não registrado ou o driver padrão `file`:
+
+```php
+use Bootgly\ABI\Resources\Cache;
+use Bootgly\ABI\Resources\Cache\Config;
+
+$Config = new Config([
+   'driver' => 'custom',
+   'prefix' => 'app:',
+   'TTL' => 300,
+]);
+$CustomDriver = new MyCacheDriver($Config);
+
+// Herda $CustomDriver->Config diretamente (prefix, TTL, classes, Clock)
+$Cache = new Cache(Driver: $CustomDriver);
+
+// Passar a mesma instância de Config junto com $CustomDriver também é aceito
+$Same = new Cache($Config, $CustomDriver);
+```
+
+A facade e o driver sempre compartilham uma única `Config`: passar um array não vazio ou outra
+instância de `Config` junto com `$Driver` lança `InvalidArgumentException`, evitando divergência
+de `prefix`, `TTL`, `Clock` ou `classes` entre a facade e o driver (crie um driver separado com
+a própria `Config` para cada namespace ou allow-list).
+
+Um driver customizado que implementa `Bootgly\ABI\Resources\Cache\Atomic` pode ser injetado
+diretamente no `Cache` e entregue ao `Bootgly\API\Security\JWT\Vault` (com um `secret`
+compartilhado de 32+ bytes).
+
 ## Contrato atômico de comparação e mutação
 
 `Bootgly\ABI\Resources\Cache\Atomic` marca drivers cujas operações `create()`, `swap()` e
@@ -202,7 +236,7 @@ Passe um array (ou um `Cache\Config` pronto) ao construtor:
 | `driver` | `file` | todos | Driver ativo |
 | `prefix` | `''` (ou `<scope>:` quando um projeto está montado) | todos | Namespace prefixado em toda chave |
 | `TTL` | `0` | todos | TTL padrão (segundos; `0` = para sempre) |
-| `path` | o diretório de cache próprio do processo — `projects/<Name>/storage/cache[-<uid>]` quando montado (ignorando `BOOTGLY_STORAGE_DIR`; `storage/cache[-<uid>]` fora de projeto) ou um diretório temporário privado (veja `Config::locate()`) | file | Diretório base |
+| `path` | o diretório de cache próprio do processo — `projects/<Name>/storage/cache[-<uid>]` quando montado (ou `<BOOTGLY_STORAGE_DIR>/projects/<slug>/...` quando `BOOTGLY_STORAGE_DIR` é definida no ambiente; `storage/cache[-<uid>]` fora de projeto) ou um diretório temporário privado (veja `Config::locate()`) | file | Diretório base |
 | `segment` | `0` | shared | Chave System V, de 32 bits (`0` deriva uma isolada por projeto montado via `Context::identify()`) |
 | `size` | `16 MiB` | shared | Tamanho em bytes do segmento que ele cria (no mínimo 4096); um que já existe mantém o seu |
 | `host` / `port` | `127.0.0.1` / `6379` | redis | Endpoint do servidor |
@@ -384,7 +418,8 @@ comando `AUTH` nunca aparece como argumento de stack trace. Veja [Redação](/ma
   da chave e adiciona `resolve()`.
 - **Facade vs driver** — `Cache` expõe o driver ativo (`$Cache->Driver`) e o registro
   `Drivers` (`$Cache->Drivers->register('name', MyDriver::class)`), que constrói drivers de
-  forma lazy no primeiro uso.
+  forma lazy no primeiro uso. Passe um `Cache\Driver` pronto em `Cache::__construct()`
+  (`new Cache(Driver: $CustomDriver)`) para pular a resolução no registro diretamente.
 - **Camadas** — o cache é um componente ABI e portanto bloqueante; não pode alcançar o event
   loop. O Redis assíncrono é uma responsabilidade ADI (`Bootgly\ADI\Databases\KV`).
 - **Codec RESP** — `Bootgly\ABI\Data\RESP` fornece um `Encoder` stateless e um `Decoder`
@@ -416,14 +451,29 @@ comando `AUTH` nunca aparece como argumento de stack trace. Veja [Redação](/ma
   armazenado é tratado como miss e recomputado. Não armazene valores `null` no cache.
 
 ```php
+Bootgly\ABI\Resources\Cache::__construct (array|Cache\Config $config = [], null|Cache\Driver $Driver = null)
+```
+
+Cria uma facade `Cache` apoiada por um driver embutido de `$this->Drivers` ou por uma instância
+`$Driver` injetada. Quando `$Driver` é informado, `$this->Drivers->fetch()` é ignorado — nenhum
+driver embutido é instanciado ou conectado, e nomes de `driver` não registrados em
+`$Driver->Config` não lançam exceção. Omita `$config` (ou passe `[]` ou o próprio
+`$Driver->Config`) para que a facade reutilize `$Driver->Config` diretamente — preservando
+`prefix`, `TTL`, `classes` e `Clock` sem executar `new Config([])` nem `Context::qualify()`.
+Passar um array não vazio separado ou outra instância de `Config` junto com `$Driver` lança
+`InvalidArgumentException` para evitar divergência de prefixo e allow-list de desserialização.
+`$config` é marcado com `#[SensitiveParameter]`.
+
+```php
 Bootgly\ABI\Resources\Cache\Config::locate (null|string $storage = null): string
 ```
 
 Resolve o diretório de cache próprio deste processo — o `path` padrão do driver File e o
 diretório em que ficam os templates compilados. Quando um projeto está montado
 (`Bootgly\ABI\Context`), os candidatos são isolados sob `projects/<Name>/storage/`
-(`projects/<Name>/storage/cache`, depois `projects/<Name>/storage/cache-<uid>`), sempre ignorando
-`BOOTGLY_STORAGE_DIR`; fora de um
+(`projects/<Name>/storage/cache`, depois `projects/<Name>/storage/cache-<uid>`), ou em
+`<BOOTGLY_STORAGE_DIR>/projects/<slug>/cache[-<uid>]` quando `BOOTGLY_STORAGE_DIR` é definida no
+ambiente; fora de um
 projeto montado eles resolvem na raiz `storage/` (`storage/cache`, depois `storage/cache-<uid>`).
 Um diretório só é usado quando é um diretório comum do usuário atual em que ninguém mais pode
 escrever, sob ancestrais que só o root ou esse usuário podem alterar; um ausente é criado só para

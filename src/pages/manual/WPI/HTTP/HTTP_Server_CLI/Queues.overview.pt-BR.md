@@ -72,8 +72,8 @@ yield $Router->route('/queue', function (Request $Request, Response $Response) {
 
 O worker é um processo **separado** do servidor. Enderece o projeto pelo nome para que a CLI
 **monte** o ambiente do projeto (`BOOTGLY_PROJECT`, `Bootgly\ABI\Context`, configs, autoloader do
-Composer e isolamento de fila por projeto em `projects/<Name>/storage/queues/` (ignorando
-`BOOTGLY_STORAGE_DIR`) ou `<scope>:queue:<name>` no Redis) sem iniciar o servidor HTTP:
+Composer e isolamento de fila por projeto em `projects/<Name>/storage/queues/` (ou `<BOOTGLY_STORAGE_DIR>/projects/<slug>/...` quando
+`BOOTGLY_STORAGE_DIR` é definida no ambiente) ou `<scope>:queue:<name>` no Redis) sem iniciar o servidor HTTP:
 
 ```bash
 bootgly project App queue run emails                    # drena a fila 'emails' até SIGTERM/SIGINT

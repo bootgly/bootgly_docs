@@ -3,7 +3,7 @@
 O Bootgly traz um motor de templates nativo e sem dependências em
 `Bootgly\ABI\Templates\Template`. Templates são texto puro com diretivas `@`; o motor compila
 uma única vez para PHP raw, guarda o compilado em `projects/<Name>/storage/cache/templates/`
-(ignorando `BOOTGLY_STORAGE_DIR`; `storage/cache/templates/` fora de projeto) e recompila
+(ou `<BOOTGLY_STORAGE_DIR>/projects/<slug>/...` quando `BOOTGLY_STORAGE_DIR` é definida no ambiente; `storage/cache/templates/` fora de projeto) e recompila
 automaticamente quando o fonte muda. Herança (`@extends`/`@section`/`@yield`), includes e
 componentes com slots, output com escape HTML e erros apontando para a linha do template vêm
 de fábrica.
@@ -182,7 +182,7 @@ Tudo entre `@!:` e `@!;` passa byte a byte.
 ## Cache de compilação
 
 Templates compilados vivem em `projects/<Name>/storage/cache/templates/` quando um projeto está
-montado (ignorando `BOOTGLY_STORAGE_DIR`; `storage/cache/templates/` fora de projeto) — ou, para um processo que não pode confiar
+montado (ou `<BOOTGLY_STORAGE_DIR>/projects/<slug>/...` quando `BOOTGLY_STORAGE_DIR` é definida no ambiente; `storage/cache/templates/` fora de projeto) — ou, para um processo que não pode confiar
 nesse diretório (os workers rebaixados de uma inicialização como root), no seu próprio
 `cache-<uid>/templates/`, e num `bootgly-<uid>/<app>/templates/` privado no diretório temporário
 do sistema (emitindo um aviso explícito uma vez por raiz de storage rejeitada via

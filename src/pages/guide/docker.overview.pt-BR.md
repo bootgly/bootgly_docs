@@ -155,11 +155,11 @@ registro de projetos — é entregue a você quando o comando termina, então se
 continua pertencendo ao root e à conta `bootgly`.
 
 Projetos montados (`projects/<Name>/`) persistem seu estado de runtime em
-`/bootgly/projects/<Name>/storage` e ignoram `BOOTGLY_STORAGE_DIR`: chaves e registros de sessão,
-caches de workers, uploads, logs, locks, filas, estado de agendamento e arquivos TLS/JWT vivem
-lá. `/bootgly/storage` (e `BOOTGLY_STORAGE_DIR`) guarda apenas estado de nível do kit: `pids/`
-(o registro global de processos), estado da CLI/scripts desmontados e storage de
-`Context::bind($slug)` puro (`storage/projects/<scope>/`).
+`/bootgly/projects/<Name>/storage` por padrão (chaves e registros de sessão,
+caches de workers, uploads, logs, locks, filas, estado de agendamento e arquivos TLS/JWT).
+Quando `BOOTGLY_STORAGE_DIR` é definida explicitamente no ambiente, projetos montados também a
+honram em `<BOOTGLY_STORAGE_DIR>/projects/<slug>/`, junto com o estado de nível do kit (`pids/` e
+estado da CLI/scripts desmontados) em `BOOTGLY_STORAGE_DIR`.
 
 Os workers de um servidor HTTP escrevem a chave e os registros de sessão em `sessions` dentro
 da raiz de storage ativa (`projects/<Name>/storage/sessions` para um projeto montado,
@@ -312,9 +312,9 @@ docker run --rm -p 8082:8082 \
 O entrypoint prepara esse diretório do mesmo jeito — depois que o framework o aceita —, e o
 estado de **nível do kit** (`pids/`, estado da CLI desmontada e storage de
 `Context::bind($slug)` puro em `storage/projects/<scope>/`) passa a viver lá. Projetos montados
-sempre persistem seu próprio estado de runtime (`logs/`, `sessions/`, `locks/`, `queues/`,
-`schedule/`, `cache[-<uid>]/`, `temp/`, `files/`, `security/`) em
-`/bootgly/projects/<Name>/storage` e ignoram `BOOTGLY_STORAGE_DIR`. A variável é do framework, não
+também honram uma `BOOTGLY_STORAGE_DIR` explícita no ambiente em
+`<BOOTGLY_STORAGE_DIR>/projects/<slug>/` (em vez de `/bootgly/projects/<Name>/storage`), mantendo
+as mesmas verificações de posse e permissão `0775` na raiz escolhida. A variável é do framework, não
 da imagem: todo comando `bootgly` a lê, num container ou num host.
 
 O diretório é validado no boot, antes de qualquer outra coisa rodar. Ele precisa ser:
@@ -490,8 +490,10 @@ ambiente na execução: um config lê o ambiente do processo antes de qualquer a
 ### Monte o volume de storage
 
 Projetos montados persistem sessões, logs, locks, filas, estado de agendamento, arquivos, caches e
-segredos TLS/JWT em `/bootgly/projects/<Name>/storage` (ignorando `BOOTGLY_STORAGE_DIR`), então
-monte um volume ali para cada projeto cujo estado precisa sobreviver a um redeploy. Monte também
+segredos TLS/JWT em `/bootgly/projects/<Name>/storage` por padrão, então
+monte um volume ali para cada projeto cujo estado precisa sobreviver a um redeploy (ou defina
+`BOOTGLY_STORAGE_DIR` para realocar tanto o estado do kit quanto o dos projetos montados em
+`<BOOTGLY_STORAGE_DIR>/projects/<slug>/`). Monte também
 `/bootgly/storage` para o estado de nível do kit (`pids/`, estado da CLI desmontada e storage de
 `Context::bind($slug)` puro):
 
@@ -507,9 +509,9 @@ volume de nível do kit em `/bootgly/storage` — um `/bootgly/storage` vazio e 
 preparado pelo entrypoint (veja [Um volume que a plataforma monta como
 root](#um-volume-que-a-plataforma-monta-como-root)). Monte os volumes de verdade ali, nunca links
 para eles: o framework recusa um diretório de storage que seja link simbólico. Se a plataforma só
-monta o storage de nível do kit em outro lugar, aponte `BOOTGLY_STORAGE_DIR` para esse caminho
-(ele move apenas `pids/`, estado da CLI desmontada e storage de `Context::bind($slug)` puro —
-nunca `/bootgly/projects/MyApp/storage`).
+monta um storage gravável em outro lugar, aponte `BOOTGLY_STORAGE_DIR` para esse caminho
+(movendo `pids/`, estado da CLI desmontada e o storage de projetos montados para
+`<BOOTGLY_STORAGE_DIR>/projects/<slug>/`).
 
 ### Rode as migrations antes do deploy
 

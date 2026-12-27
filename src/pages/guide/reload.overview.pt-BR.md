@@ -37,14 +37,20 @@ reload
 ## O que acontece no reload
 
 1. O master recebe o sinal de reload (`SIGUSR2`).
-2. Cada worker para de aceitar novas conexões, fecha as que ninguém está usando, **conclui suas
+2. **Checagem de preflight (desde a v1.6.0).** Antes de drenar qualquer worker ou encerrar o
+   certificador do Auto-TLS, o master sobe a nova imagem em disco dentro de um processo filho
+   isolado e somente-leitura até a entrada de `Server::start()` (limite de 10 segundos). Isso valida
+   sintaxe PHP, configuração, listeners duplicados e arquivos estáticos `secure:` de certificado/chave
+   TLS sem abrir portas nem disparar `Project.Shutdown`. Se o preflight falhar, o reload é abortado
+   com o motivo no log enquanto o servidor em execução continua atendendo normalmente.
+3. Cada worker para de aceitar novas conexões, fecha as que ninguém está usando, **conclui suas
    requisições em andamento** (drain gracioso) e depois sai. Após `drainTimeout` segundos (padrão
    `30`) ele sai com o que ainda estiver aberto, e um worker travado é encerrado à força.
-3. O master substitui a própria imagem de processo por uma nova (`pcntl_exec`) usando o comando
+4. O master substitui a própria imagem de processo por uma nova (`pcntl_exec`) usando o comando
    com que foi iniciado, inclusive as opções do PHP (`-d`, `-c`, `-n`). Como a imagem de processo é
    substituída, o PHP relê cada arquivo do disco — é por isso que as classes recarregam, o que um
    reboot in-place não consegue fazer — e lê o `php.ini` de novo.
-4. O master novo assume os sockets de escuta do antigo, aplica a configuração como ela está agora e
+5. O master novo assume os sockets de escuta do antigo, aplica a configuração como ela está agora e
    cria por fork novos workers rodando o código novo.
 
 O PID do master nunca muda, então arquivos de PID, `project status` e qualquer supervisor
@@ -68,9 +74,10 @@ mudança neles encerrava o servidor:
 | `user` ou `group` | **Restart.** Um servidor que abriu mão dos privilégios não consegue assumir outra identidade: ele segue com a que tem e registra um aviso a cada reload enquanto a configuração pedir outra |
 | Opções do PHP do comando de início (`-d`) e as suas variáveis de ambiente | **Restart**: o reload mantém as do início |
 
-Um listener adicional em que o bind falha fica de fora, e os outros respondem. O servidor avisa com um
-registro crítico: `Reloaded without the listener 0.0.0.0:8443: it could not be bound.` Um Auto-TLS que só
-esse listener usa pausa junto com ele.
+Um listener adicional em que o bind falha — inclusive uma porta já ocupada por outro servidor Bootgly,
+testada de forma exclusiva sem `SO_REUSEPORT` desde a v1.6.0 — fica de fora, e os outros respondem. O servidor
+avisa com um registro crítico: `Reloaded without the listener 0.0.0.0:8443: it could not be bound.` Um Auto-TLS
+que só esse listener usa pausa junto com ele.
 
 O próximo reload tenta o endereço de novo. Depois de mudar um endereço, leia o log ou consulte o
 endereço novo antes de apontar clientes para ele: o `project reload` informa que o sinal foi enviado,
@@ -177,9 +184,15 @@ um cold start limpo.
   todo cliente novo esperar por ele, até o `drainTimeout`.
 - **Um cliente que abre uma porta TLS e não diz nada** — uma conexão TCP que nunca inicia o seu
   handshake — segura o reload até o `TCP_Server_CLI::$handshakeTimeout` (10 segundos) fechá-la.
-- **Uma versão que não inicia.** Um erro de sintaxe, uma classe que falta ou uma configuração que lança
-  exceção encerra o servidor: o código novo roda pela primeira vez depois que os workers antigos saíram.
-  Teste a versão — e a configuração dela — antes de recarregar um servidor no ar com ela.
+- **Escopo do preflight e boot duplo.** Desde a v1.6.0, um erro de sintaxe, uma classe que falta,
+  uma configuração que lança exceção, um listener duplicado, um `die()`/`exit()` precoce ou um
+  arquivo estático `secure:` de certificado/chave TLS ausente ou ilegível abortam o reload no
+  preflight mantendo o servidor no ar. Tenha dois cuidados em mente: (1) o código de boot antes de
+  `Server::start()` executa **duas vezes** por reload (uma no preflight e outra no re-exec real),
+  então mantenha a inicialização sem efeitos colaterais ou proteja-os quando
+  `getenv('BOOTGLY_RELOAD_PREFLIGHT') !== false`; (2) o preflight tem limite de 10 segundos e não
+  enxerga código carregado sob demanda na primeira requisição nem arquivos alterados entre o
+  preflight e o `pcntl_exec`.
 - **Opções do PHP.** Desde a v1.5.6, um reload mantém as opções do PHP com que o servidor foi iniciado:
   as de `php -d … bootgly project <nome> start` e as que o comando global `bootgly` acrescenta para o
   OPcache e o JIT. Um valor definido ali vence o `php.ini`, então um valor novo pede um `restart`, que usa

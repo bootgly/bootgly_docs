@@ -447,8 +447,7 @@ probe (): bool
 ```
 
 Returns `true` while the server holds an idle session open, and `false` once it has ended. The Pool
-asks before it lends a connection that idled for more than half a second, or any idle one after it
-lost a session. It runs in the middle of the Pool's search, so it reads a bounded amount and never
+asks before it lends any idle connection. It runs in the middle of the Pool's search, so it reads a bounded amount and never
 waits. A driver that finds the session ended tears it down: what was in flight on it fails, and the
 Pool takes it back through `drain()`. The default returns `true`, for a driver with no server at the
 other end, such as SQLite.

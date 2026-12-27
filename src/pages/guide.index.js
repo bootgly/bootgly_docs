@@ -344,7 +344,7 @@ export default {
       icon: 'folder',
       status: 'done',
       version: 'v0.18.0',
-      updated: ['v1.0.0', 'v1.0.6', 'v1.0.12', 'v1.3.0', 'v1.4.0'],
+      updated: ['v1.0.0', 'v1.0.6', 'v1.0.12', 'v1.3.0', 'v1.4.0', 'v1.6.0'],
       meta: {
         description: {
           'en-US': 'Store files through a native facade — Local, Memory and S3 drivers, named disks, streaming write/read (S3 multipart) and path jailing.',

@@ -17,11 +17,13 @@ memória do PHP.
 > montado), defina a variável de ambiente `BOOTGLY_STORAGE_DIR` — validada no boot, veja
 > **[Mover o diretório de storage](/guide/docker/overview/#mover-o-diretório-de-storage)** —
 > ou pré-defina a constante num launcher seu. Dentro de um projeto montado (`Bootgly\ABI\Context`),
-> o disk **local** padrão é **sempre** isolado em `projects/<Name>/storage/files`
-> (`Context::locate('files')`, ignorando `BOOTGLY_STORAGE_DIR` mesmo em containers somente leitura;
-> caindo para `BOOTGLY_STORAGE_DIR` apenas fora de projeto). Os uploads HTTP são gravados em
-> `Context::upload()` — `projects/<Name>/storage/temp/files/downloaded/` quando montado (ignorando
-> `BOOTGLY_STORAGE_DIR`), ou `BOOTGLY_UPLOADS_DIR` (`BOOTGLY_STORAGE_DIR . 'temp/files/downloaded/'`)
+> o disk **local** padrão é isolado em `projects/<Name>/storage/files`
+> (`Context::locate('files')`) por padrão, ou em `<BOOTGLY_STORAGE_DIR>/projects/<slug>/files`
+> quando `BOOTGLY_STORAGE_DIR` é definida explicitamente no ambiente (caindo para
+> `BOOTGLY_STORAGE_DIR` diretamente fora de projeto). Os uploads HTTP são gravados em
+> `Context::upload()` — `projects/<Name>/storage/temp/files/downloaded/` (ou
+> `<BOOTGLY_STORAGE_DIR>/projects/<slug>/temp/files/downloaded/` quando `BOOTGLY_STORAGE_DIR` vem
+> do ambiente) quando montado, ou `BOOTGLY_UPLOADS_DIR` (`BOOTGLY_STORAGE_DIR . 'temp/files/downloaded/'`)
 > fora de projeto: cada servidor limpa apenas o próprio diretório de staging ao iniciar, de modo que
 > subir um projeto nunca remove uploads em andamento de outro (`BOOTGLY_UPLOADS_DIR` acompanha
 > `BOOTGLY_STORAGE_DIR` e não pode ser pré-definida — o boot lança uma `LogicException`). Adicione
@@ -46,7 +48,10 @@ deixam essas pastas graváveis pelo grupo ou por todos, qualquer que seja o umas
 `0002`). O que uma versão anterior criou continua como estava: uma requisição que usa a sessão
 responde `500`, e `project <Name> schedule run` não inicia. Os arquivos de log só continuam sendo
 escritos onde `storage/logs/` já existe. A mensagem nomeia cada pasta a corrigir e o comando de cada
-uma: no terminal, quando um servidor inicia em modo Daemon, e no próprio erro nos demais casos. Para
+uma: no terminal, quando um servidor inicia em modo Daemon ou Foreground, e no próprio erro nos demais casos.
+Quando um ancestral fora do seu controle não pode ser corrigido (por exemplo, uma pasta pai compartilhada de outro dono),
+defina `BOOTGLY_STORAGE_DIR` no ambiente apontando para um diretório seguro (`0700`/`0755`) para que projetos montados
+guardem seu estado em `<BOOTGLY_STORAGE_DIR>/projects/<slug>/`. Para
 corrigir um kit de uma vez, a partir da pasta dele:
 
 ```bash :toolbar="true";
@@ -540,8 +545,9 @@ retorno (ou o `Failure` do S3, guardado por Fiber).
   drivers embutidos são `local`, `memory` e `s3`.
 - **Componente ABI** — storage é um recurso da ABI, então o driver Local é bloqueante. Os
   caminhos internos de runtime do Bootgly são resolvidos via `Bootgly\ABI\Context::locate()`
-  (`projects/<Name>/storage/` para projetos montados, ignorando `BOOTGLY_STORAGE_DIR`, e
-  `BOOTGLY_STORAGE_DIR` para `pids/` global e processos desmontados), e não por este facade,
+  (`projects/<Name>/storage/` para projetos montados por padrão, ou `<BOOTGLY_STORAGE_DIR>/projects/<slug>/`
+  quando `BOOTGLY_STORAGE_DIR` é definida no ambiente; e `BOOTGLY_STORAGE_DIR` para `pids/` global
+  e processos desmontados), e não por este facade,
   mantendo caminhos quentes e baseados em lock sem overhead.
 
 ## Próximas referências

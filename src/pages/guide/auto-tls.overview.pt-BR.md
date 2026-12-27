@@ -35,7 +35,7 @@ Essa é toda a configuração. O mesmo Configs continua aceitando o array raw de
 3. O certificado emitido é instalado e **trocado a quente (hot swap)** em todos os workers vivos — novos handshakes TLS apresentam o certificado real, sem restart.
 4. Um tick de supervisão no master **renova automaticamente** (~30 dias antes de expirar, checado a cada 12h, protegido por lock), fazendo hot swap de novo no sucesso.
 
-Se a CA estiver inacessível, o servidor continua servindo com o certificado atual e tenta de novo com backoff (60s → 5m → 15m → 1h → 6h). Falhas de emissão nunca derrubam o servidor.
+Se a CA estiver inacessível, o servidor continua servindo com o certificado atual e tenta de novo com backoff (60s → 5m → 15m → 1h → 6h). O agendamento (`attempts`, `retry`, `error`) fica persistido em `order.json` dentro do store do certificado: tanto o log de falha quanto qualquer servidor reiniciado durante a espera registram o horário da próxima tentativa (UTC) e o último erro. Para forçar uma nova tentativa imediata após corrigir a falha, apague `order.json`. Falhas de emissão nunca derrubam o servidor.
 
 **O startup é uma barreira.** O servidor só se anuncia como iniciado depois que *todos* os workers bindaram seu socket, ativaram o certificado e o confirmaram. Um worker que não consegue ativar sua credencial recusa tráfego e sai, e o launcher reporta a falha com exit não-zero — você nunca fica com um servidor meio-iniciado escutando em silêncio com a identidade errada.
 
@@ -54,6 +54,27 @@ Challenges::configure('/caminho/para/projects/<Name>/storage/security/tls/challe
 
   Com isso definido, essa instância responde `/.well-known/acme-challenge/` antes de qualquer middleware ou rota — nada que você configure quebra uma validação.
 - **Outro servidor (nginx, etc.) na porta 80** — faça proxy de `/.well-known/acme-challenge/` para este host; o Auto-TLS loga um aviso e segue funcionando através do proxy.
+
+### Atrás de porta mapeada ou proxy TCP (`publicPort`) :version="v1.6.0";
+
+Por padrão, o helper da porta 80 redireciona requisições HTTP puras (`308`) para a porta em que o listener Auto-TLS está escutando. Quando o Bootgly escuta em uma porta interna atrás de mapeamento Docker (`-p 443:8443`), NAT ou um balanceador TCP pass-through, passe `publicPort:` para redirecionar navegadores à porta externa (`443` é omitida da URL):
+
+```php
+$Server->configure(
+   new ServerConfigs(
+      host: '0.0.0.0',
+      port: 8443,
+      workers: 8,
+      AutoTLS: new AutoTLS(
+         domains: ['example.com'],
+         email: 'admin@example.com',
+         publicPort: 443
+      )
+   )
+);
+```
+
+Requisições para `http://example.com/path` passam a receber `308` com `Location: https://example.com/path` (ou `https://example.com:9443/path` quando `publicPort: 9443`).
 
 ### Portas privilegiadas sem root
 
@@ -80,7 +101,9 @@ Um swap só conta como aplicado quando **todo worker vivo confirma exatamente o 
 bootgly project reload   # SIGUSR2 — re-exec gracioso, relê a config secure
 ```
 
-**Resiliência a disco cheio e storage não gravável (desde a v1.6.0).** Se o store de certificados, o diretório de swaps ou o diretório temporário ficarem sem escrita (disco cheio, montagem somente leitura, inodes esgotados ou `TMPDIR` cheio) enquanto o servidor já possui um certificado válido, o Auto-TLS entra em modo degradado em vez de cair ou rebaixar um certificado emitido por CA de volta para o bootstrap autoassinado: a inicialização e os reloads comprovam a ativação nos workers via beacon interno, registram o caminho afetado uma única vez, suprimem loops de fallback por `SIGUSR2` e mantêm um backoff em memória no certificador (`60 s → 5 m → 15 m → 1 h → 6 h`) quando `order.json` não puder ser gravado. O `reload()` pré-sela as credenciais TLS ativas antes de drenar os workers para que um `TMPDIR` cheio aborte o reload de forma limpa sem derrubar tráfego, e os workers convergem automaticamente na checagem de manifest a cada 15 segundos assim que o storage voltar a aceitar escrita.
+**Resiliência a disco cheio e storage não gravável (desde a v1.6.0).** Se o store de certificados, o diretório de swaps ou o diretório temporário ficarem sem escrita (disco cheio, montagem somente leitura, inodes esgotados ou `TMPDIR` cheio) enquanto o servidor já possui um certificado válido, o Auto-TLS entra em modo degradado em vez de cair ou rebaixar um certificado emitido por CA de volta para o bootstrap autoassinado: a inicialização e os reloads comprovam a ativação nos workers via beacon interno, registram o caminho afetado uma única vez, suprimem loops de fallback por `SIGUSR2` e mantêm um backoff em memória no certificador (`60 s → 5 m → 15 m → 1 h → 6 h`) quando `order.json` não puder ser gravado. Quando o `TMPDIR` está cheio ou sem escrita, a geração do bootstrap, as cópias privadas seladas e o handoff do reload caem automaticamente para `/dev/shm` (registrando todos os diretórios tentados se nenhum funcionar). Se uma limpeza da `/tmp` remover a cópia selada do master enquanto o servidor está no ar, o `reload()` recupera a credencial pelos descritores já abertos em vez de abortar, e limpa as cópias privadas do master anterior após a conclusão do reload.
+
+**Retomada de emissões interrompidas (desde a v1.6.0).** Antes de chamar o `finalize` do ACME, o certificador persiste a URL do pedido pendente (`pending.json`) e a sua chave privada (`pending.key.pem`, permissão `0600`) no store nomeado pela identidade do certificado. Se um `reload`, stop/restart ou timeout de polling interromper a emissão após o `finalize`, a tentativa seguinte retoma o pedido existente e instala o certificado emitido em vez de abrir um pedido duplicado contra os limites de taxa da CA.
 
 ## Staging e testes locais
 
@@ -119,7 +142,7 @@ O repositório traz esse cenário exato como suite opt-in: `BOOTGLY_ACME_E2E=1 b
 ## Armazenamento
 
 Por padrão, projetos montados isolam o estado ACME em `projects/<Name>/storage/security/tls/`
-(`Context::locate('security/tls/')`, sempre ignorando `BOOTGLY_STORAGE_DIR`; `storage/security/tls/`
+(`Context::locate('security/tls/')` — ou `<BOOTGLY_STORAGE_DIR>/projects/<slug>/...` quando `BOOTGLY_STORAGE_DIR` é definida no ambiente; `storage/security/tls/`
 fora de projeto, sobrescrevível via `path:`), PEM puro protegido por permissões de arquivo —
 inspecionável com `openssl x509` e portável para outras ferramentas:
 
@@ -130,6 +153,9 @@ projects/<Name>/storage/security/tls/   (ou storage/security/tls/ fora de projet
 ├── certificates/{domain}-{id128}/  ← um store por identidade de configuração
 │   ├── bootstrap.pem               ← self-signed temporário (com o conjunto SAN)
 │   ├── current.json                ← manifest atômico (o ponto de commit)
+│   ├── order.json                  ← agenda de backoff (attempts, retry, error)
+│   ├── pending.json                ← metadados do pedido ACME em andamento (retomado após reload)
+│   ├── pending.key.pem             ← chave privada do pedido pendente (0600)
 │   └── {issued-ts}/                ← versionado: fullchain.pem, certificate.pem,
 │                                      chain.pem, key.pem (0600)
 ├── challenges/                     ← tokens HTTP-01 (compartilhados entre processos)
@@ -161,11 +187,12 @@ public function __construct (
    bool $verify = true,
    array $options = [],
    array $authorities = [],
-   bool $allowPrivate = false
+   bool $allowPrivate = false,
+   null|int $publicPort = null
 )
 ```
 
-Valida toda a configuração na construção (`InvalidArgumentException` em qualquer valor inválido — configuração errada nunca chega à CA). `domains` é o conjunto SAN; `domains[0]` é o Common Name e nomeia o diretório do certificado. `directory` sobrescreve `staging`. `path` sobrescreve o diretório base de armazenamento TLS (padrão `Context::locate('security/tls/')` — `projects/<Name>/storage/security/tls/` quando um projeto está montado, ignorando `BOOTGLY_STORAGE_DIR`, ou `storage/security/tls/` fora de projeto). `threshold` é o gatilho de renovação em dias restantes (1–89). `bits` dimensiona as chaves RSA de conta e certificado (≥ 2048). `agreement` é o aceite dos Termos de Serviço da RFC 8555 — configurar o Auto-TLS já o implica (modelo Caddy), então o default é `true` e passar `false` lança exceção. `port` é a porta de validação HTTP-01 em que a CA conecta. `verify` controla a verificação TLS do peer em direção ao directory ACME. `challenges` sobrescreve o diretório de tokens HTTP-01 — instâncias que compartilham uma porta de validação devem apontar para o mesmo spool. `options` são opções extras de contexto SSL mescladas no contexto do socket do servidor (opções explícitas vencem os valores gerenciados) — exceto as chaves seletoras de credencial `local_cert`, `local_pk`, `passphrase` e `SNI_server_certs`, que são gerenciadas pelo Auto-TLS e rejeitadas na construção: nenhuma opção aceita pode servir um certificado fora da geração validada e confirmada. `authorities` lista origens `https://` extras (sem path, query, credenciais ou fragment) confiáveis para endpoints ACME delegados pela CA — a origem do próprio directory já é confiável. `allowPrivate` é o opt-in explícito para alcançar uma CA privada ou de teste (cada origem ainda fixa o primeiro IP resolvido).
+Valida toda a configuração na construção (`InvalidArgumentException` em qualquer valor inválido — configuração errada nunca chega à CA). `domains` é o conjunto SAN; `domains[0]` é o Common Name e nomeia o diretório do certificado. `directory` sobrescreve `staging`. `path` sobrescreve o diretório base de armazenamento TLS (padrão `Context::locate('security/tls/')` — `projects/<Name>/storage/security/tls/` quando um projeto está montado — ou `<BOOTGLY_STORAGE_DIR>/projects/<slug>/...` quando `BOOTGLY_STORAGE_DIR` é definida no ambiente — ou `storage/security/tls/` fora de projeto). `threshold` é o gatilho de renovação em dias restantes (1–89). `bits` dimensiona as chaves RSA de conta e certificado (≥ 2048). `agreement` é o aceite dos Termos de Serviço da RFC 8555 — configurar o Auto-TLS já o implica (modelo Caddy), então o default é `true` e passar `false` lança exceção. `port` é a porta de validação HTTP-01 em que a CA conecta. `verify` controla a verificação TLS do peer em direção ao directory ACME. `challenges` sobrescreve o diretório de tokens HTTP-01 — instâncias que compartilham uma porta de validação devem apontar para o mesmo spool. `options` são opções extras de contexto SSL mescladas no contexto do socket do servidor (opções explícitas vencem os valores gerenciados) — exceto as chaves seletoras de credencial `local_cert`, `local_pk`, `passphrase` e `SNI_server_certs`, que são gerenciadas pelo Auto-TLS e rejeitadas na construção: nenhuma opção aceita pode servir um certificado fora da geração validada e confirmada. `authorities` lista origens `https://` extras (sem path, query, credenciais ou fragment) confiáveis para endpoints ACME delegados pela CA — a origem do próprio directory já é confiável. `allowPrivate` é o opt-in explícito para alcançar uma CA privada ou de teste (cada origem ainda fixa o primeiro IP resolvido). `publicPort` (`1`–`65535`, padrão `null`) sobrescreve a porta HTTPS anunciada pelo helper de redirect `308` da porta 80 quando o servidor está atrás de mapeamento de porta, NAT ou proxy TCP pass-through (`null` usa a porta em que o listener escuta; `443` é omitida da URL).
 
 ```php
 public function check (): bool
@@ -183,13 +210,19 @@ Garante que exista um certificado servível: reusa o atual enquanto não expirad
 public function renew (): bool
 ```
 
-Emissão protegida por threshold, lock e backoff: registra a conta quando necessário, faz o pedido, instala. Retorna `true` quando um novo certificado foi instalado (o sinal de hot swap), `false` quando nada estava pendente ou outro processo segura o lock de renovação. Falhas registram o backoff e são relançadas como `Exceptioning` (o marker de exceções do ACME).
+Emissão protegida por threshold, lock e backoff: registra a conta quando necessário, faz o pedido, instala. Retorna `true` quando um novo certificado foi instalado (o sinal de hot swap), `false` quando nada estava pendente, a emissão aguarda na janela de backoff registrada ou outro processo segura o lock de renovação. Falhas registram o backoff e são relançadas como `Exceptioning` (o marker de exceções do ACME).
 
 ```php
-public private(set) array $context
+public array $context
 ```
 
 As opções de contexto SSL para o socket do servidor — o certificado instalado quando commitado, senão o bootstrap. Nunca cacheado: o manifest muda sob um servidor vivo.
+
+```php
+public array $backoff
+```
+
+Leitura somente-leitura da agenda de backoff de emissão persistida em `order.json`: `['attempts' => int, 'retry' => int, 'error' => string]` (zeros e string vazia quando não há backoff ativo).
 
 ### HTTP Server
 
@@ -210,7 +243,7 @@ new Bootgly\WPI\Nodes\HTTP_Server_CLI\Configs(
 )
 ```
 
-`AutoTLS` entrega o ciclo de vida do certificado ao servidor (bootstrap, emissão em background, hot swap, renovação); `secure` mantém o array raw de contexto SSL. Eles são mutuamente exclusivos — uma fonte de certificado, nunca duas — e passar os dois lança `InvalidArgumentException`. Nas duas formas o socket do servidor nunca pede certificado de **cliente**: `verify_peer` e `verify_peer_name` ficam `false` por padrão no lado servidor (o `true` herdado do PHP faria os navegadores pedirem mTLS). Habilite mTLS deliberadamente via o `options: ['verify_peer' => true, 'cafile' => ...]` do AutoTLS — opções explícitas sempre vencem. Somente argumentos nomeados: o primeiro slot do construtor do Configs é a guarda `Bootgly\ABI\Argument`, então uma chamada posicional lança um `TypeError`.
+`AutoTLS` entrega o ciclo de vida do certificado ao servidor (bootstrap, emissão em background, hot swap, renovação); `secure` mantém o array raw de contexto SSL. Eles são mutuamente exclusivos — uma fonte de certificado, nunca duas — e passar os dois lança `InvalidArgumentException`. Nas duas formas o socket do servidor nunca pede certificado de **cliente**: `verify_peer` e `verify_peer_name` ficam `false` por padrão no lado servidor (o `true` herdado do PHP faria os navegadores pedirem mTLS). Habilite mTLS deliberadamente via o `options: ['verify_peer' => true, 'cafile' => ...]` (ou `capath` / `peer_fingerprint` com `verify_peer => true`) do AutoTLS — opções explícitas sempre vencem e são testadas com o contexto SSL real do servidor em TLS 1.2 e TLS 1.3 durante a ativação. Somente argumentos nomeados: o primeiro slot do construtor do Configs é a guarda `Bootgly\ABI\Argument`, então uma chamada posicional lança um `TypeError`.
 
 ```php
 public function swap (array $secure): bool

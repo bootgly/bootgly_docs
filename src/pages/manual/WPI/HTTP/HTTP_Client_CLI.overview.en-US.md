@@ -232,7 +232,7 @@ Pool rules:
 - Defaults are `min` = `0`, `max` = `1`; `max` is capped at 1000 (the Select event backend limit) and `min` is clamped to `max`.
 - `min` pre-dials lazily on the first request — warm connections park idle in the pool.
 - A keep-alive response releases its connection back to the pool; a `Connection: close` response drops it.
-- Stale parked connections are handled transparently: a non-consuming liveness probe discards dead sockets on acquire, so a request — a POST included — goes out on a fresh connection when the server had already closed the parked one. `drain()` looks at the connections of a batch once more, for the time the batch waited. One case is not seen: an HTTPS connection over HTTP/2 that the server closed without a `GOAWAY`; its requests fail with status `'Connection Closed'`.
+- Stale parked connections are handled transparently: a non-consuming liveness probe discards dead sockets on acquire, so a request — a POST included — goes out on a fresh connection when the server had already closed the parked one. `drain()` looks at the connections of a batch once more, for the time the batch waited. Over HTTPS HTTP/2, pending control frames and TLS `close_notify` alerts are drained on acquire so a connection closed without `GOAWAY` is also retired and redialed transparently.
 - Over HTTP/1.1, a reused connection can still end after the request was written and before **any** response byte arrives. The server may have processed that request, so only an idempotent method (GET, HEAD, PUT, DELETE, OPTIONS, TRACE) is replayed, once, on a fresh connection, without consuming `maxRetries`. A POST or a PATCH, even one written only in part, is not sent again: it fails with code `0` and status `'Connection Closed'`, and whether to repeat it is your decision. It is replayed only when none of its bytes had been sent.
 - The pool is per-origin by construction: reconfiguring to another host/port retires every pooled connection of the previous origin. In synchronous and batch modes, a request made for that origin does not go to the new one: what is still queued, in flight or waiting for a retry fails at once with code `0`, so call `drain()` before `configure()`. The same happens when only the TLS options change. When a later `configure()` hands over a Configs without `pool`, the previous bounds are kept.
 - `configure()` may also come while the client is in use, in any mode: see [Pointing a client in use at another origin](#pointing-a-client-in-use-at-another-origin).
@@ -984,6 +984,8 @@ $Response = $Client->request(
 ```
 
 `Expect: 100-continue` is HTTP/1.1-only — on HTTP/2 connections the header is stripped (connection-specific fields are forbidden by RFC 9113 §8.2.2) and the body is sent immediately.
+
+If an HTTP/1.1 server sends a final response without `100 Continue`, the client discards the unsent body and closes the connection instead of reusing it (RFC 9110 §10.1.1). Likewise, when a final response arrives before a request body finishes uploading (string, `Generator`, or `Request\Events::Send`), `4xx`/`5xx` (and `3xx` when aborting) stop the upload immediately — flushing `RST_STREAM(NO_ERROR)` on HTTP/2 — whereas an early `2xx` finishes sending the request body unless the peer closes or sends `RST_STREAM(NO_ERROR)` (a non-`NO_ERROR` reset fails the stream, and a stalled server fails closed with code `0` `'Timeout'`).
 
 ## Architecture
 

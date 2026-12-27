@@ -152,11 +152,11 @@ can touch it without `sudo`. `storage/` is the runtime's: what the servers write
 owned by root and by the `bootgly` account.
 
 Mounted projects (`projects/<Name>/`) persist their runtime state inside
-`/bootgly/projects/<Name>/storage` and ignore `BOOTGLY_STORAGE_DIR`: session keys and records,
-worker caches, uploads, logs, locks, queues, schedule state, and TLS/JWT files all live there.
-`/bootgly/storage` (and `BOOTGLY_STORAGE_DIR`) only holds kit-level state: `pids/` (the global
-process registry), unmounted CLI/script state, and bare `Context::bind($slug)` storage
-(`storage/projects/<scope>/`).
+`/bootgly/projects/<Name>/storage` by default (session keys and records,
+worker caches, uploads, logs, locks, queues, schedule state, and TLS/JWT files).
+When `BOOTGLY_STORAGE_DIR` is explicitly set in the environment, mounted projects honor it under
+`<BOOTGLY_STORAGE_DIR>/projects/<slug>/` too, alongside kit-level state (`pids/` and unmounted
+CLI/script state) in `BOOTGLY_STORAGE_DIR`.
 
 The workers of an HTTP server write the session key and records under `sessions` inside the
 active storage root (`projects/<Name>/storage/sessions` for a mounted project,
@@ -305,10 +305,10 @@ docker run --rm -p 8082:8082 \
 
 The entrypoint prepares that directory the same way — once the framework has accepted it —
 and **kit-level** state (`pids/`, unmounted CLI state, and bare `Context::bind($slug)` storage
-under `storage/projects/<scope>/`) moves there. Mounted projects always persist their own runtime
-state (`logs/`, `sessions/`, `locks/`, `queues/`, `schedule/`, `cache[-<uid>]/`, `temp/`,
-`files/`, `security/`) inside `/bootgly/projects/<Name>/storage` and ignore
-`BOOTGLY_STORAGE_DIR`. The variable is the framework's, not the image's: every `bootgly` command
+under `storage/projects/<scope>/`) moves there. Mounted projects also honor an explicit
+`BOOTGLY_STORAGE_DIR` from the environment under `<BOOTGLY_STORAGE_DIR>/projects/<slug>/` (instead
+of `/bootgly/projects/<Name>/storage`), keeping the same ownership and `0775` permission checks on
+the chosen root. The variable is the framework's, not the image's: every `bootgly` command
 reads it, in a container or on a host.
 
 The directory is validated at boot, before anything else runs. It must be:
@@ -482,8 +482,10 @@ run time: a config reads the process environment before any `.env` file.
 ### Mount the storage volume
 
 Mounted projects persist sessions, logs, locks, queues, schedule state, files, caches, and
-TLS/JWT secrets in `/bootgly/projects/<Name>/storage` (ignoring `BOOTGLY_STORAGE_DIR`), so
-mount a volume there for each project whose state must survive a redeploy. Also mount
+TLS/JWT secrets in `/bootgly/projects/<Name>/storage` by default, so
+mount a volume there for each project whose state must survive a redeploy (or set
+`BOOTGLY_STORAGE_DIR` to relocate both kit-level state and mounted-project state under
+`<BOOTGLY_STORAGE_DIR>/projects/<slug>/`). Also mount
 `/bootgly/storage` for kit-level state (`pids/`, unmounted CLI state, and bare
 `Context::bind($slug)` storage):
 
@@ -499,9 +501,8 @@ the kit-level volume at `/bootgly/storage` — an empty, root-owned `/bootgly/st
 prepared by the entrypoint (see [A volume the platform mounts as
 root](#a-volume-the-platform-mounts-as-root)). Mount real volumes there, never links to them:
 the framework refuses a storage directory that is a symbolic link. If the platform only mounts
-kit-level storage elsewhere, set `BOOTGLY_STORAGE_DIR` to that path (it moves only `pids/`,
-unmounted CLI state, and bare `Context::bind($slug)` storage — never
-`/bootgly/projects/MyApp/storage`).
+writable storage elsewhere, set `BOOTGLY_STORAGE_DIR` to that path (moving `pids/`, unmounted CLI
+state, and mounted-project storage under `<BOOTGLY_STORAGE_DIR>/projects/<slug>/`).
 
 ### Run the migrations before the deploy
 

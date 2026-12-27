@@ -461,23 +461,20 @@ after that check.
 
 A server ends sessions that sit idle: a restart, an idle timeout (`wait_timeout` on MySQL and
 MariaDB, `idle_session_timeout` on PostgreSQL, `timeout` on Redis), an administrator's kill. Before
-the pool lends a connection that has been idle for more than half a second, it asks the driver
+the pool lends any idle connection, it asks the driver
 whether the server still holds the session open (`Driver::probe()`). An ended session is torn down
 and the operation goes to another idle connection or to a new one: nothing had been sent for it, so
 nothing is retried and nothing can run twice. Messages a healthy session receives while idle — a
 PostgreSQL `NOTIFY`, a Redis push — do not end it.
 
 The check reads the socket without waiting, takes a bounded amount of what waits there, and costs
-one to two microseconds on a silent session. A connection used within the last half second is lent
-without it, so a busy pool does not pay for it. If the server
-closes such a connection, the operation that takes it fails, as one already in flight does. The pool
-drops the connection with that failure, also when the server says why before it closes — a PostgreSQL
-`FATAL`, a MySQL `4031` —, and then checks every other idle one before lending it, however recently it
-was used. A statement inside a transaction always fails with its session: it cannot move to another one.
+one to two microseconds on a silent session, avoiding burst failures even when a server closes
+connections milliseconds after their last query. A statement inside a transaction always fails with
+its session: it cannot move to another one.
 
 An idle session that still owes the answer of a withdrawn statement (see
 [Kept sessions](#kept-sessions)) counts as ended only when the server closed it and left nothing to
-read. While it is passed over for a clean one, it is checked at most once every half second.
+read.
 
 An operation another caller had already sent on an ended session fails as in any lost connection, with
 `Redis socket closed.` or its MySQL and PostgreSQL counterparts. A connection lost without a close —

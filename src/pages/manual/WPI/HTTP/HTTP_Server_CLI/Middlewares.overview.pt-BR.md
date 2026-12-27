@@ -708,7 +708,16 @@ new SecureHeaders(
    contentSecurityPolicy: "default-src 'self'",                       // CSP directive (default: "default-src 'self'")
    hsts: true,                                                        // Enable HSTS (default: true)
    hstsMaxAge: 31536000,                                              // HSTS max-age in seconds (default: 31536000)
-   permissionsPolicy: 'camera=(), microphone=(), geolocation=()'      // Permissions-Policy directive (default deny-all)
+   permissionsPolicy: 'camera=(), microphone=(), geolocation=()',     // Permissions-Policy directive (default deny-all)
+   hstsIncludeSubDomains: true                                        // Anexa `; includeSubDomains` ao HSTS (padrão: true)
+);
+```
+
+Quando outros subdomínios sob o mesmo domínio registrável ainda não servem HTTPS, desative `includeSubDomains` para que o HSTS valha apenas para o host exato:
+
+```php
+new SecureHeaders(
+   hstsIncludeSubDomains: false
 );
 ```
 
@@ -721,6 +730,18 @@ new SecureHeaders(
 ```
 
 Omitir `permissionsPolicy` emite o padrão restritivo (`camera=(), microphone=(), geolocation=()`). O valor deve conter apenas caracteres ASCII visíveis (`0x21`–`0x7E`), com espaços ou tabulações horizontais opcionais no interior e sem espaços no início ou no fim; valores vazios, com espaços nas extremidades, não-ASCII (`obs-text`), CR/LF, NUL ou outros caracteres de controle são recusados na construção com `InvalidArgumentException`.
+
+Para personalizar a `Content-Security-Policy` em uma rota específica (como uma pré-visualização em sandbox ou um iframe embarcado) sem remover o `SecureHeaders` globalmente, defina o header no handler — o `SecureHeaders` preserva qualquer `Content-Security-Policy` ASCII válida e não vazia já presente na resposta (sem distinção de maiúsculas/minúsculas, via `Header->set()`, `append()`, `queue()`, `preset()` ou `$Response(headers:)`, tanto em respostas síncronas quanto deferred) enquanto continua carimbando os demais headers de segurança:
+
+```php
+yield $Router->route('/preview', function (Request $Request, Response $Response) {
+   $Response->Header->set('Content-Security-Policy', "sandbox allow-scripts; default-src 'none'");
+
+   return $Response(body: $html);
+}, GET);
+```
+
+Valores de `Content-Security-Policy` ausentes, vazios, apenas com espaços em branco, com bytes de controle ou não-ASCII (inclusive após `$Response->Header->remove('Content-Security-Policy')` ou vindos de `queue()`/`preset()`) são limpos ou mascarados por resposta e recebem o fallback configurado em `contentSecurityPolicy`.
 
 **Fase:** Pós-processamento — adiciona headers de segurança à resposta. Ele implementa [`Sealing`](#sealing-de-respostas-deferred), então uma resposta deferred — a do trabalho, a de uma fronteira de erro ou a do Catcher, incluindo as respostas do `Authentication` com `deferred: true` — também os carrega.
 
@@ -911,28 +932,28 @@ A callback customizada de recusa `429` (`Closure(Request, Response): object`), o
 ### Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\SecureHeaders :updated="v1.6.0";
 
 ```php
-public function __construct (string $contentSecurityPolicy = "default-src 'self'", bool $hsts = true, int $hstsMaxAge = 31536000, string $permissionsPolicy = 'camera=(), microphone=(), geolocation=()')
+public function __construct (string $contentSecurityPolicy = "default-src 'self'", bool $hsts = true, int $hstsMaxAge = 31536000, string $permissionsPolicy = 'camera=(), microphone=(), geolocation=()', bool $hstsIncludeSubDomains = true)
 ```
 
-Cria o middleware. `$contentSecurityPolicy` define `Content-Security-Policy`; `$hsts` e `$hstsMaxAge` controlam `Strict-Transport-Security`; `$permissionsPolicy` define `Permissions-Policy` (posicionado por último para preservar compatibilidade com chamadas posicionais de 3 argumentos). Lança `InvalidArgumentException` quando `$permissionsPolicy` é vazio, possui espaços no início ou no fim, ou contém caracteres não-ASCII ou de controle proibidos (aceita apenas ASCII visível `0x21`–`0x7E` com SP/HTAB internos opcionais).
+Cria o middleware. `$contentSecurityPolicy` define `Content-Security-Policy`; `$hsts`, `$hstsMaxAge` e `$hstsIncludeSubDomains` controlam `Strict-Transport-Security` (omitindo `; includeSubDomains` quando `$hstsIncludeSubDomains` é `false`); `$permissionsPolicy` define `Permissions-Policy`. Lança `InvalidArgumentException` quando `$permissionsPolicy` é vazio, possui espaços no início ou no fim, ou contém caracteres não-ASCII ou de controle proibidos (aceita apenas ASCII visível `0x21`–`0x7E` com SP/HTAB internos opcionais).
 
 ```php
 public function process (object $Request, object $Response, Closure $next): object
 ```
 
-Invoca `$next($Request, $Response)` e aplica `X-Content-Type-Options`, `X-Frame-Options`, `X-XSS-Protection`, `Referrer-Policy`, `Content-Security-Policy`, `Permissions-Policy` e (quando `$hsts` é `true`) `Strict-Transport-Security` na resposta devolvida.
+Invoca `$next($Request, $Response)` e aplica `X-Content-Type-Options`, `X-Frame-Options`, `X-XSS-Protection`, `Referrer-Policy`, `Permissions-Policy`, (quando `$hsts` é `true`) `Strict-Transport-Security` e — salvo quando a resposta já carrega uma `Content-Security-Policy` ASCII válida e não vazia — `Content-Security-Policy` na resposta devolvida.
 
 ```php
 public function seal (Request $Request, Response $Response): void
 ```
 
-Aplica os mesmos headers de segurança a uma `Response` deferred no momento da liquidação.
+Aplica os mesmos headers de segurança a uma `Response` deferred no momento da liquidação, preservando qualquer `Content-Security-Policy` ASCII válida e não vazia já definida na resposta.
 
 ```php
 public private(set) string $contentSecurityPolicy
 ```
 
-Valor configurado de `Content-Security-Policy` (`"default-src 'self'"` por padrão).
+Valor padrão de `Content-Security-Policy` aplicado quando a resposta ainda não carrega um valor ASCII válido e não vazio (`"default-src 'self'"` por padrão).
 
 ```php
 public private(set) bool $hsts
@@ -951,6 +972,12 @@ public private(set) string $permissionsPolicy
 ```
 
 Valor configurado de `Permissions-Policy` (`'camera=(), microphone=(), geolocation=()'` por padrão).
+
+```php
+public private(set) bool $hstsIncludeSubDomains
+```
+
+Indica se `Strict-Transport-Security` anexa `; includeSubDomains` (`true` por padrão).
 
 ### Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\TrustedProxy
 

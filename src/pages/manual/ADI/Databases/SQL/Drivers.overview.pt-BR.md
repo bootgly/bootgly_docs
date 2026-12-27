@@ -455,8 +455,7 @@ probe (): bool
 ```
 
 Retorna `true` enquanto o servidor mantém aberta uma sessão idle, e `false` quando ela já terminou. O
-Pool pergunta antes de emprestar uma conexão que ficou idle por mais de meio segundo, ou qualquer uma
-idle depois de perder uma sessão. Ele roda no meio da busca do Pool, então lê uma quantidade limitada
+Pool pergunta antes de emprestar qualquer conexão idle. Ele roda no meio da busca do Pool, então lê uma quantidade limitada
 e nunca espera. Um driver que encontra a sessão encerrada a derruba: o que estava em voo nela falha, e
 o Pool recebe essas operações de volta pelo `drain()`. O padrão retorna `true`, para um driver sem
 servidor do outro lado, como o SQLite.

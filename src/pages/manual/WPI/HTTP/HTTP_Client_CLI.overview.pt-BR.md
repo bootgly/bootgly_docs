@@ -232,7 +232,7 @@ Regras do pool:
 - Os padrões são `min` = `0` e `max` = `1`; `max` tem teto de 1000 (limite do backend de eventos Select) e `min` é limitado por `max`.
 - `min` pré-disca de forma lazy na primeira requisição — as conexões aquecidas estacionam idle no pool.
 - Uma resposta keep-alive devolve a conexão ao pool; uma resposta `Connection: close` a descarta.
-- Conexões stale estacionadas são tratadas de forma transparente: uma sondagem de liveness não-consumidora descarta sockets mortos na aquisição, então uma requisição — inclusive um POST — sai em uma conexão nova quando o servidor já tinha fechado a estacionada. O `drain()` olha as conexões de um batch mais uma vez, pelo tempo que o batch esperou. Um caso não é visto: uma conexão HTTPS sobre HTTP/2 que o servidor fechou sem um `GOAWAY`; as requisições dela falham com status `'Connection Closed'`.
+- Conexões stale estacionadas são tratadas de forma transparente: uma sondagem de liveness não-consumidora descarta sockets mortos na aquisição, então uma requisição — inclusive um POST — sai em uma conexão nova quando o servidor já tinha fechado a estacionada. O `drain()` olha as conexões de um batch mais uma vez, pelo tempo que o batch esperou. Sobre HTTPS HTTP/2, frames de controle pendentes e alertas TLS `close_notify` são drenados na aquisição, então uma conexão fechada sem `GOAWAY` também é descartada e redialada de forma transparente.
 - Sobre HTTP/1.1, uma conexão reutilizada ainda pode terminar depois que a requisição foi escrita e antes de **qualquer** byte de resposta. O servidor pode ter processado essa requisição, então só um método idempotente (GET, HEAD, PUT, DELETE, OPTIONS, TRACE) é reenviado, uma vez, em uma conexão nova, sem consumir `maxRetries`. Um POST ou um PATCH, mesmo escrito só em parte, não é enviado de novo: ele falha com código `0` e status `'Connection Closed'`, e repeti-lo ou não é decisão sua. Ele só é reenviado quando nenhum de seus bytes tinha sido enviado.
 - O pool é por origem por construção: reconfigurar para outro host/porta aposenta todas as conexões do pool da origem anterior. Nos modos síncrono e batch, uma requisição feita para aquela origem não vai para a nova: o que ainda está na fila, em voo ou esperando um retry falha na hora com código `0`, então chame `drain()` antes de `configure()`. O mesmo acontece quando só as opções de TLS mudam. Quando um `configure()` posterior entrega um Configs sem `pool`, os limites anteriores são mantidos.
 - `configure()` também pode vir com o cliente em uso, em qualquer modo: veja [Apontar um cliente em uso para outra origem](#apontar-um-cliente-em-uso-para-outra-origem).
@@ -984,6 +984,8 @@ $Response = $Client->request(
 ```
 
 `Expect: 100-continue` é exclusivo do HTTP/1.1 — em conexões HTTP/2 o header é removido (campos específicos de conexão são proibidos pela RFC 9113 §8.2.2) e o body é enviado imediatamente.
+
+Se um servidor HTTP/1.1 devolver uma resposta final sem `100 Continue`, o cliente descarta o body não enviado e fecha a conexão em vez de reutilizá-la (RFC 9110 §10.1.1). Da mesma forma, quando uma resposta final chega antes do fim do envio do body (string, `Generator` ou `Request\Events::Send`), respostas `4xx`/`5xx` (e `3xx` ao abortar) interrompem o envio imediatamente — enviando `RST_STREAM(NO_ERROR)` em HTTP/2 — enquanto um `2xx` antecipado conclui o envio do body, salvo se o peer fechar ou enviar `RST_STREAM(NO_ERROR)` (um reset diferente de `NO_ERROR` falha o stream, e um servidor travado falha fechado com código `0` `'Timeout'`).
 
 ## Arquitetura
 

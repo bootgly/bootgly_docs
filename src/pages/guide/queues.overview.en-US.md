@@ -297,7 +297,7 @@ When a project is mounted (`Project::mount()`), queue storage is isolated automa
 never share jobs:
 
 - **File driver** — resolves its default `path` to `projects/<Name>/storage/queues/<name>/{ready,reserved,failed}/`
-  (always ignoring `BOOTGLY_STORAGE_DIR`; `storage/queues/<name>/...` when unmounted).
+  (or `<BOOTGLY_STORAGE_DIR>/projects/<slug>/...` when `BOOTGLY_STORAGE_DIR` is set in the environment; `storage/queues/<name>/...` when unmounted).
 - **Database driver** — qualifies its default `prefix` through `Context::qualify()` (`<scope>:`)
   and scopes every row and `list()` query by `"{$prefix}{$queue}"`, so multiple projects can
   safely share one `bootgly_jobs` table.
@@ -452,7 +452,7 @@ Emitter::$Instance->listen(Events::Failed,    function (Emission $E) {
 ## Security
 
 The job store is a **trust boundary**: only your app should be able to write to
-`projects/<Name>/storage/queues/` (ignoring `BOOTGLY_STORAGE_DIR`; `storage/queues/` when unmounted),
+`projects/<Name>/storage/queues/` (or `<BOOTGLY_STORAGE_DIR>/projects/<slug>/...` when `BOOTGLY_STORAGE_DIR` is set in the environment; `storage/queues/` when unmounted),
 the `bootgly_jobs` database table, or the Redis instance — protect them with filesystem, SQL, and
 network permissions. As defense in depth, `Job` accepts only scalars, `null`, and arrays in its
 payload (up to `Job::DEPTH = 255` nested array levels, matching `Driver::decode()`'s `max_depth`

@@ -2,7 +2,7 @@
 
 Bootgly ships a native, dependency-free template engine at `Bootgly\ABI\Templates\Template`.
 Templates are plain text with `@`-directives; the engine compiles them once to raw PHP, caches
-the compiled file under `projects/<Name>/storage/cache/templates/` (ignoring `BOOTGLY_STORAGE_DIR`;
+the compiled file under `projects/<Name>/storage/cache/templates/` (or `<BOOTGLY_STORAGE_DIR>/projects/<slug>/...` when `BOOTGLY_STORAGE_DIR` is set in the environment;
 `storage/cache/templates/` when unmounted) and recompiles automatically when the source
 changes. Inheritance (`@extends`/`@section`/`@yield`), includes and components with slots,
 HTML-escaped output and template-accurate error reporting come built in.
@@ -180,7 +180,7 @@ Everything between `@!:` and `@!;` passes through byte-for-byte.
 ## Compilation cache
 
 Compiled templates live in `projects/<Name>/storage/cache/templates/` when a project is mounted
-(ignoring `BOOTGLY_STORAGE_DIR`; `storage/cache/templates/` when unmounted) — or, for a process that cannot trust that directory
+(or `<BOOTGLY_STORAGE_DIR>/projects/<slug>/...` when `BOOTGLY_STORAGE_DIR` is set in the environment; `storage/cache/templates/` when unmounted) — or, for a process that cannot trust that directory
 (the demoted workers of a root launch), in its own `cache-<uid>/templates/`, and in a private
 `bootgly-<uid>/<app>/templates/` in the system temporary directory (emitting a loud warning once
 per rejected storage root via `Cache\Config::locate()`) when the storage tree itself belongs to

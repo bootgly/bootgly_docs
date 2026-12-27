@@ -199,7 +199,8 @@ $Server->configure(
       maxMultipartHeaderSize: 8 * 1024,       // 8 KB (default) — max size of a single part's headers
       maxMultipartFields: 1024,               // 1024 (default) — max number of text fields
       maxMultipartFiles: 1024,                // 1024 (default) — max number of file parts
-      downloadsMaxBytesOnDisk: 8 * 1024 * 1024 * 1024 // 8 GB (default) — aggregate spooled-upload ceiling (counter file sealed to 0600 even under default POSIX ACLs)
+      downloadsMaxBytesOnDisk: 8 * 1024 * 1024 * 1024, // 8 GB (default) — aggregate spooled-upload ceiling (counter file sealed to 0600 even under default POSIX ACLs)
+      maxBodyTime: null                       // null (default) — wall-clock body deadline in seconds across HTTP/1.1 & HTTP/2 (null keeps 60 s Content-Length/multipart, 30 s chunked, 300 s HTTP/2)
    ),
    new ResponseConfigs(
       Resources: null,                 // null (default) — no project response resources registered
@@ -238,7 +239,7 @@ $Server->configure(
 ```
 
 - **Optional `host`:** omitting `host:` on a `Listener` inherits the primary `Configs::$host`. Duplicate or wildcard-overlapping `(host, port)` pairs are rejected at `new ServerConfigs(...)`; multiple ephemeral `port: 0` listeners are allowed.
-- **Per-listener TLS, ALPN and protocol mode:** every accepted connection inherits the encryption, ALPN table, and `Protocols` mode (`Auto`, `HTTP1`, `HTTP2`) of the listener that accepted it. Safe server defaults (`verify_peer => false`, `verify_peer_name => false`) apply to every TLS listener. Inside handlers, `$Request->scheme` (`'http'` / `'https'`) and `$Request->secure` reflect the accepting connection, and both the HTTP/1.1 L1 parser cache and the route cache partition entries by scheme so plain and TLS traffic never collide.
+- **Per-listener TLS, ALPN, health and protocol mode:** every accepted connection inherits the encryption, ALPN table, health endpoint override, and `Protocols` mode (`Auto`, `HTTP1`, `HTTP2`) of the listener that accepted it. Safe server defaults (`verify_peer => false`, `verify_peer_name => false`) apply to every TLS listener. Inside handlers, `$Request->scheme` (`'http'` / `'https'`), `$Request->secure`, `$Request->listener`, and `$Request->serverPort` reflect the accepting socket: the HTTP/1.1 L1 parser cache partitions by encryption and stamps each request's listener on reuse, while the route response cache partitions by scheme and listener so traffic across ports never collides. To expose the built-in health probe only on an internal listener, leave `Configs(health: null)` on the primary and pass `new Listener(host: '127.0.0.1', port: 9090, health: '/health')` — or pass `health: false` on any listener that should opt out of a server-wide `health` path.
 - **`AutoTLS` across listeners:** `AutoTLS` may be placed on the primary listener or on any extra `Listener`, and the same `AutoTLS` instance can be shared across multiple TLS listeners (at most one distinct `AutoTLS` instance per server). Its HTTP-01 validation port cannot match any configured listener port; hot certificate swaps update only the `AutoTLS`-owned listeners with their respective ALPN offers, and HTTP-01 redirects target the `AutoTLS` listener's port.
 - **Fail-closed startup and full lifecycle:** if any listener fails to bind or register on the event loop, already-bound sockets are closed before `start()` aborts. A reload does not abort for that: it leaves out an additional listener that cannot be bound, or stays on the former primary address, and logs a critical record. Each address keeps its own TLS options and protocol, and the server ends only when going on could expose one (see [Reload](/guide/reload/overview/#when-the-primary-address-cannot-be-taken)). Graceful reloads (`SIGUSR2`, chunked over `SCM_RIGHTS` batches when total listener descriptors exceed 200), worker recycling (`maxRequests` / `maxMemory`), pause/resume and crash recovery preserve every configured listener.
 
@@ -670,7 +671,7 @@ $Server->configure(
 > [!WARNING]
 > Both `user` and `group` require the `posix` PHP extension and must be run as root initially.
 
-When a project is mounted, `Demotable` provisions the worker-writable subdirectories under `projects/<Name>/storage/` (always ignoring `BOOTGLY_STORAGE_DIR`, while keeping `storage/pids/` global at the kit root). For shared group-writable ancestors (such as POSIX group-ACL deployments), set the sticky bit with `chmod +t <dir>` (`1775`) — or remove group write with `chmod g-w <dir>`; world-writable ancestors are refused until cleared with `chmod o-w <dir>`. On initial exclusive creation of the spooled-upload quota counter file, `Downloads::open()` also clamps the inode explicitly to `0600` and re-verifies both descriptor and path so default POSIX ACLs cannot widen its mode beyond owner-only. See [Privilege Dropping](/manual/WPI/TCP/TCP_Server_CLI/overview/#privilege-dropping) for the full provisioning matrix.
+When a project is mounted, `Demotable` provisions the worker-writable subdirectories under `projects/<Name>/storage/` by default, or `<BOOTGLY_STORAGE_DIR>/projects/<slug>/` when `BOOTGLY_STORAGE_DIR` is set in the environment (while keeping `storage/pids/` global at the kit root). For shared group-writable ancestors (such as POSIX group-ACL deployments), set the sticky bit with `chmod +t <dir>` (`1775`) — or remove group write with `chmod g-w <dir>`; world-writable ancestors are refused until cleared with `chmod o-w <dir>`. On initial exclusive creation of the spooled-upload quota counter file, `Downloads::open()` also clamps the inode explicitly to `0600` and re-verifies both descriptor and path so default POSIX ACLs cannot widen its mode beyond owner-only. See [Privilege Dropping](/manual/WPI/TCP/TCP_Server_CLI/overview/#privilege-dropping) for the full provisioning matrix.
 
 ### Metrics endpoint
 
@@ -712,7 +713,7 @@ $Server->configure(
   `Observability::$Instance` — instruments the application pushes there are exported as well.
 - **Workers merge through files.** Each worker writes its snapshot to
   `projects/<Name>/storage/observability/<instance>/worker-<pid>.json` when a project is mounted
-  (always ignoring `BOOTGLY_STORAGE_DIR`, or `storage/observability/<instance>/worker-<pid>.json` when unmounted; `0600`, atomic) every 5 seconds and when it
+  (or `<BOOTGLY_STORAGE_DIR>/projects/<slug>/...` when `BOOTGLY_STORAGE_DIR` is set in the environment; or `storage/observability/<instance>/worker-<pid>.json` when unmounted; `0600`, atomic) every 5 seconds and when it
   stops; the master creates that directory (`0700`) before forking, refuses to start when it is a
   link, belongs to another user or is open to others, and removes it at an orderly stop. A scrape
   merges the answering worker's live registry — written to its own file first, so the next scrape
@@ -1554,7 +1555,7 @@ The server itself. Named arguments only — the constructor's first slot is the 
 | `Access` | `null\|Access` | `null` (= loopback, no token) | Who may scrape `metrics`: the socket peers (`allow`) and an optional Bearer token. Given without `metrics`, throws `InvalidArgumentException`. |
 | `Listeners` | `list<Listener>` | `[]` | Additional HTTP listeners (`Bootgly\WPI\Nodes\HTTP_Server_CLI\Configs\Listener`) served under the same master and worker pool. Duplicate or wildcard-overlapping `(host, port)` pairs and multiple distinct `AutoTLS` instances throw `InvalidArgumentException`. |
 
-### `HTTP_Server_CLI\Configs\Listener`
+### `HTTP_Server_CLI\Configs\Listener` :updated="v1.6.0";
 
 ```php
 new Bootgly\WPI\Nodes\HTTP_Server_CLI\Configs\Listener (
@@ -1563,11 +1564,12 @@ new Bootgly\WPI\Nodes\HTTP_Server_CLI\Configs\Listener (
    null|int $port = null,
    null|array $secure = null,
    null|AutoTLS $AutoTLS = null,
-   Protocols $protocols = Protocols::Auto
+   Protocols $protocols = Protocols::Auto,
+   null|false|string $health = null
 )
 ```
 
-One additional HTTP endpoint passed in `HTTP_Server_CLI\Configs(Listeners: [...])`. Named arguments only (`port` is required, `0`–`65535`). Throws `InvalidArgumentException` when `port` is out of range, `host` is blank, both `secure` and `AutoTLS` are given, or `protocols: Protocols::HTTP2` is paired with a non-`'h2'` `alpn_protocols`.
+One additional HTTP endpoint passed in `HTTP_Server_CLI\Configs(Listeners: [...])`. Named arguments only (`port` is required, `0`–`65535`). Throws `InvalidArgumentException` when `port` is out of range, `host` is blank, both `secure` and `AutoTLS` are given, `protocols: Protocols::HTTP2` is paired with a non-`'h2'` `alpn_protocols`, or `health` is an empty/non-absolute path (or equals `Configs::$metrics`).
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
@@ -1576,8 +1578,9 @@ One additional HTTP endpoint passed in `HTTP_Server_CLI\Configs(Listeners: [...]
 | `secure` | `null\|array` | `null` | Manual SSL/TLS stream context options (its `passphrase` is redacted in dumps and stack traces). Mutually exclusive with `AutoTLS`. |
 | `AutoTLS` | `null\|AutoTLS` | `null` | Managed ACME certificate lifecycle for this listener (at most one distinct `AutoTLS` instance per server, shareable across listeners). Mutually exclusive with `secure`. |
 | `protocols` | `Protocols` | `Protocols::Auto` | Served HTTP protocol mode for connections accepted on this listener (`Auto`, `HTTP1`, or `HTTP2`). |
+| `health` | `null\|false\|string` | `null` (= inherit) | Built-in health endpoint override for this listener: `null` inherits `Configs::$health`, `false` disables it on this listener, and an absolute path string (e.g. `'/health'`) exposes it on this listener only. |
 
-### `Request\Configs`
+### `Request\Configs` :updated="v1.6.0";
 
 ```php
 new Bootgly\WPI\Nodes\HTTP_Server_CLI\Request\Configs(/* named arguments only */)
@@ -1595,6 +1598,10 @@ Inbound limits. Every parameter is optional; `null` keeps the framework default.
 | `maxMultipartFields` | `null\|int` | `null` (= `1024`) | Maximum number of text fields accepted in a multipart request. |
 | `maxMultipartFiles` | `null\|int` | `null` (= `1024`) | Maximum number of file parts accepted in a multipart request. |
 | `downloadsMaxBytesOnDisk` | `null\|int` | `null` (= `8 GB`) | Aggregate ceiling, across every worker, for the bytes spooled uploads may keep on disk at once. |
+| `maxStreamBodySize` | `null\|int` | `null` (= `100 MB`) | Maximum decoded body size in bytes for opt-in streamed HTTP/2 request routes (`0` = unlimited). |
+| `maxStreamIdleTime` | `null\|int` | `null` (= `30 s`) | Seconds an opt-in streamed HTTP/2 request may go without `>= 16 KiB` DATA progress while its receive window is open (`>= 1`). |
+| `maxStreamWallTime` | `null\|int` | `null` (= `300 s`) | Maximum total wall-clock seconds an opt-in streamed HTTP/2 request body may stay open (`>= 1`). |
+| `maxBodyTime` | `null\|int` | `null` (= decoder defaults) | Maximum total wall-clock seconds allowed to receive a complete request body across HTTP/1.1 (`Content-Length`, `multipart/form-data`, `chunked`) and HTTP/2 buffered/multipart paths (`>= 1`; `null` keeps `60 s` Content-Length/multipart, `30 s` chunked, and `300 s` HTTP/2). Chunked trailers stay bounded at `5 s`, and stalled uploads remain bounded by both `maxBodyTime` and `connectionIdleTimeout`. |
 
 ### `Response\Configs`
 

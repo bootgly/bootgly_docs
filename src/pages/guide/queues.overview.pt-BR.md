@@ -302,7 +302,7 @@ automaticamente por meio de `Bootgly\ABI\Context` — dois projetos no mesmo kit
 de fila (ex.: `default`) nunca compartilham jobs:
 
 - **Driver File** — resolve o `path` padrão para `projects/<Name>/storage/queues/<name>/{ready,reserved,failed}/`
-  (sempre ignorando `BOOTGLY_STORAGE_DIR`; `storage/queues/<name>/...` quando desmontado).
+  (ou `<BOOTGLY_STORAGE_DIR>/projects/<slug>/...` quando `BOOTGLY_STORAGE_DIR` é definida no ambiente; `storage/queues/<name>/...` quando desmontado).
 - **Driver Database** — qualifica o `prefix` padrão por meio de `Context::qualify()` (`<scope>:`)
   e isola cada linha e consulta `list()` por `"{$prefix}{$queue}"`, permitindo que vários projetos
   compartilhem com segurança a mesma tabela `bootgly_jobs`.
@@ -462,7 +462,7 @@ Emitter::$Instance->listen(Events::Failed,    function (Emission $E) {
 ## Segurança
 
 O armazenamento de jobs é uma **fronteira de confiança**: só a sua aplicação deve conseguir
-escrever em `projects/<Name>/storage/queues/` (ignorando `BOOTGLY_STORAGE_DIR`; `storage/queues/` quando desmontado),
+escrever em `projects/<Name>/storage/queues/` (ou `<BOOTGLY_STORAGE_DIR>/projects/<slug>/...` quando `BOOTGLY_STORAGE_DIR` é definida no ambiente; `storage/queues/` quando desmontado),
 na tabela `bootgly_jobs` ou no servidor Redis — proteja-os com permissões de sistema de arquivos,
 SQL e rede. Como defesa em profundidade, `Job` aceita apenas escalares, `null` e arrays no payload
 (até `Job::DEPTH = 255` níveis de arrays aninhados, alinhado ao `max_depth` de 256 do

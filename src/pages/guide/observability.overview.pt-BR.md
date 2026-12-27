@@ -178,7 +178,7 @@ Access: new Access(allow: ['172.16.0.0/12'], token: getenv('METRICS_TOKEN') ?: n
 ### Como as métricas dos workers se mesclam
 
 Cada worker grava o seu registro em `projects/<Name>/storage/observability/<instância>/worker-<pid>.json`
-quando um projeto está montado (ignorando `BOOTGLY_STORAGE_DIR`; `storage/observability/<instância>/worker-<pid>.json` fora de projeto) a cada 5
+quando um projeto está montado (ou `<BOOTGLY_STORAGE_DIR>/projects/<slug>/...` quando `BOOTGLY_STORAGE_DIR` é definida no ambiente; `storage/observability/<instância>/worker-<pid>.json` fora de projeto) a cada 5
 segundos e quando para (`<instância>` é o id de estado do servidor, ex.: `HTTP_Server_CLI.8080`, ou
 `Demo~HTTP_Server_CLI.8080` num projeto). O master cria o diretório só para o dono (`0700`) antes de
 os workers subirem, e cada arquivo é `0600`, gravado atomicamente. Um servidor cujo diretório é um
@@ -575,7 +575,7 @@ tempo constante; sem token, uma requisição `$forwarded` (que carrega um cabeç
 new Bootgly\WPI\Nodes\HTTP_Server_CLI\Census (string $directory)
 ```
 Os snapshots por worker de uma instância de servidor (`projects/<Name>/storage/observability/<instância>/`
-quando um projeto está montado, ignorando `BOOTGLY_STORAGE_DIR`, ou `storage/observability/<instância>/` fora de projeto), como o
+quando um projeto está montado — ou `<BOOTGLY_STORAGE_DIR>/projects/<slug>/...` quando `BOOTGLY_STORAGE_DIR` é definida no ambiente — ou `storage/observability/<instância>/` fora de projeto), como o
 endpoint e o script de envio os leem. `$directory` e `$failure` (a causa da última gravação deste
 worker que falhou — `no such directory`, `Permission denied`, `No space left on device`, … — ou
 `null`) são públicos; constantes `INTERVAL` (5 s entre gravações), `AGE` (30 s,
