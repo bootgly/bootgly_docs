@@ -296,6 +296,7 @@ export default {
     config: {
       icon: 'create_new_folder',
       status: 'done',
+      updated: ['v1.6.0'],
       meta: {
         description: {
           'en-US': 'Structure Bootgly projects with boot files, metadata and reusable resources for CLI and Web apps.',
@@ -466,6 +467,7 @@ export default {
     config: {
       icon: 'dns',
       status: 'done',
+      updated: ['v1.6.0'],
       meta: {
         description: {
           'en-US': 'Run an event-driven HTTP server in pure PHP with workers, fibers, routing and middleware.',
@@ -491,7 +493,7 @@ export default {
       icon: 'bolt',
       status: 'done',
       version: 'v0.19.0',
-      updated: ['v1.0.0', 'v1.0.8'],
+      updated: ['v1.0.0', 'v1.0.8', 'v1.6.0'],
       meta: {
         description: {
           'en-US': 'Serve HTTP/2 natively — h2 over TLS (ALPN) and cleartext prior knowledge, HPACK, multiplexing, flow control and rapid-reset protection, dependency-free.',
@@ -513,6 +515,7 @@ export default {
     config: {
       icon: 'last_page',
       status: 'done',
+      updated: ['v1.6.0'],
       meta: {
         title: {
           'en-US': 'HTTP Server Request',
@@ -538,7 +541,7 @@ export default {
     config: {
       icon: 'first_page',
       status: 'done',
-      updated: ['v1.4.9', 'v1.5.0'],
+      updated: ['v1.4.9', 'v1.5.0', 'v1.6.0'],
       meta: {
         title: {
           'en-US': 'HTTP Server Response',
@@ -564,6 +567,7 @@ export default {
     config: {
       icon: 'extension',
       status: 'done',
+      updated: ['v1.6.0'],
       meta: {
         description: {
           'en-US': 'Extend HTTP responses with built-in and project resources such as JSON, View, Database, KV, HTTP and S3.',
@@ -588,6 +592,7 @@ export default {
     config: {
       icon: 'alt_route',
       status: 'done',
+      updated: ['v1.6.0'],
       meta: {
         description: {
           'en-US': 'Match routes and dispatch HTTP requests through Bootgly routing.',
@@ -609,7 +614,7 @@ export default {
     config: {
       icon: 'shield',
       status: 'done',
-      updated: ['v1.4.0', 'v1.4.9'],
+      updated: ['v1.4.0', 'v1.4.9', 'v1.6.0'],
       meta: {
         title: {
           'en-US': 'HTTP Server Authentication',
@@ -683,7 +688,7 @@ export default {
       icon: 'smart_toy',
       status: 'done',
       version: 'v1.2.0',
-      updated: ['v1.3.1', 'v1.4.0'],
+      updated: ['v1.3.1', 'v1.4.0', 'v1.6.0'],
       meta: {
         description: {
           'en-US': 'Serve an MCP server on a route over Streamable HTTP: sessions shared across workers and bound to the caller, the opt-in stateless revision 2026-07-28 without a session (headers checked against the body, MCP status codes), protocol-version and Origin checks, JSON or event-stream answers, the GET listening stream and DELETE, a budget for each POST and a cap on the sessions of each caller.',
@@ -737,7 +742,7 @@ export default {
     config: {
       icon: 'desktop_windows',
       status: 'done',
-      updated: ['v1.4.0'],
+      updated: ['v1.4.0', 'v1.6.0'],
       meta: {
         description: {
           'en-US': 'Send outbound HTTP requests from the CLI with Bootgly client, decoding and connection flow.',
@@ -810,6 +815,7 @@ export default {
       icon: 'cable',
       status: 'new',
       version: 'v1.4.0',
+      updated: ['v1.6.0'],
       meta: {
         description: {
           'en-US': 'Call the tools of an MCP server behind a URL over Streamable HTTP: from a command or inside defer() with the deferral Response, the token hook for your OAuth, TLS options and a Resolution closure to vet destinations, timeouts and the answer bound, and what the transport refuses.',
@@ -944,6 +950,7 @@ export default {
       icon: 'swap_horiz',
       status: 'done',
       version: 'v1.4.9',
+      updated: ['v1.6.0'],
       meta: {
         description: {
           'en-US': 'Upgrade an HTTP Server CLI route to WebSocket on the same port — same-origin and identity checks by default, per-endpoint limits, rooms across workers.',
@@ -970,7 +977,7 @@ export default {
       icon: 'cell_tower',
       status: 'done',
       version: 'v0.19.0',
-      updated: ['v0.20.0', 'v1.0.0', 'v1.0.8'],
+      updated: ['v0.20.0', 'v1.0.0', 'v1.0.8', 'v1.6.0'],
       meta: {
         description: {
           'en-US': 'Talk to a WebSocket endpoint in pure PHP — RFC 6455 masked framing, fragmentation, ping/pong, permessage-deflate and wss://.',
@@ -1004,6 +1011,7 @@ export default {
     config: {
       icon: 'dns',
       status: 'done',
+      updated: ['v1.6.0'],
       meta: {
         description: {
           'en-US': 'Accept low-level TCP connections with non-blocking sockets, multi-worker runtime and raw package handlers.',
@@ -1031,6 +1039,7 @@ export default {
     config: {
       icon: 'desktop_windows',
       status: 'done',
+      updated: ['v1.6.0'],
       meta: {
         description: {
           'en-US': 'Open low-level outbound TCP connections for custom protocols, event loops and raw socket workflows.',
@@ -1116,6 +1125,7 @@ export default {
       icon: 'public',
       status: 'new',
       version: 'v1.4.0',
+      updated: ['v1.6.0'],
       meta: {
         description: {
           'en-US': 'Resolve host names and ask DNS for records without stopping a worker: lookups park on the event loop, share one query per name, and only checked answers are used and cached.',
@@ -1148,6 +1158,7 @@ export default {
       icon: 'sensors',
       status: 'done',
       version: 'v1.5.0',
+      updated: ['v1.6.0'],
       meta: {
         description: {
           'en-US': 'Native PHP 8.6+ Io\\Poll event loop (epoll/kqueue/poll): automatically selected by TCP, HTTP and WebSocket workers without an FD_SETSIZE descriptor cap.',
@@ -1347,6 +1358,7 @@ export default {
       icon: 'cable',
       status: 'new',
       version: 'v1.4.0',
+      updated: ['v1.6.0'],
       meta: {
         description: {
           'en-US': 'Launch an MCP server as a child process and call its tools over stdio: the argv command, the environment allowlist or inherit, stderr to a Sink and skipped lines to a Reporter, the probe wait, timeouts and the line bound, the child\'s life and shutdown, POSIX only.',
@@ -2613,6 +2625,7 @@ export default {
       icon: 'swap_horiz',
       status: 'done',
       version: 'v1.1.0',
+      updated: ['v1.6.0'],
       meta: {
         description: {
           'en-US': 'A transport-independent JSON-RPC 2.0 dispatcher: methods by name, single requests, batches and notifications, designed errors with Fault, hidden internal errors with a Reporter, the batch limit and an HTTP route recipe.',
@@ -2663,6 +2676,7 @@ export default {
       icon: 'cable',
       status: 'new',
       version: 'v1.4.0',
+      updated: ['v1.6.0'],
       meta: {
         description: {
           'en-US': 'Call the tools of another MCP server from your application: Streamable HTTP from a command or inside defer(), stdio for a server you launch, both protocol eras with the probe and its per-worker cache, a token hook for your OAuth, Rejection and Failure, and what the minimal client leaves out.',
@@ -2696,6 +2710,7 @@ export default {
       icon: 'key',
       status: 'new',
       version: 'v1.5.0',
+      updated: ['v1.6.0'],
       meta: {
         description: {
           'en-US': 'Transport-independent OAuth 2.1 client for API and MCP authorization: discovery from 401 (RFC 9728, RFC 8414), dynamic client registration (RFC 7591), authorization code with mandatory PKCE S256, RFC 8707 resource indicators, RFC 9207 iss checks, refresh, 403 step-up, external token store contract, and MCP_Client_CLI token hook integration.',
@@ -2780,7 +2795,7 @@ export default {
       icon: 'hub',
       status: 'done',
       version: 'v0.16.0',
-      updated: ['v0.22.0', 'v1.0.0', 'v1.0.4', 'v1.0.5', 'v1.0.11', 'v1.0.12', 'v1.0.13'],
+      updated: ['v0.22.0', 'v1.0.0', 'v1.0.4', 'v1.0.5', 'v1.0.11', 'v1.0.12', 'v1.0.13', 'v1.6.0'],
       meta: {
         description: {
           'en-US': 'The transport-agnostic DBAL core both facades extend: connection config, the connection pool, how an operation runs and fails, Operation states and Result fields.',
@@ -2834,7 +2849,7 @@ export default {
       icon: 'device_hub',
       status: 'done',
       version: 'v0.16.0',
-      updated: ['v1.0.12', 'v1.0.13'],
+      updated: ['v1.0.12', 'v1.0.13', 'v1.6.0'],
       meta: {
         description: {
           'en-US': 'The database connection pool: sizing and co-location, synchronous waits, deadlines, cancellation, withdrawn work and session reset, and replica health.',
@@ -2887,7 +2902,7 @@ export default {
       icon: 'dataset',
       status: 'done',
       version: 'v0.16.0',
-      updated: ['v1.0.12', 'v1.0.13', 'v1.1.0', 'v1.3.0'],
+      updated: ['v1.0.12', 'v1.0.13', 'v1.1.0', 'v1.3.0', 'v1.6.0'],
       meta: {
         description: {
           'en-US': 'The SQL facade: open a database, its SQL config keys, run and await queries, read the outcome, read-after-write routing, builders, transactions and repositories, events and errors.',
@@ -2915,7 +2930,7 @@ export default {
       icon: 'cable',
       status: 'done',
       version: 'v0.16.0',
-      updated: ['v0.22.0', 'v1.0.0', 'v1.0.11', 'v1.0.12', 'v1.0.13'],
+      updated: ['v0.22.0', 'v1.0.0', 'v1.0.11', 'v1.0.12', 'v1.0.13', 'v1.6.0'],
       meta: {
         description: {
           'en-US': 'Native SQL wire drivers: PostgreSQL, MySQL/MariaDB and SQLite — selection, capabilities, result differences, error codes, limits and pool notes.',
@@ -2967,7 +2982,7 @@ export default {
       icon: 'bolt',
       status: 'done',
       version: 'v0.22.0',
-      updated: ['v1.0.0', 'v1.0.3', 'v1.0.11', 'v1.0.12', 'v1.0.13'],
+      updated: ['v1.0.0', 'v1.0.3', 'v1.0.11', 'v1.0.12', 'v1.0.13', 'v1.6.0'],
       meta: {
         description: {
           'en-US': 'Native MySQL/MariaDB driver: caching_sha2 authentication, TLS, binary prepared statements and KILL QUERY.',
@@ -3019,7 +3034,7 @@ export default {
       icon: 'data_object',
       status: 'done',
       version: 'v0.22.0',
-      updated: ['v1.0.12', 'v1.0.13'],
+      updated: ['v1.0.12', 'v1.0.13', 'v1.6.0'],
       meta: {
         description: {
           'en-US': 'How PostgreSQL, MySQL and SQLite bind PHP parameters and return column types, side by side, and what to normalize in PHP for portable code.',
@@ -3049,7 +3064,7 @@ export default {
       icon: 'sync_alt',
       status: 'done',
       version: 'v0.16.0',
-      updated: ['v1.0.0', 'v1.0.5', 'v1.0.11', 'v1.0.12', 'v1.0.13', 'v1.3.0'],
+      updated: ['v1.0.0', 'v1.0.5', 'v1.0.11', 'v1.0.12', 'v1.0.13', 'v1.3.0', 'v1.6.0'],
       meta: {
         description: {
           'en-US': 'SQL transactions on one pinned pooled connection: commit, rollback and abort, savepoints, refusals, repositories inside a transaction, read-after-write marks and lifecycle events.',
@@ -3075,7 +3090,7 @@ export default {
       icon: 'storage',
       status: 'done',
       version: 'v0.16.0',
-      updated: ['v1.0.4', 'v1.0.12'],
+      updated: ['v1.0.4', 'v1.0.12', 'v1.6.0'],
       meta: {
         description: {
           'en-US': 'Build parameterized SELECT, INSERT, UPDATE and DELETE statements through the SQL Query Builder.',
@@ -3101,7 +3116,7 @@ export default {
       icon: 'search',
       status: 'done',
       version: 'v0.16.0',
-      updated: ['v1.0.0', 'v1.0.3', 'v1.0.12'],
+      updated: ['v1.0.0', 'v1.0.3', 'v1.0.12', 'v1.6.0'],
       meta: {
         description: {
           'en-US': 'Read rows with select, filters, text matching, joins, aliases, aggregates, grouping, order and locks.',
@@ -3127,7 +3142,7 @@ export default {
       icon: 'edit_note',
       status: 'done',
       version: 'v0.16.0',
-      updated: ['v0.22.0', 'v1.0.12'],
+      updated: ['v0.22.0', 'v1.0.12', 'v1.6.0'],
       meta: {
         description: {
           'en-US': 'Write rows with insert, multi-row set values, update/delete guards, RETURNING output and upsert handling.',
@@ -3153,7 +3168,7 @@ export default {
       icon: 'account_tree',
       status: 'done',
       version: 'v0.16.0',
-      updated: ['v1.0.12'],
+      updated: ['v1.0.12', 'v1.6.0'],
       meta: {
         description: {
           'en-US': 'Compose advanced query shapes with Identifier, Expression, nested filters, subqueries, derived tables and CTEs.',
@@ -3179,7 +3194,7 @@ export default {
       icon: 'compare_arrows',
       status: 'done',
       version: 'v0.16.0',
-      updated: ['v0.22.0', 'v1.0.12'],
+      updated: ['v0.22.0', 'v1.0.12', 'v1.6.0'],
       meta: {
         description: {
           'en-US': 'Compare Query Builder output across PostgreSQL, MySQL and SQLite: quotes, placeholders and capabilities.',
@@ -3209,7 +3224,7 @@ export default {
       icon: 'schema',
       status: 'done',
       version: 'v0.16.0',
-      updated: ['v1.0.12'],
+      updated: ['v1.0.12', 'v1.6.0'],
       meta: {
         description: {
           'en-US': 'Compile portable CREATE, ALTER, DROP, RENAME, index and constraint DDL into dialect-specific SQL.',
@@ -3235,7 +3250,7 @@ export default {
       icon: 'view_column',
       status: 'done',
       version: 'v0.16.0',
-      updated: ['v1.0.0', 'v1.0.12', 'v1.1.0'],
+      updated: ['v1.0.0', 'v1.0.12', 'v1.1.0', 'v1.6.0'],
       meta: {
         description: {
           'en-US': 'Define tables and columns fluently: types, modifiers, keys, references and auxiliary enums.',
@@ -3261,7 +3276,7 @@ export default {
       icon: 'history',
       status: 'done',
       version: 'v0.16.0',
-      updated: ['v1.0.12'],
+      updated: ['v1.0.12', 'v1.6.0'],
       meta: {
         description: {
           'en-US': 'Version the schema with migration files, the Runner, batches, history, transactions and locking.',
@@ -3284,7 +3299,7 @@ export default {
       icon: 'compare_arrows',
       status: 'done',
       version: 'v0.16.0',
-      updated: ['v0.22.0', 'v1.0.4', 'v1.0.12', 'v1.1.0'],
+      updated: ['v0.22.0', 'v1.0.4', 'v1.0.12', 'v1.1.0', 'v1.6.0'],
       meta: {
         description: {
           'en-US': 'PostgreSQL, MySQL and SQLite compilation differences and capability checks.',
@@ -3374,7 +3389,7 @@ export default {
       icon: 'sell',
       status: 'done',
       version: 'v0.16.0',
-      updated: ['v1.0.13'],
+      updated: ['v1.0.13', 'v1.6.0'],
       meta: {
         description: {
           'en-US': 'Table, Key, Column and Relation attributes: generated and application-assigned keys, the insert, update, generated and nullable column flags, and relation kinds, keys, pivots, names and lazy wrappers.',
@@ -3426,7 +3441,7 @@ export default {
       icon: 'last_page',
       status: 'done',
       version: 'v0.22.0',
-      updated: ['v1.0.13', 'v1.1.0'],
+      updated: ['v1.0.13', 'v1.1.0', 'v1.6.0'],
       meta: {
         description: {
           'en-US': 'Paginate ORM repositories by page with a COUNT(*) total or by keyset cursor: REST bodies and headers in HTTP routes, cursor walks at the ADI layer and the order columns a cursor accepts.',
@@ -3452,7 +3467,7 @@ export default {
       icon: 'hub',
       status: 'done',
       version: 'v0.16.0',
-      updated: ['v1.0.0', 'v1.0.13'],
+      updated: ['v1.0.0', 'v1.0.13', 'v1.6.0'],
       meta: {
         description: {
           'en-US': 'Load ORM relations as deferred operations, eagerly through an await bridge or lazily through LazyCollection/LazyReference wrappers, for has-one, has-many, belongs-to and many-to-many data; relation properties are never persisted.',
@@ -3478,7 +3493,7 @@ export default {
       icon: 'filter_list',
       status: 'done',
       version: 'v0.16.0',
-      updated: ['v1.0.13', 'v1.1.0'],
+      updated: ['v1.0.13', 'v1.1.0', 'v1.6.0'],
       meta: {
         description: {
           'en-US': 'Describe the rows an ORM repository reads: filters by property or column, OR, text matching, order, slices, row locks, relations to load and named scopes, with the call-order caveats.',
@@ -3930,7 +3945,7 @@ export default {
   '/ABI/IO/Archives/Zip': {
     config: {
       icon: 'folder_zip',
-      status: 'new',
+      status: 'done',
       version: 'v1.6.0',
       meta: {
         description: {
@@ -3989,6 +4004,7 @@ export default {
       icon: 'dns',
       status: 'new',
       version: 'v1.4.0',
+      updated: ['v1.6.0'],
       meta: {
         description: {
           'en-US': 'Resolve a host name to its IP addresses through the system resolver, synchronously, and tell a name with no answer from a lookup with a bad one.',
@@ -4070,6 +4086,7 @@ export default {
       icon: 'rule',
       status: 'done',
       version: 'v1.2.0',
+      updated: ['v1.6.0'],
       meta: {
         description: {
           'en-US': 'Configure bootgly lint check in one bootgly.Lint.php: the trees checked, the paths excluded, the rules enforced and every waiver with its reason — stale waivers fail the run.',

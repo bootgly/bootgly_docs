@@ -80,7 +80,7 @@ export default {
     config: {
       icon: 'play_arrow',
       status: 'done',
-      updated: ['v1.5.0'],
+      updated: ['v1.5.0', 'v1.6.0'],
       meta: {
         description: {
           'en-US': 'Run Bootgly suites and individual tests via the bootgly CLI, with parallel workers, LPT sharding, durations, coverage and static analysis.',

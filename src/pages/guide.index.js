@@ -3,6 +3,7 @@ export default {
     config: {
       icon: 'flag',
       status: 'done',
+      updated: ['v1.6.0'],
       meta: {
         description: {
           'en-US': 'Install Bootgly with one command and create your first project with the wizard.',
@@ -110,6 +111,7 @@ export default {
     config: {
       icon: 'view_in_ar',
       status: 'done',
+      updated: ['v1.6.0'],
       meta: {
         description: {
           'en-US': 'Run the Bootgly kit image, build your own on the framework image, and benchmark against other frameworks — all with Docker.',
@@ -196,7 +198,7 @@ export default {
       icon: 'login',
       status: 'done',
       version: 'v1.0.0',
-      updated: ['v1.0.10', 'v1.1.0', 'v1.3.0'],
+      updated: ['v1.0.10', 'v1.1.0', 'v1.3.0', 'v1.6.0'],
       meta: {
         title: {
           'en-US': 'Authentication Guide',
@@ -258,6 +260,7 @@ export default {
       icon: 'https',
       status: 'done',
       version: 'v1.0.0',
+      updated: ['v1.6.0'],
       meta: {
         description: {
           'en-US': 'Automatic HTTPS: the server obtains, hot-swaps and renews Let\'s Encrypt certificates natively (ACME v2, HTTP-01) — no certbot, no cron.',
@@ -313,7 +316,7 @@ export default {
       icon: 'cached',
       status: 'done',
       version: 'v0.17.0',
-      updated: ['v0.19.0', 'v1.0.0', 'v1.0.3', 'v1.0.6', 'v1.0.10', 'v1.0.12', 'v1.0.13', 'v1.1.0', 'v1.4.0'],
+      updated: ['v0.19.0', 'v1.0.0', 'v1.0.3', 'v1.0.6', 'v1.0.10', 'v1.0.12', 'v1.0.13', 'v1.1.0', 'v1.4.0', 'v1.6.0'],
       meta: {
         description: {
           'en-US': 'Cache values with File, APCu, Shared-memory or Redis drivers — TTL, tags, atomic counters and the multi-worker rate-limit backend.',
@@ -481,7 +484,7 @@ export default {
       icon: 'stream',
       status: 'done',
       version: 'v0.24.0',
-      updated: ['v1.3.0'],
+      updated: ['v1.3.0', 'v1.6.0'],
       meta: {
         description: {
           'en-US': 'Push live events to browsers over plain HTTP with Server-Sent Events — the text/event-stream Response resource with heartbeat, retry and Last-Event-ID resume, on HTTP/1.1 and HTTP/2.',
@@ -787,6 +790,7 @@ export default {
     config: {
       icon: 'rule',
       status: 'done',
+      updated: ['v1.6.0'],
       meta: {
         description: {
           'en-US': 'Check your code against Bootgly\'s style with bootgly lint check — eight rules, three auto-fixable, configured once in a bootgly.Lint.php with recorded exemptions — and a JSON report for agents.',
@@ -841,6 +845,7 @@ export default {
     config: {
       icon: 'speed',
       status: 'done',
+      updated: ['v1.6.0'],
       meta: {
         description: {
           'en-US': 'Tune HTTP workers, benchmark concurrency, ADI Database pools and PostgreSQL settings for Bootgly projects.',
@@ -984,6 +989,7 @@ export default {
     config: {
       icon: 'lan',
       status: 'done',
+      updated: ['v1.6.0'],
       meta: {
         description: {
           'en-US': 'Route safe SQL reads to replica pools while writes, transactions and builder lock() queries stay on primary.',
@@ -1040,6 +1046,7 @@ export default {
     config: {
       icon: 'schema',
       status: 'done',
+      updated: ['v1.6.0'],
       meta: {
         description: {
           'en-US': 'Create, apply, roll back and sync SQL schema migrations end to end with the Bootgly Schema Builder and CLI.',
@@ -1096,6 +1103,7 @@ export default {
     config: {
       icon: 'autorenew',
       status: 'done',
+      updated: ['v1.6.0'],
       meta: {
         description: {
           'en-US': 'Graceful hot-reload of a running server — drain in-flight requests, re-exec the master, reload all code with the same PID.',
@@ -1121,6 +1129,7 @@ export default {
     config: {
       icon: 'new_releases',
       status: 'done',
+      updated: ['v1.6.0'],
       meta: {
         description: {
           'en-US': 'The compatibility promise behind a Bootgly version number — what a minor or a patch may change, the deprecation policy and how long a release is supported.',
