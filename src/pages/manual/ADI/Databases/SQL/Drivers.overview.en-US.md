@@ -463,6 +463,16 @@ the server has answered, and a later drop of the session owes them no slot. It i
 default, for drivers that never detach.
 
 ```php
+public null|Operation $Writer { get; }
+```
+
+The unfinished operation whose request is half written on the session, if any. Another operation handed
+the same connection waits behind it whatever room the socket has, so a synchronous wait sleeps for a
+millisecond instead of asking the socket. PostgreSQL and Redis set it. It is `null` by default, for a
+driver that never lets another operation wait for room to write: on MySQL, the ones behind a half-written
+command wait to read, and write the rest of it themselves once its deadline has passed. Since 1.6.0.
+
+```php
 taint (Connection $Connection): void
 ```
 

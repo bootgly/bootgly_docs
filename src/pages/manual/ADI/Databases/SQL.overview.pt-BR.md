@@ -731,6 +731,21 @@ structure (): Schema
 Retorna o Schema Builder da fachada, criado na primeira chamada.
 
 ```php
+pin (bool $dedicated = true): Closure
+```
+
+Retorna uma closure runner de consulta fixada em uma única conexão ao primário
+`Closure(string $SQL, array $parameters = []): array{rows: array, affected: int}`, pronta para
+componentes com estado de sessão como [`ACI\Locks`](/guide/locks/overview/) e
+[`ACI\Queues`](/guide/queues/overview/) sem fazer camadas inferiores dependerem de `ADI`. Com
+`$dedicated = true` (padrão) em bancos de rede ou SQLite em arquivo, cria uma fachada `SQL`
+primária isolada (`replicas: []`, `pool: ['min' => 0, 'max' => 1]`) para que advisory locks de
+sessão e reivindicações de fila nunca alcancem réplicas de leitura nem disputem conexão com outras
+consultas; em SQLite `:memory:` ou quando `$dedicated = false`, reutiliza a fachada atual. Lança
+`RuntimeException` com a mensagem de erro do servidor (e o código numérico quando disponível) se
+uma consulta falhar.
+
+```php
 begin (): Transaction
 ```
 

@@ -33,8 +33,7 @@ a instrução que nomeiam. Qual chamada define qual modo, e o que cada modo comp
 > `set()` sozinho não faz uma escrita: sem `insert()`, `update()` ou `upsert()`, o builder continua
 > um `SELECT`, roda sem erro e não escreve nada.
 
-Um `SELECT` cuja common table expression escreve ainda conta como leitura por ora, então pode rodar
-em uma réplica de leitura — veja
+Um `SELECT` cuja common table expression escreve roda no primário — veja
 **[Common table expressions](/manual/ADI/Databases/SQL/Builder/Composing/overview/#common-table-expressions)**.
 
 ## Inserir uma linha
@@ -205,9 +204,11 @@ $Database->await($Database->query($Update))->Result->affected; // 1
 `InvalidArgumentException` com `SQL update set values must be singular.` — do `set()` que o passa,
 ou do `update()` para valores atribuídos antes dele.
 
-`limit()`, `order()`, `join()` e as outras chamadas de leitura não chegam a um `UPDATE` nem a um
-`DELETE`: são descartadas sem erro, então `limit(1)` não limita as linhas que qualquer uma das duas
-instruções muda. O que cada modo compila está em
+`limit()`, `skip()`, `order()`, `join()`, `group()`, `having()` e `lock()` não cabem em um `UPDATE`
+nem em um `DELETE`: com uma delas, o `compile()` lança, com o nome da chamada —
+`SQL update/delete does not take limit().` Para mudar só algumas linhas, filtre pelas chaves delas,
+com uma subquery que tem a cláusula: `->filter(Columns::Id, Operators::In, $Subquery)` (o MySQL
+recusa um `LIMIT` ali). O que cada modo compila está em
 **[Modos](/manual/ADI/Databases/SQL/Builder/overview/#modos)**.
 
 ## Apagar linhas
@@ -237,13 +238,7 @@ builder antes de qualquer envio (veja
 **[Erros](/manual/ADI/Databases/SQL/Builder/overview/#erros)** mostra o erro capturado, e o único
 jeito de mudar ou remover toda linha de propósito.
 
-> [!WARNING]
-> Por ora, um builder de subquery que você altera depois que o builder externo compilou não chega à
-> instrução que roda, então um `DELETE` pode remover as linhas da subquery antiga — veja
-> **[Compile e execute](/manual/ADI/Databases/SQL/Builder/overview/#compile-e-execute)**.
-
 ## Upsert
-
 ```php
 $Upsert = $Database
    ->table(Tables::Users)
@@ -278,8 +273,8 @@ $Database->await($Database->query($Upsert))->Result->affected; // PostgreSQL and
 ```
 
 - `upsert()` muda o builder para INSERT sozinho: o `insert()` acima é opcional.
-- Toda coluna atribuída que não é coluna de conflito recebe o valor que chega; não há como
-  atualizar só algumas delas.
+- Toda coluna atribuída que não é coluna de conflito recebe o valor que chega. Para atualizar só
+  algumas delas, use [`reconcile()`](#escolha-o-que-um-upsert-atualiza).
 - No PostgreSQL e no SQLite, as colunas de conflito devem ser as colunas de uma chave primária ou de
   um índice único, ou a operação falha: `there is no unique or exclusion constraint matching the ON CONFLICT specification`
   (`42P10`) no PostgreSQL, `Unable to prepare statement: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint`
@@ -319,6 +314,67 @@ PostgreSQL e SQLite compilam `ON CONFLICT ("name") DO NOTHING`, e o MySQL
 `` ON DUPLICATE KEY UPDATE `name` = `name` ``, que deixa a linha como estava: a primeira execução
 insere a tag, e a segunda não muda nada.
 
+## Escolha o que um upsert atualiza
+
+O `reconcile()` recebe a lista do que atualizar em um conflito, e depois as colunas da chave única a
+que ele responde. Uma coluna na lista recebe o valor que chega; um par `'coluna' => Expression`
+calcula um:
+
+```php
+use Bootgly\ADI\Databases\SQL\Builder\Expression;
+
+$Upsert = $Database
+   ->table(Tables::Users)
+   ->insert()
+   ->set(Columns::Name, 'Ada')
+   ->set(Columns::Email, 'ada@example.com')
+   ->set(Columns::Active, true)
+   ->reconcile(
+      [Columns::Active, 'name' => new Expression('COALESCE(users.name, ?)', ['unknown'])],
+      [Columns::Email]
+   );
+```
+
+PostgreSQL:
+
+```sql
+INSERT INTO "users" ("name", "email", "active") VALUES ($1, $2, $3) ON CONFLICT ("email") DO UPDATE SET "active" = EXCLUDED."active", "name" = COALESCE(users.name, $4)
+```
+
+Na expressão, uma coluna sob o nome da tabela dela é o valor que a linha já tem.
+
+Uma lista vazia deixa a linha existente como está, que é o inserir se faltar. Sem o segundo
+argumento, conta um conflito com qualquer chave única:
+
+```php
+$Insert = $Database
+   ->table(Tables::Users)
+   ->insert()
+   ->set(Columns::Name, 'Ada')
+   ->set(Columns::Email, 'ada@example.com')
+   ->reconcile([]);
+```
+
+PostgreSQL e SQLite compilam `ON CONFLICT DO NOTHING`, e o MySQL
+`` ON DUPLICATE KEY UPDATE `name` = `name` ``.
+
+O que o segundo argumento pode ser depende da engine:
+
+| `$Targets` | PostgreSQL | MySQL | SQLite |
+| --- | --- | --- | --- |
+| As colunas de uma chave única | sim | lança: o upsert dele responde a qualquer chave única | sim |
+| `null`, com algo a atualizar | lança: `ON CONFLICT DO UPDATE` precisa de um alvo | sim | sim, a partir da versão 3.35.0 |
+| `null`, com uma lista vazia | sim | sim | sim |
+
+Então no MySQL você diz isso: `reconcile([Columns::Active])` atualiza a linha dona de *qualquer uma*
+das chaves únicas que colidem. Para um índice único parcial, dê o predicado dele como terceiro
+argumento: `reconcile([Columns::Name], [Columns::Email], new Expression('active'))` compila
+`ON CONFLICT ("email") WHERE active DO UPDATE SET …`. Escreva os valores dele no texto: a engine acha o
+índice comparando os predicados, e um parâmetro não casa com nenhum, então uma `Expression` com valores
+lança.
+
+Um builder aceita `upsert()` ou `reconcile()`, não os dois.
+
 ## Valores SQL confiáveis
 
 Use `Expression` apenas para fragmentos SQL que você controla:
@@ -339,9 +395,11 @@ PostgreSQL:
 UPDATE "users" SET "name" = LOWER("name") WHERE "id" = $1
 ```
 
-Valores passados diretamente para `set()` viram parâmetros. Valores `Expression` entram sem
-binding — como valores de `INSERT` também — e sem reescrita: o builder não os adapta ao dialeto.
-Escreva-os para a engine que os roda. O MySQL, por padrão, lê `"name"` como string, então lá a
+Valores passados diretamente para `set()` viram parâmetros. O texto de uma `Expression` entra como
+está — em um `INSERT` também — e os valores que você dá separados do texto são vinculados onde ele os
+marca com `?`: `set(Columns::Name, new Expression('COALESCE(name, ?)', ['unknown']))` compila
+`"name" = COALESCE(name, $1)`. O builder não adapta o texto ao dialeto.
+Escreva-o para a engine que o roda. O MySQL, por padrão, lê `"name"` como string, então lá a
 instrução acima grava a palavra `name`; escreva ``LOWER(`name`)`` no lugar. Mais usos de
 `Expression` estão em
 **[Compondo queries](/manual/ADI/Databases/SQL/Builder/Composing/overview/)**.
@@ -384,10 +442,22 @@ Lança `SQL dialect does not support upsert handling.` quando o dialeto não tem
 `Capabilities::Upsert`, e `SQL upsert requires at least one conflict column.` sem colunas.
 
 ```php
+reconcile (array $Updates, null|array $Targets = null, null|Expression $Predicate = null): static
+```
+Muda para o modo INSERT e atualiza, em um conflito, só o que `$Updates` lista: uma coluna recebe o
+valor que chega, e um par `'coluna' => Expression` o da expressão. Uma lista vazia não atualiza nada.
+`$Targets` são as colunas da chave única a que ele responde, ou `null` para qualquer chave única;
+`$Predicate` é o predicado de um índice único parcial. Substitui um `reconcile()` anterior. Lança
+`InvalidArgumentException` para um alvo que o dialeto não sabe nomear ou de que não pode prescindir
+(`Capabilities::Target`, `Capabilities::Untargeted`), uma coluna listada duas vezes, uma `Expression`
+sem a coluna dela, ou um builder que já tem `upsert()`.
+
+```php
 set (BackedEnum|Stringable $Column, mixed $value, mixed ...$values): static
 ```
 Atribui valores a uma coluna — um, ou um por linha para um INSERT multi-row — sem mudar o modo. Os
-valores viram parâmetros, exceto uma `Expression`, que entra inline. Atribuir uma coluna de novo
+valores viram parâmetros, exceto uma `Expression`, cujo texto entra como está; um builder ou uma query
+compilada lança `SQL set value cannot be a subquery.` Atribuir uma coluna de novo
 substitui os valores dela e mantém a posição. No modo INSERT, lança
 `SQL insert set columns must have the same value count.` quando as quantidades diferem; no modo
 UPDATE, `SQL update set values must be singular.` para mais de um valor.
@@ -407,5 +477,5 @@ SQL para o qual ele compila, está em
 
 | Enum | Cases usados aqui |
 | --- | --- |
-| `Capabilities` | `Output`, `Upsert` |
-| `Operators` | `Equal` |
+| `Capabilities` | `Output`, `Target`, `Untargeted`, `Upsert` |
+| `Operators` | `Equal`, `In` |

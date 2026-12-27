@@ -715,6 +715,20 @@ structure (): Schema
 Returns the facade's Schema Builder, created on the first call.
 
 ```php
+pin (bool $dedicated = true): Closure
+```
+
+Returns a primary-pinned single-connection query runner closure
+`Closure(string $SQL, array $parameters = []): array{rows: array, affected: int}` suitable for
+session-scoped components such as [`ACI\Locks`](/guide/locks/overview/) and
+[`ACI\Queues`](/guide/queues/overview/) without letting lower layers depend on `ADI`. With
+`$dedicated = true` (default) on a network engine or file SQLite, builds an isolated primary
+`SQL` facade (`replicas: []`, `pool: ['min' => 0, 'max' => 1]`) so session advisory locks and
+queue claims never touch read replicas or share a connection with other queries; on `:memory:`
+SQLite or when `$dedicated = false`, reuses the current facade. Throws `RuntimeException`
+carrying the server's error message (and numeric error code when present) if a query fails.
+
+```php
 begin (): Transaction
 ```
 

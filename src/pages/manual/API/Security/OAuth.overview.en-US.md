@@ -253,6 +253,8 @@ Inject a custom `Fetcher` (`fn (Request): Response`) when running inside an asyn
 
 ```php
 use Bootgly\API\Security\OAuth;
+use Bootgly\API\Security\OAuth\Failure;
+use Bootgly\API\Security\OAuth\Failure\Kinds;
 use Bootgly\API\Security\OAuth\Remote\Request;
 use Bootgly\API\Security\OAuth\Remote\Response;
 
@@ -261,19 +263,34 @@ $OAuth = new OAuth(
    Fetcher: static function (Request $Request): Response {
       // Execute $Request->method, $Request->URI, $Request->headers, $Request->body
       // Observe $Request->follow (always false on POST, body-carrying requests, and requests with Authorization, Proxy-Authorization or Cookie)
+      // Signal SSRF / destination / port policy refusals with refusal: true so discovery aborts immediately:
+      if ($blockedByPolicy) {
+         throw new Failure(Kinds::Network, 'Destination refused by SSRF policy.', refusal: true);
+      }
+
       return new Response($status, $body, $headers);
    }
 );
 ```
 
+When an injected `Fetcher` throws a `Failure` with `refusal: true`, or any `Throwable` (including
+a `Failure` with `refusal: false`) wrapping a `Failure(refusal: true)` in its `getPrevious()` chain
+(up to depth 16), `OAuth\Remote` sets `$Remote->refused = true` and `probe()`, `describe()` and
+`discover()` abort immediately without trying any remaining fallback well-known URLs. A `Failure`
+with `refusal: false` (the default) or any other non-`Abandonment` `Throwable` without a wrapped
+refusal stays a transient network error and preserves normal candidate fallthrough (while an
+`Abandonment` propagates untouched).
+
 When no `Fetcher` is given, `OAuth\Remote` uses its hardened native fallback:
 
 - **DNS resolve once:** resolves each hop once through `Bootgly\ABI\IO\Resolver` and dials those
   IP literals directly with explicit `Host` and TLS `peer_name` (defeating DNS rebinding).
-- **SSRF protection:** refuses non-public destinations (loopback, private, link-local, CGNAT,
-  reserved, multicast, SIIT, NAT64-embedded non-public) on **every** hop by default
-  (`private: false`). Passing `private: true` allows intranet/loopback origins while still
-  refusing any public → non-public redirect hop.
+- **SSRF protection:** classifies addresses through
+  [`Bootgly\ABI\IO\Resolver::classify()`](/manual/ABI/IO/Resolver/overview/) (`Scopes::Public`),
+  refusing non-public destinations (loopback, private, link-local, CGNAT, reserved, multicast,
+  SIIT, NAT64-embedded non-public) on **every** hop by default (`private: false`). Passing
+  `private: true` allows intranet/loopback origins while still refusing any public → non-public
+  redirect hop.
 - **Strict redirects and bounds:** never follows redirects on `POST`, body-carrying requests, or
   requests carrying `Authorization`, `Proxy-Authorization` or `Cookie`; refuses HTTPS → HTTP
   downgrades (including under `insecure: true` for `https://` resources/issuers) and redirect
@@ -458,4 +475,6 @@ Returns a `fn (): null|string` token hook bound to canonical `$resource`, direct
 - `OAuth\Remote` (`send (Request $Request, bool $publicOnly = false): Response`, `check (string $URI): bool`),
   `OAuth\Remote\Request`, `OAuth\Remote\Response` (`read (string $name): null|string`).
 - `OAuth\Store` (`load`, `save`, `forget`) and `OAuth\Stores\Memory` (`load`, `save`, `forget`, `clear`).
-- `OAuth\Failure` (`$kind`, `$status`, `$error`, `$description`) and `OAuth\Failure\Kinds`.
+- `OAuth\Failure` (`$kind`, `$status`, `$error`, `$description`, `$refusal` — trailing optional
+  `bool $refusal = false` constructor argument; `true` marks a policy refusal that aborts
+  discovery immediately) and `OAuth\Failure\Kinds`.

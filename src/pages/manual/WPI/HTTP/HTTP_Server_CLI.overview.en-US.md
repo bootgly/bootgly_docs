@@ -203,7 +203,8 @@ $Server->configure(
    ),
    new ResponseConfigs(
       Resources: null,                 // null (default) — no project response resources registered
-      deferredTimeout: 0               // 0 (default, unbounded) — budget in seconds for a parked defer(); the per-call timeout wins
+      deferredTimeout: 0,              // 0 (default, unbounded) — budget in seconds for a parked defer(); the per-call timeout wins
+      deferredEviction: false          // false (default in 1.x) — opt in to async Eviction when a client leaves
    )
 );
 ```
@@ -1225,29 +1226,89 @@ middleware that parks inside `recover()` — one budget re-armed for the boundar
 The exchange finishes with that `503`, so telemetry counts a `5xx` response, not a cancellation. One
 budget per generation: a deferral that catches the `Timeout` and parks again is not re-armed.
 
+**Live streaming deferrals (`$Response->SSE->stream()`, `$Response->Stream->open()`, `$Response->open()`):**
+the pre-head `deferredTimeout` stops the instant a live non-`HEAD` response head hits the wire,
+so long-lived relays are never cut by `deferredTimeout` (while deferrals that never commit a head
+still expire on time). Once the head is out, output stalls are bounded by `maxWriteWallTime` and
+producer silence by the stream's optional `idleTimeout`; after the stream closes (or on `HEAD`),
+any lingering Fiber work is bounded again. Committing a live stream also releases the fixed
+deferred-generation overhead from the worker's inbound bodies share (keeping remaining headers
+and buffered POST bodies charged) so thousands of idle streams leave ordinary deferrals and
+uploads working, while `Response\Configs(maxStreams:)` (default `2_048`) and a real-time
+`memory_limit` headroom guard (`min(32 MiB, memory_limit / 4)`) reject excess streams with `503`
+before emitting any bytes.
+
 ### When the client leaves
 
-If the connection — or the HTTP/2 stream — closes while the deferral is still parked, its generation
-is cancelled and the Fiber is **never resumed**: no `catch` block runs, because nothing is thrown into
-it — and no `Recovering` middleware is consulted: nothing was thrown, and nobody is left to answer. The
-reactor releases the Fiber at its next safe point instead, outside any queue walk, and PHP
-unwinds it — every pending `finally` runs right away, before the worker waits for I/O again. Put the
-cleanup that must not wait — releasing a lock, closing a file, returning a pooled handle — in a
-`finally`, and keep two rules in mind:
+By default in Bootgly 1.x (`deferredEviction: false`), if the connection — or the HTTP/2 stream —
+closes while a deferral is parked, its generation is cancelled and the Fiber is **never resumed**:
+no `catch` block runs, because nothing is thrown into it, and no `Recovering` middleware is
+consulted. The reactor releases the Fiber at its next safe point instead, outside any queue walk,
+and PHP unwinds it — every pending `finally` runs right away, before the worker waits for I/O again.
 
-- Do not `wait()` or call a resource from inside that `finally`. `wait()` will not park you there — the
-  generation's wait capability is revoked the moment it is cancelled, so it returns the `Response`
-  immediately and your code runs on as if it had waited; never use it to detect the unwind. A response
-  resource refuses instead: the HTTP resource throws `LogicException` ("must be used inside a live
-  deferred context"), which, left uncaught, skips the rest of the block.
-- Use the `$Response` handed to your closure, not the ambient `WPI->Response`: the execution-segment
-  context is not re-bound during the unwind. The same goes for the request: read the snapshot the
-  closure received (its second argument, the same object as `$Response->Request`) — never the route's
-  `$Request`, which the server has already scrubbed and reused. After a cancellation the snapshot's
-  uploads and fields have already been released too: read what you need before the park.
+To let `finally` cleanups await `Database`, `KV`, `HTTP`, `S3` or `sleep()` **asynchronously**
+without holding the worker, opt in to **eviction** — server-wide via
+`Response\Configs(deferredEviction: true)` or per call via `$Response->defer($work, evict: true)`
+(pass `evict: false` to opt one route back out):
+
+```php
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Response;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Response\Eviction;
+
+yield $Router->route('/export', function ($Request, Response $Response) {
+   return $Response->defer(function (Response $Response): void {
+      try {
+         $rows = $Response->Database->fetch('SELECT build_export()')->rows;
+         $Response->JSON->send($rows);
+      }
+      catch (Eviction $Eviction) {
+         // Always rethrow Eviction before any broad catch (Throwable)
+         throw $Eviction;
+      }
+      catch (Throwable $Throwable) {
+         $Response(code: 500, body: 'Export failed');
+      }
+      finally {
+         // Runs asynchronously inside the grace window — other clients are served meanwhile
+         $Response->Database->fetch('DELETE FROM export_locks WHERE token = $1', ['...']);
+      }
+   }, evict: true);
+}, POST);
+```
+
+Keep these rules in mind in both modes:
+
+- **Default mode (`deferredEviction: false`).** Do not rely on `wait()`, `sleep()`, `HTTP` or `S3`
+  inside `finally`: `HTTP` and `S3` throw `LogicException` ("must be used inside a live deferred
+  context"), while direct `wait()` and positive `sleep()` calls return immediately without parking
+  and throw `Response\Eviction` after 256 calls (`sleep(0)` always returns at once) so a retry loop
+  whose `finally` throws cannot spin the worker forever. `Database` and `KV` run in synchronous mode
+  (the worker answers no other request until each operation ends, so keep them short; see
+  [After the client left](/manual/WPI/HTTP/HTTP_Server_CLI/Response/Resources/overview/#after-the-client-left)).
+  An active `transact()` is always abandoned and rolled back even if the work catches an error from
+  its own cleanup.
+- **Opt-in eviction (`deferredEviction: true` / `evict: true`).** On the next reactor pass, the
+  parked wait throws one `Bootgly\WPI\Nodes\HTTP_Server_CLI\Response\Eviction` (`extends Error`,
+  implements `Bootgly\ACI\Events\Abandonment`). Any broad `catch (Throwable)` in the work **must**
+  rethrow `Eviction` first — otherwise it treats a client disconnect like an application failure
+  and can run follow-up writes after the client left. `Recovering` middlewares are never consulted.
+  The evicted work gets a grace window (`Evictions::$grace`, `10` seconds by default — **not**
+  shortened by a shorter `defer(timeout:)` budget) to finish its `finally` awaits asynchronously,
+  accounted inside the worker's inbound memory share (half of `maxWorkerPendingBytes`, shared with
+  live deferred request bodies). Graceful reloads (`SIGUSR2`), worker recycles and graceful stops
+  (`SIGTERM`) wait for running evicted cleanups within `$drainTimeout` / `$stopTimeout`. If the
+  inbound memory budget cannot accommodate the evicted Fiber at disconnect, no `Eviction` is thrown
+  and the Fiber is destroyed immediately at its wait (unwinding `finally` blocks synchronously).
+  Once an admitted Fiber outlives `$grace`, it is destroyed: the `finally` block in progress is
+  abandoned at its wait, and any outer `finally` blocks still unwind.
+- **Request and Response handles.** Use the `$Response` handed to your closure, not the ambient
+  `WPI->Response` in default mode. Read the `Request` snapshot your closure received (its second
+  argument, or `$Response->Request`) — never the route's `$Request`, which the server has already
+  scrubbed and reused. Read uploaded files before the wait: their temporary files are deleted when
+  the client leaves, while posted `$Request->fields` remain readable.
 
 A `Fiber::getCurrent()` kept in a variable across a `wait()` pins the Fiber to its own stack and
-defeats the prompt release — read it, use it, `unset()` it.
+defeats prompt release — read it, use it, `unset()` it.
 
 ## Static Files
 
@@ -1546,7 +1607,9 @@ Outbound configuration. Every parameter is optional; `null` keeps the framework 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `Resources` | `null\|array<string,Closure>` | `null` | Project response resource factories, by name — each a `Closure(object): Response\Resource` built lazily on first read (`$Response->Database`, `$Response->Upstream`, …). See [Response Resources](/manual/WPI/HTTP/HTTP_Server_CLI/Response/Resources/overview/). |
-| `deferredTimeout` | `null\|int\|float` | `null` (= `0`, unbounded) | Seconds a deferred response (`$Response->defer()`) may stay parked on the reactor before a `Response\Timeout` is delivered at its wait point. A per-call `defer($work, timeout:)` takes precedence. A timeout that escapes the work always logs a warning; left unhandled by every `Recovering` middleware too, it answers `503 Service Unavailable`. |
+| `deferredTimeout` | `null\|int\|float` | `null` (= `0`, unbounded) | Seconds a deferred response (`$Response->defer()`) may stay parked on the reactor before a `Response\Timeout` is delivered at its wait point. A per-call `defer($work, timeout:)` takes precedence. Stops at head commitment for live streaming deferrals (`$Response->SSE->stream()`, `$Response->Stream->open()`, `$Response->open()`), handing over to `maxWriteWallTime` and optional stream `idleTimeout`. A timeout that escapes the work always logs a warning; left unhandled by every `Recovering` middleware too, it answers `503 Service Unavailable`. |
+| `deferredEviction` | `null\|bool` | `null` (= `false`) | Whether a deferred response whose client left wakes with a `Response\Eviction` so its `finally` blocks can await asynchronously inside `Evictions::$grace` (10 s) without blocking the worker. Opt-in (`false` by default) in 1.x; a per-call `defer($work, evict:)` takes precedence. |
+| `maxStreams` | `null\|int` | `null` (= `2048`) | Maximum simultaneously open live streaming deferrals (`$Response->Stream`, `$Response->SSE->stream()`, `$Response->open()`) **per worker**. Streams past this ceiling — or once real PHP memory (`memory_get_usage(true)`) reaches within `min(32 MiB, memory_limit / 4)` of a finite `memory_limit` — throw `Decoders\Bodies\Refusal` (`503 Service Unavailable`) before emitting any head bytes. `0` disables the count ceiling while keeping the `memory_limit` headroom guard active; negative throws `InvalidArgumentException`. Sets `Response::$maxStreams`. |
 
 ### Deferred response
 
@@ -1611,10 +1674,10 @@ public static function check (object $Scope): bool
 Whether a live scope still carries at least one attached owner — the idle reaper's question. `false` for a closed scope, an unknown one, or a storage emptied by `detach()`.
 
 ```php
-public function defer (Closure $work, int|float $timeout = 0): Response
+public function defer (Closure $work, int|float $timeout = 0, null|bool $evict = null): Response
 ```
 
-Runs `$work` on a pooled Fiber that may park on the worker reactor. `$timeout` is the budget, in seconds, before a `Response\Timeout` is delivered at its wait point; `0` uses `Response::$deferredTimeout`, where `0` means unbounded.
+Runs `$work` on a pooled Fiber that may park on the worker reactor. `$timeout` is the budget, in seconds, before a `Response\Timeout` is delivered at its wait point; `0` uses `Response::$deferredTimeout`, where `0` means unbounded. `$evict` selects asynchronous `Response\Eviction` on client disconnect (`null` inherits `Response::$deferredEviction`, default `false` in 1.x).
 
 ```php
 public function interrupt (Fiber $Fiber, Throwable $Throwable): bool
@@ -1627,3 +1690,21 @@ final class Timeout extends RuntimeException
 ```
 
 `Bootgly\WPI\Nodes\HTTP_Server_CLI\Response\Timeout` — delivered at a deferred response's suspension point when its budget elapsed. `$timeout` (readonly, seconds) is the budget that elapsed.
+
+```php
+final class Eviction extends Error implements Abandonment
+```
+
+`Bootgly\WPI\Nodes\HTTP_Server_CLI\Response\Eviction` — delivered at a deferred response's suspension point when its client left and eviction is opted in (`Response\Configs(deferredEviction: true)` or `defer(..., evict: true)`). Implements `Bootgly\ACI\Events\Abandonment` so `API\RPC\JSON` stops batches without catching it; accepts an optional `null|Throwable $Previous` when a rollback was interrupted mid-failure.
+
+```php
+public static int|float $grace = 10
+```
+
+`Bootgly\WPI\Nodes\HTTP_Server_CLI\Response\Evictions::$grace` — seconds an evicted deferral has to finish its `finally` blocks asynchronously before its Fiber is destroyed. Never shortened by a smaller `defer(timeout:)` budget; honored by reload, recycle and graceful stop within `$drainTimeout` / `$stopTimeout`.
+
+```php
+public static function count (): int
+```
+
+`Bootgly\WPI\Nodes\HTTP_Server_CLI\Response\Evictions::count()` — number of evicted deferred Fibers still running their `finally` or `catch` blocks on this worker. Used by reload, recycle and graceful stop drains to wait until in-flight cleanups finish (within `$drainTimeout` / `$stopTimeout`).

@@ -80,6 +80,8 @@ A swap only counts as applied once **every live worker acknowledges the exact ce
 bootgly project reload   # SIGUSR2 — graceful re-exec, re-reads the secure config
 ```
 
+**Full-disk and unwritable-store resilience (since v1.6.0).** If the certificate store, swap directory, or temporary directory becomes unwritable (full disk, read-only mount, exhausted inodes, or full `TMPDIR`) while the server already holds a valid certificate, Auto-TLS degrades instead of crashing or downgrading a CA-issued certificate back to the self-signed bootstrap: startup and reloads verify worker activation via an internal beacon, log the failing path once, suppress `SIGUSR2` fallback loops, and keep an in-memory certifier backoff ladder (`60 s → 5 m → 15 m → 1 h → 6 h`) whenever `order.json` cannot be persisted. `reload()` pre-seals active TLS credentials before draining workers so a full `TMPDIR` aborts the reload cleanly without dropping traffic, and workers converge automatically on the 15-second manifest watch once storage becomes writable again.
+
 ## Staging and local testing
 
 Let's Encrypt rate-limits production issuance. Use the staging environment while wiring things up:

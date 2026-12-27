@@ -287,13 +287,19 @@ em uma coluna `INT` dá `1366: Incorrect integer value: 'abc' for column 'id' at
   vinculado com `[5]` com `MySQL statement expects 2 parameters, 1 given.` Passe exatamente um
   valor por placeholder.
 
-O servidor deriva o tipo de cada placeholder dos valores vinculados a um prepared statement, e o
-driver reaproveita um prepared statement para todo `query()` com o mesmo SQL em uma conexão. Onde o
-SQL deixa o tipo de um placeholder em aberto — `SELECT ?`, `JSON_OBJECT('name', ?)`,
-`IFNULL(?, 0)` —, uma string vinculada depois de um número é convertida para o tipo desse número,
-por enquanto: depois de `42`, `SELECT JSON_OBJECT('name', ?)` com `'Ada'` retorna `{"name": 0}`, e
-uma escrita falha com `1292: Truncated incorrect INTEGER value: 'Ada'`. Dê a esse placeholder o
-tipo dele no SQL — `CAST(? AS CHAR)` — ou vincule-o sempre com o mesmo tipo PHP.
+O servidor deriva o tipo de cada placeholder dos valores vinculados a um prepared statement, então o
+driver mantém um prepared statement por texto SQL *e* pelos tipos PHP dos valores: depois de `42`,
+`SELECT JSON_OBJECT('name', ?)` com `'Ada'` é preparado de novo e retorna `{"name": "Ada"}`. Um `null`
+não tem tipo e divide qualquer um deles, então linhas cujos nulls variam são preparadas uma vez, e um
+booleano divide o statement de um inteiro. Uma conexão guarda oito statements de um mesmo texto; o nono
+conjunto de tipos toma o lugar do mais antigo, e tipos que mudam sempre são preparados de novo a cada
+execução. A causa comum é um número vindo de um JSON, `10` em uma linha e `10.5` na outra: converta-o —
+`(float) $price`, ou uma string para um `DECIMAL` — e um só statement serve a todas as linhas.
+
+Um `null` que divide a expressão com outro placeholder é a exceção, por enquanto: em `COALESCE(?, ?)`,
+`IFNULL`, `IF`, `CASE`, `NULLIF` e `GREATEST` o servidor dá a ele o tipo do outro valor e o mantém.
+Depois de `[null, 1]`, `SELECT COALESCE(?, ?)` com `['Ada', 1]` retorna `0`. Dê a esse placeholder o
+tipo dele no SQL: `COALESCE(CAST(? AS CHAR), ?)`.
 
 ### Parâmetros no SQLite
 
@@ -379,7 +385,8 @@ os mesmos tipos PHP:
   (veja
   **[Chaves maiores que um int do PHP](/manual/ADI/Databases/SQL/Drivers/overview/#chaves-maiores-que-um-int-do-php)**).
 - `FLOAT` e `DOUBLE` são `float`. Um `FLOAT` guarda precisão simples, que só o protocolo de texto
-  arredonda de volta: `1.1` é lido como `1.1` sem parâmetros e como `1.100000023841858` com eles.
+  arredonda de volta: `1.1` é lido como `1.1` sem parâmetros e como `1.100000023841858` com eles — um
+  `limit()` ou um `skip()` também é um parâmetro.
   Use `DOUBLE` onde você compara floats.
 - `DECIMAL` é string, e também toda expressão desse tipo: `SUM()` sobre uma coluna `INT`, `AVG()` e
   um literal como `1.5`.

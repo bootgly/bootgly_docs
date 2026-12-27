@@ -100,6 +100,7 @@ return new Lint(
 | `Rules::Spacing` | Um espaço antes da lista de parâmetros de uma declaração (`function charge (`), nenhum antes dos argumentos de uma chamada (`charge(`); construções da linguagem (`array (`, `isset (`, `if (`, …) mantêm o espaçamento com que foram escritas | sim |
 | `Rules::Casing` | Um objeto ou coleção de objetos que os tokens tipam começa com maiúscula — propriedade ou parâmetro tipado com uma classe ou documentado como coleção de uma, variável que recebe `new X` (`$Request`, `$Requests`); um acrônimo fica em maiúsculas (`$URL`, `$SQL`) | só checagem |
 | `Rules::Sections` | Propriedades agrupadas sob `// * Config`, `// * Data` e `// * Metadata`, nessa ordem; Config é publicamente legível, Metadata nunca é publicamente gravável | só checagem |
+| `Rules::Relaxations` | Gate de segurança em duas passadas: passar um literal fora do padrão, expressão dinâmica ou argumentos desempacotados (`...$args`) para um parâmetro `#[Relaxation]` (como `$anonymous` e `$origins` de `WS_Server_CLI\Upgrade`) falha sem uma `Exemption` com motivo; padrões seguros explícitos passam | só checagem |
 
 Nomes cuja forma é imposta pelo PHP ou por um contrato — métodos mágicos, `getIterator()`,
 `offsetGet()`, `jsonSerialize()`, os métodos de stream wrapper (`stream_open()`, `url_stat()`, …)
@@ -142,13 +143,15 @@ isenção dentro desses arquivos:
 
 | Símbolo | Isenta |
 |---|---|
-| `onPaid` | qualquer símbolo reportado com esse nome |
+| `onPaid` | qualquer símbolo reportado com esse nome (para `Rules::Relaxations`, o nome do parâmetro como `anonymous` ou `origins`) |
 | `Billing::onPaid` | esse método (ou outro símbolo) dentro da classe `Billing` |
 | `Billing::$url` | essa propriedade ou variável dentro da classe `Billing` |
 
 Nomes de classe e de método são comparados sem diferenciar maiúsculas, como o PHP os resolve;
 nomes com `$` são comparados exatamente. Uma isenção precisa citar uma regra listada em
-`rules`, e um `reason` em branco é recusado.
+`rules`, e um `reason` em branco é recusado. Para `Rules::Relaxations`, uma isenção cobre um
+arquivo para aquele símbolo de parâmetro (ou uma classe envolvente com `Class::anonymous`) —
+mantenha em arquivos ou classes separados chamadas que precisem de motivos distintos.
 
 Uma isenção que não isenta nada está **obsoleta** (stale), e ela falha a execução até você
 removê-la:
@@ -157,8 +160,11 @@ removê-la:
 ✗ Stale exemption: methods app/Services/Billing.php Billing::onRefund — waives nothing in the files it matches
 ```
 
-Um `check` completo (sem caminho) também reporta a isenção cujo padrão não casa com nenhum
-arquivo checado.
+Um `check` completo (sem caminho) reporta toda isenção não aplicada — tanto as que não isentam
+nada quanto as cujo padrão não casa com nenhum arquivo checado. Uma execução estreitada
+(`bootgly lint check <caminho>`) só julga obsolescência para isenções cujo padrão é totalmente
+coberto pelo alvo varrido, de modo que um glob amplo como `Bootgly/**/tests/**` nunca gera falso
+positivo ao checar um único arquivo ou subdiretório.
 
 ## Onde o arquivo é encontrado
 
@@ -190,10 +196,14 @@ bootgly lint check app/Services/
 bootgly lint check app/Services/Billing.php
 ```
 
-Um caminho relativo é lido a partir do diretório de trabalho. Ele precisa estar dentro de uma
-árvore configurada, ou conter algumas delas; qualquer
-outro falha com `Path outside the configured paths`, e um caminho que não existe falha com
-`Path not found`. Os excludes continuam valendo.
+Um caminho relativo é lido a partir do diretório de trabalho. Passe no máximo um caminho por
+chamada — qualquer caminho posicional extra é recusado pelo nome em vez de descartado. O caminho
+precisa estar dentro de uma árvore configurada, ou conter algumas delas; qualquer outro falha com
+`Path outside the configured paths`, e um caminho que não existe falha com `Path not found`. Os
+excludes continuam valendo. Quando `Rules::Relaxations` está habilitada, a passada 1 ainda varre
+todas as árvores configuradas (sem estreitar) mais o framework Bootgly em execução e as plataformas
+instaladas em modo somente leitura para que declarações nunca se percam numa execução estreitada ou
+num kit, e recusa passar se zero declarações `#[Relaxation]` forem encontradas em lugar nenhum.
 
 ## Os subcomandos por regra
 
@@ -346,4 +356,41 @@ enum Rules: string
 
 `Bootgly\ABI\Syntax\Analyzers\Rules` — um caso por regra: `Imports` (`'imports'`),
 `Nullables` (`'nullables'`), `Promotions` (`'promotions'`), `Methods` (`'methods'`), `Spacing`
-(`'spacing'`), `Casing` (`'casing'`) e `Sections` (`'sections'`).
+(`'spacing'`), `Casing` (`'casing'`), `Sections` (`'sections'`) e `Relaxations`
+(`'relaxations'`).
+
+### Relaxation
+
+```php
+#[Attribute(Attribute::TARGET_PARAMETER)]
+new Relaxation (string $description = '')
+```
+
+`Bootgly\ABI\Syntax\Relaxation` — atributo de parâmetro que marca um parâmetro de relaxamento de
+segurança. A `$description` opcional é somente leitura (`$Relaxation->description`) e exibida nos
+diagnósticos de `Rules::Relaxations`.
+
+### Relaxations
+
+```php
+new Relaxations (null|Index $Index = null)
+```
+
+`Bootgly\ABI\Syntax\Relaxations` — fachada em duas passadas que estende `Analyzers` para
+`Rules::Relaxations`. `$Relaxations->declarations` informa quantos parâmetros `#[Relaxation]` estão
+indexados no momento.
+
+```php
+$Relaxations->index (array $files): int
+```
+
+Executa a passada 1 sobre os caminhos absolutos de arquivos PHP informados (somente leitura),
+indexando parâmetros `#[Relaxation]`, arestas de herança de classes e mixins de traits via `use`
+(incluindo aliases `as` e resoluções `insteadof`), e retorna o total de parâmetros indexados.
+
+```php
+$Relaxations->analyze (string $file): Result
+```
+
+Executa a passada 2 sobre um arquivo PHP contra as declarações indexadas. Retorna um `Result` com
+`notice` em vez de passar em silêncio quando zero declarações foram indexadas.

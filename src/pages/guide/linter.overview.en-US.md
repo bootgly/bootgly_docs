@@ -13,6 +13,7 @@ down. Which rules run, over which paths, and where a rule is waived, is written 
 | `spacing` | One space before a declaration's parameter list, none before a call's | yes |
 | `casing` | Object and object-collection names start uppercase; acronyms are uppercase | check-only |
 | `sections` | Properties grouped under `// * Config`, `// * Data`, `// * Metadata` | check-only |
+| `relaxations` | Non-default or dynamic arguments to `#[Relaxation]` parameters require an exemption with a reason | check-only |
 
 It is a code-style tool, not a static analyser. It never changes a line of your logic: a fixable
 rule rewrites exactly the construct it reports and nothing else, and a check-only rule writes
@@ -72,7 +73,8 @@ commit hook or a CI lane:
 bootgly lint check || exit 1
 ```
 
-Name a file or a directory to check only part of the configured paths:
+Name a file or a directory to check only part of the configured paths (at most one path per call —
+passing a second path fails the run instead of ignoring it):
 
 ```bash
 bootgly lint check app/Services/
@@ -419,6 +421,75 @@ Metadata property that is publicly writable (restrict it with `private(set)`, `p
 `readonly`). Which section a property belongs to is your judgement — the rule checks only that
 the layout keeps it.
 
+## Relaxations
+
+The `relaxations` rule catches calls that relax a security default without a recorded reason.
+A parameter whose non-default value weakens a default guarantee carries the
+`#[Relaxation]` attribute (`Bootgly\ABI\Syntax\Relaxation`): Bootgly marks `$anonymous` and
+`$origins` on `WS_Server_CLI\Upgrade::__construct()`.
+
+```php
+use Bootgly\WPI\Nodes\WS_Server_CLI\Upgrade;
+
+// ✓ omitted or explicit secure default — passes
+$Private = new Upgrade();
+$Explicit = new Upgrade(anonymous: false, origins: []);
+
+// ✗ non-default literal, dynamic expression or unpacked arguments — reported
+$Echo = new Upgrade(anonymous: true);
+$Cross = new Upgrade(origins: ['*']);
+$Dynamic = new Upgrade(anonymous: $isPublic);
+$Spread = new Upgrade(...$options);
+```
+
+When a relaxation is intentional, record a `Rules::Relaxations` `Exemption` in `bootgly.Lint.php`
+naming the parameter symbol and the reason:
+
+```php
+new Exemption(
+   rule: Rules::Relaxations,
+   path: 'App/routes/Echo.routes.php',
+   reason: 'Public unauthenticated echo endpoint — carries no user data or session cookies',
+   symbol: 'anonymous'
+),
+```
+
+- **One exemption covers one file for that parameter.** Because Bootgly has no inline ignore
+  comments, an `Exemption` matches by file path and parameter symbol (`anonymous`, or
+  `ClassName::anonymous` inside a class), never by line number. If one file contains two
+  `new Upgrade(anonymous: true)` calls, one exemption covers both — put endpoints that need
+  distinct reasons in separate route files or classes.
+- **Two-pass scan and kit safeguard.** Before analyzing files, Pass 1 indexes `#[Relaxation]`
+  declarations across every configured path (never narrowed) **plus** the running Bootgly
+  framework (`Bootgly/`) and installed platforms (`Console/`, `Web/`), read-only. In a kit whose
+  `projects/bootgly.Lint.php` lists only `projects/`, framework marks such as `Upgrade`'s are
+  still enforced. If zero `#[Relaxation]` declarations can be found anywhere (for example, a
+  broken framework path), the check refuses to pass in silence and exits non-zero.
+- **What static resolution sees — and does not see.** Pass 2 resolves `new X(...)`, anonymous
+  subclasses (`new class (...) extends X`), inherited constructors, trait `use` mixins (including
+  `as` aliases and `insteadof` overrides) and static calls
+  (`X::method(...)`, `self::`, `static::`, `parent::`) through the file's `namespace` and `use`
+  imports (including aliases and leading `\FQCN`), in both namespaced files and global-namespace
+  route or test files. It checks named arguments, positional arguments, dynamic expressions and
+  argument unpacking (`...$args` whenever a marked parameter is not already pinned to its secure
+  default). Dynamic patterns that cannot be attributed statically — `new $class(...)`, instance
+  method calls (`$obj->method(...)`) and first-class callables (`X::method(...)`) — are not
+  resolved.
+- **Marking your own parameters.** Apply `#[Relaxation]` (with an optional description string
+  shown in lint reports) to any constructor or static-method parameter in your own project code:
+
+```php
+use Bootgly\ABI\Syntax\Relaxation;
+
+class WebhookClient
+{
+   public function __construct (
+      #[Relaxation('disables TLS certificate verification')]
+      bool $verify = true
+   ) {}
+}
+```
+
 ## The per-rule subcommands
 
 `bootgly lint imports`, `nullables`, `promotions` and `methods` still work, with the same
@@ -433,7 +504,7 @@ or the marker your agent sets), it prints one JSON document instead of the human
 ```json
 {
    "command": "check",
-   "rules": ["imports", "nullables", "promotions", "methods", "spacing", "casing", "sections"],
+   "rules": ["imports", "nullables", "promotions", "methods", "spacing", "casing", "sections", "relaxations"],
    "config": "bootgly.Lint.php",
    "result": "failed",
    "agent": "1",
@@ -475,10 +546,12 @@ bootgly lint check [path]
 ```
 
 Runs every rule the nearest `bootgly.Lint.php` enables over every path it configures, or over
-`path` — a file or directory inside them, relative to the working directory. Exits non-zero when
-an issue remains or an exemption is stale. Without a `bootgly.Lint.php`, runs `imports`,
-`nullables`, `promotions` and `methods` over `Bootgly/`, or inside a kit over the directory under
-`projects/` it runs from.
+`path` — at most one file or directory inside them, relative to the working directory (extra path
+arguments fail the run loudly). Exits non-zero when an issue remains or an exemption is stale.
+On a narrowed run, staleness is judged only for exemptions whose pattern is fully covered by the
+scanned target; broader globs (such as `Bootgly/**/tests/**`) are judged on a full run. Without a
+`bootgly.Lint.php`, runs `imports`, `nullables`, `promotions` and `methods` over `Bootgly/`, or
+inside a kit over the directory under `projects/` it runs from.
 
 ```bash
 --fix
@@ -531,3 +604,5 @@ These are the `type` values in the machine-readable report:
 | `section_order` | `sections` | A section header out of order, or repeated |
 | `config_hidden` | `sections` | A Config property that is not publicly readable |
 | `metadata_writable` | `sections` | A Metadata property that is publicly writable |
+| `relaxed_default` | `relaxations` | A non-default or dynamic value passed to a `#[Relaxation]` parameter |
+| `unpacked_relaxation` | `relaxations` | Unpacked arguments (`...$args`) on a call with an unpinned `#[Relaxation]` parameter |

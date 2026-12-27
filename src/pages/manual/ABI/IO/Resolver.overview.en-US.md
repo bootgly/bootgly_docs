@@ -5,8 +5,8 @@ same lookup PHP performs when it dials a name. It is synchronous: a call blocks 
 answers. Bootgly's synchronous dials that must check where they connect before connecting — the
 ACME client of Auto TLS and the remote JWKS fetch of JWT authentication — resolve through it.
 
-It only resolves. Deciding whether an address may be dialed (loopback, private or reserved
-ranges) stays with the caller.
+It resolves and classifies. Deciding which address scopes may be dialed (loopback, private or
+reserved ranges) stays with the caller through `Resolver::classify()`.
 
 ## Resolve a host
 
@@ -62,6 +62,46 @@ asks:
    `dns`: it belongs to multicast DNS, not to the unicast nameservers (RFC 6762). Without such a
    source, it is a plain DNS name and its AAAA records are asked. Without the file, macOS (which
    has none, and answers `*.local` over multicast DNS) skips the query; other systems ask it.
+
+## Classify an IP address
+
+`Resolver::classify()` maps an IP literal to its `Bootgly\ABI\IO\Resolver\Scopes` case — the
+shared outbound rule used by `OAuth\Remote` and `JWT\Remote` (`ACME_Client` keeps its own
+stricter NAT64 rule):
+
+```php
+use Bootgly\ABI\IO\Resolver;
+use Bootgly\ABI\IO\Resolver\Scopes;
+
+Resolver::classify('93.184.216.34');       // Scopes::Public
+Resolver::classify('127.0.0.1');           // Scopes::Loopback
+Resolver::classify('10.0.0.1');            // Scopes::Private
+Resolver::classify('100.64.0.1');          // Scopes::Private (CGNAT)
+Resolver::classify('169.254.169.254');     // Scopes::LinkLocal
+Resolver::classify('224.0.0.1');           // Scopes::Multicast
+Resolver::classify('0.0.0.0');             // Scopes::Unspecified
+Resolver::classify('192.0.2.1');           // Scopes::Reserved
+Resolver::classify('::ffff:127.0.0.1');    // Scopes::Loopback (mapped IPv4)
+Resolver::classify('64:ff9b::10.0.0.1');   // Scopes::Private (NAT64 well-known)
+Resolver::classify('64:ff9b::8.8.8.8');    // Scopes::Public (NAT64 well-known)
+Resolver::classify('not-an-ip');           // null
+```
+
+Callers enforcing a public-only outbound SSRF boundary check
+`Resolver::classify($IP) === Scopes::Public`:
+
+```php
+$public = array_values(array_filter(
+   $Resolver->resolve($host) ?? [],
+   static fn (string $IP): bool => Resolver::classify($IP) === Scopes::Public
+));
+```
+
+`classify()` calls `normalize()` first, so IPv4-mapped IPv6 addresses (`::ffff:a.b.c.d`) are
+classified by their embedded IPv4 address, and non-literals (names, brackets, zone identifiers,
+legacy numeric forms, NUL bytes) return `null`. Addresses in the NAT64 well-known prefix
+(`64:ff9b::/96`) are classified by their embedded IPv4 address; network-specific NAT64 prefixes
+are not recognized.
 
 ## Dial what you resolved
 
@@ -144,3 +184,33 @@ public static function normalize (string $IP): null|string
 Returns the canonical form of an IP literal — an IPv4 dotted quad, or the shortest IPv6 form,
 with an IPv4-mapped IPv6 address turned into its IPv4 address — or `null` when `$IP` is not an
 IP literal (a name, brackets, a zone, a legacy numeric form such as `010.1.1.1`, a NUL byte).
+
+```php
+public static function unwrap (string $IP): null|string
+```
+
+Extracts the canonical embedded IPv4 dotted quad from a NAT64 well-known prefix
+(`64:ff9b::/96`, RFC 6052) literal, or returns `null` for any other address or non-literal. Useful
+when custom IPv4 policies (such as subclass `permit()` allow/deny overrides) must apply equally to
+NAT64-translated addresses.
+
+```php
+public static function classify (string $IP): null|Scopes
+```
+
+Classifies an IP literal into its `Bootgly\ABI\IO\Resolver\Scopes` case (`Public`, `Loopback`,
+`Private`, `LinkLocal`, `Multicast`, `Unspecified`, `Reserved`), or `null` when `$IP` is not a
+valid bare IP literal. Normalizes via `normalize()` first and classifies `64:ff9b::/96` by its
+embedded IPv4 address.
+
+### `Bootgly\ABI\IO\Resolver\Scopes`
+
+| Case | Ranges covered |
+|---|---|
+| `Scopes::Public` | Globally routable unicast IPv4/IPv6 (including mapped/NAT64-embedded public IPv4). |
+| `Scopes::Loopback` | `127.0.0.0/8`, `::1`. |
+| `Scopes::Private` | RFC 1918 (`10/8`, `172.16/12`, `192.168/16`), CGNAT (`100.64/10`), ULA (`fc00::/7`), deprecated site-local (`fec0::/10`), NAT64 local-use (`64:ff9b:1::/48`). |
+| `Scopes::LinkLocal` | `169.254.0.0/16`, `fe80::/10`. |
+| `Scopes::Multicast` | `224.0.0.0/4`, `ff00::/8`. |
+| `Scopes::Unspecified` | `0.0.0.0/8`, `::`. |
+| `Scopes::Reserved` | `240/4` (reserved/broadcast), `192.88.99/24`, `192.0.0/24`, `192.0.2/24`, `198.18/15`, `198.51.100/24`, `203.0.113/24`, `::/96`, SIIT `::ffff:0:0:0/96`, `100::/64`, `2001::/23`, `2001:db8::/32`, `2002::/16`, `3fff::/20`, `5f00::/16`. |

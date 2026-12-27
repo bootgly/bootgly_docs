@@ -64,9 +64,11 @@ MySQL and SQLite get their own spelling of the same table — see
 
 ## Create a table with its indexes
 
-An index is not part of the table definition: create it beside the table, with
-`$Schema->index()`, in the same migration. `Up` returns both statements as an array — they run in
-order, and on PostgreSQL and SQLite inside the migration's transaction:
+Declare indexes right inside `create()` with `$Table->index()`, or beside the table with
+`$Schema->index()`. On MySQL, indexes declared inside `create()` compile inline inside
+`CREATE TABLE`; on PostgreSQL and SQLite, they travel as follow-up statements in
+`$Query->Followers`, which the migration and seed runners execute in order (inside the migration's
+transaction on PostgreSQL and SQLite):
 
 ```php
 use Bootgly\ADI\Databases\SQL\Schema\Auxiliaries\Keys;
@@ -76,28 +78,40 @@ use Bootgly\ADI\Databases\SQL\Schema\Migrating;
 use Bootgly\ADI\Databases\SQL\Schema\Migration;
 
 return new Migration(
-   Up: fn (Migrating $Schema) => [
-      $Schema->create('posts', function (Blueprint $Table): void {
-         $Table->add('id', Types::BigInteger)->generate()->constrain(Keys::Primary);
-         $Table->add('author_id', Types::BigInteger);
-         $Table->add('slug', Types::String)->limit(190);
-         $Table->add('published_at', Types::Timestamp)->nullable = true;
-      }),
-      $Schema->index('posts', 'slug', unique: true),           // posts_slug_unique
-      $Schema->index('posts', ['author_id', 'published_at']),  // posts_author_id_published_at_index
-   ],
+   Up: fn (Migrating $Schema) => $Schema->create('posts', function (Blueprint $Table): void {
+      $Table->add('id', Types::BigInteger)->generate()->constrain(Keys::Primary);
+      $Table->add('author_id', Types::BigInteger);
+      $Table->add('slug', Types::String)->limit(190);
+      $Table->add('published_at', Types::Timestamp)->nullable = true;
+      $Table->index('slug', unique: true);                     // posts_slug_unique
+      $Table->index(['author_id', 'published_at']);            // posts_author_id_published_at_index
+   }),
    Down: fn (Migrating $Schema) => $Schema->drop('posts')
 );
 ```
 
 A list of columns makes one composite index, in the order given. Without `name:`, the index is
 named after the table, its columns and `index` or `unique` — see [Generated names](#generated-names).
-Dropping a table drops its indexes, so `Down` only drops the table.
+On PostgreSQL and SQLite, pass `where:` for a partial index (`WHERE deleted_at IS NULL`); MySQL
+refuses `where:` by capability (`PartialIndex`). Like `check()`, `where:` is **trusted raw SQL**
+written into the statement verbatim — never build it from user input, and bound `Expression`
+objects are refused. Dropping a table drops its indexes, so `Down` only drops the table.
 
-> [!WARNING]
-> For now, `$Table->index()` inside the `create()` closure has no effect: it builds the index
-> description and discards it, so the table is created without the index — and without an error.
-> Return `$Schema->index()` beside the `create()`, as above.
+> [!NOTE]
+> Outside a migration or seeder, `$Database->query()`, `$Transaction->query()` and `(string) $Query`
+> refuse a `Query` carrying follow-up statements (`InvalidArgumentException`). Iterate
+> `$Query->split()` in order — see [Use it outside a migration](#use-it-outside-a-migration).
+>
+> With `create(..., exists: true)`, PostgreSQL and SQLite emit `CREATE [UNIQUE] INDEX IF NOT EXISTS`
+> for follow-up indexes. Same-blueprint index name collisions that `IF NOT EXISTS` would silently
+> skip — on PostgreSQL, duplicate index names (after PostgreSQL's 63-byte UTF-8 boundary cut) or
+> collisions with the same table's `pg_class` relations (the table name, primary key, named keys,
+> inline `UNIQUE` indexes and `generate()` sequences); on SQLite, ASCII case-insensitive or
+> schema-resolved (`main.` / table schema) duplicate index names — are refused at compile time
+> (`pass a distinct name:`). Because index names are schema-wide on PostgreSQL and database-wide on
+> SQLite, an index whose name is already held by **another table** is skipped by `IF NOT EXISTS`
+> without error: pass a distinct `name:` when tables could collide. `exists: true` never reconciles
+> an existing table — keys, checks and (on MySQL) indexes added later need an `alter()`.
 
 A column's `constrain(Keys::Unique)` also makes the engine keep a unique index, but under a name
 the engine picks — `users_email_key` on PostgreSQL, `email` on MySQL, `sqlite_autoindex_users_1`
@@ -121,9 +135,16 @@ fails.
 
 ## Change a table
 
-`alter()` compiles one `ALTER TABLE` from everything its closure asks for: new columns (`add()`),
-changed ones (`change()`), renamed ones (`rename()`), dropped ones (`remove()`) and foreign keys
-(`reference()`). How much fits in one `alter()` depends on the engine:
+`alter()` compiles `ALTER TABLE` from everything its closure asks for: new columns (`add()`),
+changed ones (`change()`), renamed ones (`rename()`), dropped constraints (`unconstrain()`),
+dropped columns (`remove()`), table-level keys (`constrain()`), table-level checks (`check()`),
+foreign keys (`reference()`) and indexes (`index()` — inline `ADD [UNIQUE] INDEX` on MySQL,
+follow-up `CREATE [UNIQUE] INDEX` on PostgreSQL and SQLite). Constraint drops precede column drops
+and constraint additions, so a named `CHECK`, `UNIQUE` or `PRIMARY KEY` can be dropped and re-added
+in one `alter()` on PostgreSQL and MySQL 8.0.19+, and a named foreign key on PostgreSQL (on MySQL,
+replacing a foreign key under the same name takes two statements — `$Schema->unconstrain()` then
+`alter()->reference()` — because InnoDB rejects same-name drop+add in one `ALTER TABLE` with
+`1826`). How much fits in one `alter()` depends on the engine:
 
 - **PostgreSQL** joins the actions with commas — except a column rename, which goes in an
   `alter()` of its own. A rename beside any other action, a second rename included, throws
@@ -198,17 +219,18 @@ Each engine's statements are in
 
 ## Generated names
 
-When you pass no `name:`, `index()` and the table-level `reference()` name what they create:
+When you pass no `name:`, `index()`, table-level `constrain(Keys::Unique, ...)` and `reference()`
+name what they create — with every `.` of a schema-qualified name turned into `_`:
 
 - an index: `<table>_<columns>_index`, or `<table>_<columns>_unique` with `unique: true` —
-  `posts_author_id_published_at_index`;
-- a foreign key: `<table>_<column>_<referenced table>_fk` — `users_team_id_teams_fk`, with every
-  `.` of a schema-qualified name turned into `_`.
+  `posts_author_id_published_at_index`, or `audit_users_email_unique` for `audit.users`;
+- a composite unique constraint: `<table>_<columns>_unique` — `members_tenant_id_email_unique`;
+- a foreign key: `<table>_<columns>_<referenced table>_fk` — `users_team_id_teams_fk`.
 
 A generated name longer than 63 bytes — PostgreSQL's identifier limit; MySQL's is 64 characters —
 is shortened to its first 54 bytes, an `_` and the first 8 hex digits of the SHA-256 hash of the
-whole name. The same table and columns always give the same name, so a later `unindex()` can
-repeat it:
+whole name. The same table and columns always give the same name, so a later `unindex()` or
+`unconstrain()` can repeat it:
 
 ```php
 $Schema->index('subscription_invoices', ['billing_account_id', 'invoice_issued_at'], unique: true);
@@ -220,12 +242,6 @@ $Schema->unindex('subscription_invoices', 'subscription_invoices_billing_account
 A `name:` you pass is used verbatim: Bootgly does not shorten it. PostgreSQL then cuts a name
 longer than 63 bytes down to 63, MySQL refuses one longer than 64 characters
 (`1059: Identifier name '…' is too long`), and SQLite keeps any length.
-
-> [!WARNING]
-> For now, the generated name of an index on a schema-qualified table keeps the dot:
-> `$Schema->index('audit.users', 'email')` names the index `audit.users_email_index`, which
-> compiles as `"audit"."users_email_index"`, and PostgreSQL (`syntax error at or near "."`) and
-> MySQL (`1064`) refuse the statement. On a schema-qualified table, pass `name:`.
 
 ## Use it outside a migration
 
@@ -246,18 +262,25 @@ $Query = $Schema->create('settings', function (Blueprint $Table): void {
    $Table->add('value')->nullable = true;  // no type: Types::Text
 }, exists: true);
 
-$Database->await($Database->query($Query));
+foreach ($Query->split() as $Statement) {
+   $Database->await($Database->query($Statement));
+}
 ```
 
 `structure()` creates the facade's Schema Builder on its first call and returns the same one after.
-With `exists: true` the statement is `CREATE TABLE IF NOT EXISTS`, so the script can run again.
+With `exists: true` the statement is `CREATE TABLE IF NOT EXISTS` (and `CREATE [UNIQUE] INDEX IF
+NOT EXISTS` for any follow-up indexes on PostgreSQL and SQLite), so the script can run again.
+Calling `split()` works whether the `Query` has one statement or several. When running
+multi-statement DDL (such as `alter()` with `unconstrain()` and `index()`) outside a migration
+runner on PostgreSQL or SQLite, wrap the loop in `$Database->transact()` so a failing follow-up
+index rolls back the head statement.
 
 ## Good to know
 
 - **A column without a type is `Types::Text`**: `$Table->add('value')` compiles `"value" TEXT NOT NULL`.
-- **Empty blueprints are rejected.** A `create()` with no column and no foreign key throws
-  `InvalidArgumentException: CREATE TABLE requires at least one column or constraint.`, and an
-  `alter()` with no action throws `InvalidArgumentException: ALTER TABLE requires at least one schema action.`
+- **Empty blueprints are rejected.** A `create()` with no column throws
+  `InvalidArgumentException: CREATE TABLE requires at least one column.`, and an `alter()` with no
+  action throws `InvalidArgumentException: ALTER TABLE requires at least one schema action.`
 - **Names are typed.** Every table and column name — and the index or constraint name that
   `unindex()` and `unconstrain()` take — accepts a `string`, any `Stringable` or a backed enum,
   whose `value` is used; see
@@ -303,23 +326,28 @@ transaction, `$Schema->Dialect->transactions` (see
 create (BackedEnum|Stringable|string $Table, Closure $Build, bool $exists = false): Query
 ```
 
-Compiles one `CREATE TABLE`. `$Build` receives a new `Blueprint` for `$Table`: add the columns and
-the table-level foreign keys to it (see
+Compiles `CREATE TABLE`. `$Build` receives a new `Blueprint` for `$Table`: add columns, table-level
+keys (`constrain()`), table-level checks (`check()`), foreign keys (`reference()`) and indexes
+(`index()`) to it (see
 **[Defining tables](/manual/ADI/Databases/SQL/Schema/Blueprint/overview/)**). `exists: true` adds
-`IF NOT EXISTS`. A blueprint with no column and no foreign key throws
-`InvalidArgumentException: CREATE TABLE requires at least one column or constraint.` Indexes
-declared on the blueprint are not compiled — see [Create a table with its indexes](#create-a-table-with-its-indexes).
+`IF NOT EXISTS` (and `IF NOT EXISTS` to follow-up indexes on PostgreSQL and SQLite). A blueprint
+with no column throws `InvalidArgumentException: CREATE TABLE requires at least one column.`, and
+using `alter()`-only verbs (`change()`, `remove()`, `rename()`, `unconstrain()`) throws
+`InvalidArgumentException`. On PostgreSQL and SQLite, indexes declared inside `create()` are
+attached to `$Query->Followers`.
 
 ```php
 alter (BackedEnum|Stringable|string $Table, Closure $Build): Query
 ```
 
-Compiles one `ALTER TABLE` from what `$Build` adds to a new `Blueprint`: `ADD COLUMN` for each
-`add()`, the column changes of each `change()`, `RENAME COLUMN` for each `rename()`, `DROP COLUMN`
-for each `remove()` and `ADD CONSTRAINT … FOREIGN KEY` for each `reference()`, in that order. A
-blueprint with no action throws `InvalidArgumentException: ALTER TABLE requires at least one schema action.`
-PostgreSQL refuses a rename beside another action and SQLite a second action (see
-[Change a table](#change-a-table)), and an action the engine lacks throws
+Compiles `ALTER TABLE` from what `$Build` adds to a new `Blueprint`: `ADD COLUMN` for each
+`add()`, the column changes of each `change()`, `RENAME COLUMN` for each `rename()`,
+`DROP CONSTRAINT` for each `unconstrain()` (PostgreSQL and MySQL 8.0.19+), `DROP COLUMN` for each
+`remove()`, table-level keys (`constrain()`), table-level checks (`check()`), foreign keys
+(`reference()`) and indexes (`index()`). A blueprint with no action throws
+`InvalidArgumentException: ALTER TABLE requires at least one schema action.` PostgreSQL refuses a
+rename beside another table action (while allowing follow-up indexes) and SQLite refuses a second
+table action (see [Change a table](#change-a-table)), and an action the engine lacks throws
 `InvalidArgumentException: <Dialect> schema dialect lacks capability: <Capability>.`
 
 ```php
@@ -336,22 +364,25 @@ Compiles one table rename: `ALTER TABLE "users" RENAME TO "members"` on PostgreS
 ``RENAME TABLE `users` TO `members` `` on MySQL.
 
 ```php
-index (BackedEnum|Stringable|string $Table, BackedEnum|Stringable|string|array $Columns, null|string $name = null, bool $unique = false): Query
+index (BackedEnum|Stringable|string $Table, BackedEnum|Stringable|string|array $Columns, null|string $name = null, bool $unique = false, null|string|Expression $where = null): Query
 ```
 
 Compiles one `CREATE INDEX` — `CREATE UNIQUE INDEX` with `unique: true` — over one column or a
 list of columns, in order. Without `$name`, the name is generated (see
-[Generated names](#generated-names)). There is no `IF NOT EXISTS`: an index whose name is taken
-fails on the server.
+[Generated names](#generated-names)). Pass `$where` (trusted raw SQL — never from user input) for
+a partial index (`WHERE …`) on PostgreSQL and SQLite; MySQL throws `InvalidArgumentException`
+(`PartialIndex`), and a bound `Expression` is refused on every engine. There is no `IF NOT EXISTS`:
+an index whose name is taken fails on the server.
 
 ```php
 unindex (BackedEnum|Stringable|string $Table, BackedEnum|Stringable|string $Name, bool $exists = true): Query
 ```
 
 Compiles one `DROP INDEX` for the index `$Name`. `$exists` adds `IF EXISTS` on PostgreSQL and
-SQLite; MySQL ignores it for now and compiles `` DROP INDEX `name` ON `table` ``. PostgreSQL takes
-the schema of a schema-qualified `$Table`: `unindex('audit.users', 'users_email_index')` compiles
-`DROP INDEX IF EXISTS "audit"."users_email_index"`. SQLite does not use `$Table`.
+SQLite; MySQL ignores it for now and compiles `` DROP INDEX `name` ON `table` ``. PostgreSQL and
+SQLite qualify the index with the schema of a schema-qualified `$Table`:
+`unindex('audit.users', 'audit_users_email_index')` compiles
+`DROP INDEX IF EXISTS "audit"."audit_users_email_index"`.
 
 ```php
 unconstrain (BackedEnum|Stringable|string $Table, BackedEnum|Stringable|string $Name, bool $exists = true): Query
@@ -359,13 +390,17 @@ unconstrain (BackedEnum|Stringable|string $Table, BackedEnum|Stringable|string $
 
 Compiles the drop of the constraint `$Name`. PostgreSQL compiles
 `ALTER TABLE … DROP CONSTRAINT`, with `IF EXISTS` unless `exists: false`, for any constraint.
-MySQL compiles `ALTER TABLE … DROP FOREIGN KEY`, which drops foreign keys only, and ignores
-`$exists` for now. SQLite throws
+MySQL compiles `ALTER TABLE … DROP FOREIGN KEY` (compatible with MySQL 5.7+ and 8.x, and avoids
+error `3939` when a foreign key shares its name with a `UNIQUE` index), ignoring `$exists` for
+now; to drop a `CHECK`, `UNIQUE` or `PRIMARY` constraint on MySQL 8.0.19+, use
+`$Table->unconstrain()` inside `alter()`. SQLite throws
 `InvalidArgumentException: SQLite schema dialect lacks capability: DropConstraint.`
 
 ### Migrating
 
 `Bootgly\ADI\Databases\SQL\Schema\Migrating` is the interface migration closures type `$Schema`
 with. It declares the seven compile methods above — `create`, `alter`, `drop`, `rename`, `index`,
-`unindex` and `unconstrain` — with the same signatures. `Schema` implements it, and the Runner
+`unindex` and `unconstrain` (`Migrating::index()` keeps its four-parameter signature without
+`$where` in 1.x so custom implementers keep loading; use `$Table->index(..., where:)` inside
+`create()`/`alter()` for partial indexes inside migrations). `Schema` implements it, and the Runner
 always passes the closures its database's `structure()`.

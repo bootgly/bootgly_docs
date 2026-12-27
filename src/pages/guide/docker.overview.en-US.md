@@ -360,10 +360,14 @@ the framework boots still wins: the variable is then not read. Every refusal is 
 
 Pass `-f` to run a server in the **foreground** (headless) — required in containers. Without
 it the server daemonizes and the container exits immediately. In the foreground it logs to
-stdout and stops on `SIGTERM`, which is what `docker stop` sends (the image declares
-`STOPSIGNAL SIGTERM`). A stop does not wait for requests in progress: take the container out of
-your load balancer first, and to ship new code without losing a request use
-[`project reload`](/guide/reload/overview/).
+stdout and stops gracefully on `SIGTERM`, which is what `docker stop` sends (the image declares
+`STOPSIGNAL SIGTERM`). On `SIGTERM` — whether sent to the master alone or to the whole process
+group — the server stops accepting new connections, closes idle ones, and finishes requests in
+progress for up to `TCP_Server_CLI::$stopTimeout` seconds (default `5`, comfortably below
+`docker stop`'s 10-second `SIGKILL` window; set `0` to stop immediately), then force-stops any
+remaining workers. A second `SIGTERM` or a `SIGINT` cuts the drain short immediately. Still take
+the container out of your load balancer before `docker stop` for zero-downtime rolls, and to ship
+new code without stopping the container use [`project reload`](/guide/reload/overview/).
 
 ```bash :toolbar="true";
 docker run --rm -p 8082:8082 \
@@ -702,8 +706,8 @@ build ARG per opponent:
 ```bash
 docker build -f Dockerfile \
   --build-arg BOOTGLY_FRAMEWORK_IMAGE=bootgly/bootgly:<version> \
-  --build-arg WITH_SWOOLE=1 \
-  -t bootgly_benchmarks:swoole .
+  --build-arg WITH_WORKERMAN=1 \
+  -t bootgly_benchmarks:workerman .
 ```
 
 The base image is **required** — there is no default, on purpose: `bootgly/bootgly` publishes
@@ -711,15 +715,65 @@ no `latest`, and a version baked into the Dockerfile would go stale and quietly 
 older framework than the one you meant to measure. Naming the tag is what makes a run say which
 Bootgly it raced.
 
+Swoole 6.3.2 does not compile on PHP 8.6. For `WITH_SWOOLE`, `WITH_HYPERF` and
+`WITH_LARAVEL_OCTANE`, name a framework image that you build on PHP 8.5, as the next section shows:
+`--build-arg BOOTGLY_FRAMEWORK_IMAGE=bootgly:php85`.
+
+## Go back to PHP 8.5
+
+Since v1.6.0 the images carry PHP 8.6, where TCP, HTTP and WebSocket servers run on the
+[Poll](/manual/WPI/Events/Poll/overview/) event loop. The published tags have one PHP each, so for
+8.5 you build the image yourself. In a clone of `bootgly/bootgly`:
+
+```bash
+git checkout v<version>
+docker build --build-arg PHP_IMAGE=php:8.5-cli-bookworm --target framework -t bootgly:php85 .
+```
+
+In a clone of `bootgly/bootgly.kit`, the target is `kit`:
+
+```bash
+git checkout v<version>
+docker build --build-arg PHP_IMAGE=php:8.5-cli-bookworm --target kit -t bootgly.kit:php85 .
+```
+
+On PHP 8.5 every server runs on [Select](/manual/WPI/Events/Select/overview/), which watches 1,000
+descriptors per worker, and the JIT is off.
+
+To build on another tag of PHP 8.6 or later, take one with `nts` in its name. The `cli` tags of PHP
+8.6 are thread-safe (ZTS) builds, and the MCP server refuses to serve Skills on one.
+
+An extension compiled for the PHP 8.5 of an earlier image does not load in this one. Compile it in
+your own `Dockerfile`, on top of the image, as the images do:
+
+```dockerfile
+FROM bootgly/bootgly:<version>
+
+RUN docker-php-ext-install bcmath
+```
+
+The PHP 8.6 images have no `pecl` command. An extension that does not come with PHP is compiled from
+its source, APCu for example:
+
+```dockerfile
+FROM bootgly/bootgly:<version>
+
+RUN mkdir /tmp/apcu \
+   && curl -fsSL https://pecl.php.net/get/apcu | tar -xz -C /tmp/apcu --strip-components=1 \
+   && docker-php-ext-configure /tmp/apcu \
+   && docker-php-ext-install /tmp/apcu \
+   && rm -rf /tmp/apcu
+```
+
 ## Reference
 
 ### Images
 
 ```text
 bootgly/bootgly.kit          the product — framework + Console + Web + the kit entry
-                             base: php:8.5-cli-bookworm · built by the bootgly.kit repo
+                             base: php:8.6-nts-bookworm · built by the bootgly.kit repo
 bootgly/bootgly              the framework alone — the ingredient
-                             base: php:8.5-cli-bookworm · built by the bootgly repo
+                             base: php:8.6-nts-bookworm · built by the bootgly repo
 bootgly/bootgly_benchmarks   the cross-framework benchmark harness
                              base: bootgly/bootgly · built by the bootgly_benchmarks repo
 ```
@@ -791,7 +845,8 @@ The framework image exposes the same set plus `8084` (the benchmark pair `8083`/
 /bootgly            WORKDIR · symlinked to /usr/local/bin/bootgly
 /bootgly/Bootgly    the framework, inside the kit image
 /bootgly_benchmarks the benchmark cases (benchmark images only)
-/usr/local/etc/php/conf.d/zz-bootgly.ini   opcache tuning (JIT off), production assertions
+/usr/local/etc/php/conf.d/zz-bootgly.ini       opcache tuning, production assertions
+/usr/local/etc/php/conf.d/zz-bootgly.jit.ini   the JIT, on PHP 8.6 and later (opcache.jit=1054)
 ```
 
 ### Environment variables
@@ -844,7 +899,7 @@ followed by `symbolic link: <path>`, `not a directory: <path>`, `cannot be inspe
 ### Build arguments
 
 ```text
-PHP_IMAGE            Base image (default: php:8.5-cli-bookworm)
+PHP_IMAGE            Base image (default: php:8.6-nts-bookworm)
 BOOTGLY_VERSION      Version label — also the default kit ref (v${BOOTGLY_VERSION})
 BOOTGLY_KIT_REF      Kit image only: the branch or tag to clone and build (a bare
                      commit is rejected — `git clone --branch` takes a ref name)
@@ -875,9 +930,9 @@ set; the benchmark images carry none.
 
 Built in: `pcntl`, `sockets`, `shmop`, `sysvshm`, `sysvsem`, `opcache` and `mbstring`, plus
 `openssl`, `posix` and `readline` from the base image. `zz-bootgly.ini` enables opcache for
-the CLI SAPI and leaves the JIT off:
+the CLI SAPI, and `zz-bootgly.jit.ini` turns the JIT on where PHP gets it right, from 8.6 on:
 [OPcache and the JIT](/guide/performance/overview/#opcache-and-the-jit) says why, and how to turn
-it on. It also sets a 256 MB memory limit and runs PHP in production mode:
+it off. The first file also sets a 256 MB memory limit and runs PHP in production mode:
 `zend.assertions=-1`, so `assert()` calls are compiled out. Override any value at run time with
 `-d` — `php -d zend.assertions=1 …` turns assertions back on (`bootgly test` does it by itself).
 
@@ -894,9 +949,12 @@ User       The image runs as root on purpose: binding :80/:443 — Auto-TLS' HTT
            empty and root-owned. `--user` is not a drop-in override: a non-root run
            needs both mounted from the host, owned by that uid, and binds no
            privileged port.
-Stop       STOPSIGNAL is SIGTERM. The server stops at once and cuts the requests in
-           progress: take the container out of the load balancer before
-           `docker stop`.
+Stop       STOPSIGNAL is SIGTERM. The server stops accepting new connections and
+           drains requests in progress for up to `TCP_Server_CLI::$stopTimeout`
+           seconds (default 5 s, below `docker stop`'s 10 s limit), then
+           force-stops any remaining workers; a second SIGTERM or a SIGINT cuts
+           the wait short immediately. Take the container out of the load
+           balancer before `docker stop` for zero-downtime rolls.
 Coverage   Disable opcache for accurate coverage runs. The entrypoint IS the
            `bootgly` CLI, so reach PHP by replacing it:
            docker run --rm --entrypoint php bootgly/bootgly:<version> \

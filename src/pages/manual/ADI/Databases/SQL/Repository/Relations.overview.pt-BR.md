@@ -60,6 +60,9 @@ class Post
    #[Column]
    public string $title = '';
 
+   #[Column('published_at')]
+   public null|string $publishedAt = null;
+
    #[Relation(Relations::BelongsTo, User::class, 'user', 'id')]
    public null|User $Author = null;
 }
@@ -144,8 +147,9 @@ Isso mantém a contagem de queries visível e evita consultas de relação ad ho
 para você aguardá-la. O `attach()` hidrata as linhas dela como entidades da classe alvo, grava a
 parte de cada pai na propriedade da relação — um array, a entidade ou `null` — e devolve esses alvos
 como um resultado mapeado. Os alvos entram no identity map do repositório, então um post carregado
-duas vezes é o mesmo objeto. A query não tem `ORDER BY`: ordene as entidades carregadas no PHP
-quando a ordem delas importa.
+duas vezes é o mesmo objeto. Sem `order:` em `#[Relation]`, a query em lote não emite `ORDER BY`;
+passe `order:` quando o banco deve ordenar as linhas relacionadas (veja
+[Relações ordenadas](#relações-ordenadas)).
 
 A chave não existe quando nenhum pai do lote carrega a chave local da relação — não há o que
 buscar, então o `load()` não emite query. Guarde o acesso em vez de indexar direto. O
@@ -190,6 +194,69 @@ Nomes de relação são de um nível só: um caminho com ponto como `Posts.Autho
 lança como um nome não mapeado. Carregue o nível seguinte pelo repositório da classe relacionada:
 passe os posts que um primeiro carregamento anexou a `$Database->map(Post::class)->load()`, e então
 aguarde e faça `attach()` por esse repositório.
+
+## Relações ordenadas
+
+Passe `order:` ao `#[Relation]` para compilar uma cláusula `ORDER BY` na query em lote da relação.
+A ordenação vale para todos os modos de carregamento — eager, deferido, `load()` explícito e
+`lazy: true` — e funciona tanto em relações diretas (`HasMany`, `HasOne`, `BelongsTo`) quanto via
+pivot (`BelongsToMany`):
+
+```php
+use Bootgly\ADI\Databases\SQL\Builder\Auxiliaries\Nulls;
+use Bootgly\ADI\Databases\SQL\Builder\Auxiliaries\Orders;
+use Bootgly\ADI\Databases\SQL\Model\Auxiliaries\Relations;
+use Bootgly\ADI\Databases\SQL\Model\Relation;
+
+// Direct HasMany with NULLS LAST and deterministic tiebreak
+#[Relation(
+   Relations::HasMany,
+   Post::class,
+   'id',
+   'user',
+   order: [
+      'publishedAt' => [Orders::Desc, Nulls::Last],
+      'id' => Orders::Asc,
+   ]
+)]
+public array $Posts = [];
+
+// Deterministic HasOne: the first ordered row wins
+#[Relation(
+   Relations::HasOne,
+   Post::class,
+   'id',
+   'user',
+   order: ['id' => Orders::Desc]
+)]
+public null|Post $LatestPost = null;
+
+// BelongsToMany: pivot column first, then target property
+#[Relation(
+   Relations::BelongsToMany,
+   Group::class,
+   'id',
+   'id',
+   table: 'memberships',
+   pivotLocal: 'user_id',
+   pivotForeign: 'group_id',
+   order: [
+      'memberships.position' => Orders::Asc,
+      'name' => Orders::Asc,
+   ]
+)]
+public array $Groups = [];
+```
+
+- Cada entrada mapeia o nome de uma coluna ou propriedade mapeada do alvo para um case de `Orders`
+  (`Orders::Asc`, `Orders::Desc`) ou um par `[Orders, Nulls]` (`Nulls::First`, `Nulls::Last`,
+  emulado no MySQL).
+- Nomes prefixados pela tabela alvo (como `'posts.publishedAt'`) resolvem propriedades mapeadas
+  tanto em relações diretas quanto em `BelongsToMany`. Em `BelongsToMany`, nomes sem qualificação
+  são qualificados com a tabela alvo para nunca colidirem com colunas do pivot, e nomes prefixados
+  pela tabela pivot (`'memberships.position'`) ordenam direto pelo pivot. Colunas não mapeadas são
+  recusadas em toda engine (`ORM property is not mapped: <name>`).
+- Deixar `order:` vazio não emite `ORDER BY`, mantendo o SQL exato de uma query em lote sem ordem.
 
 ## Política lazy
 
@@ -247,8 +314,8 @@ aplicação evite N+1 hidratando pais relacionados em uma única seleção antes
 ### Coleções lazy
 
 Uma relação lazy plural é uma `LazyCollection`. Ela carrega no primeiro uso e depois é lida como a
-lista das entidades relacionadas, na ordem em que o banco as devolveu — aqui, a ordem de inserção,
-já que a query da relação não tem `ORDER BY`:
+lista das entidades relacionadas, na ordem em que o banco as devolveu — respeitando qualquer
+`order:` declarado em `#[Relation]`, ou a ordem da engine quando nenhum é definido:
 
 ```php
 foreach ($Ada->Posts as $Post) {

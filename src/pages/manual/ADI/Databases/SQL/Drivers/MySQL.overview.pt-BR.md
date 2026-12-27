@@ -180,7 +180,7 @@ errada.
 
 Uma query com parâmetros roda pelo protocolo binário: `COM_STMT_PREPARE` uma vez, depois
 `COM_STMT_EXECUTE` a cada execução, com um cache LRU de statements por conexão indexado pelo texto
-SQL (chave de config `statements`, padrão `256`). Em uma tabela `users`:
+SQL e pelos tipos dos valores (config `statements`, padrão `256`). Em uma tabela `users`:
 
 ```php
 $Database->await($Database->query(
@@ -198,6 +198,8 @@ $Operation = $Database->await($Database->query(
 $Operation->Result->row; // ['id' => 1, 'name' => 'Ada']
 ```
 
+- Um mesmo texto guarda no máximo oito statements, um para cada conjunto de tipos (veja
+  **[Parâmetros no MySQL](/manual/ADI/Databases/SQL/Drivers/Types/overview/#parâmetros-no-mysql)**).
 - Acima do limite, o statement usado há mais tempo é removido; o `COM_STMT_CLOSE` dele sai à frente
   do próximo comando que a conexão escrever.
 - `statements => 0` desliga o cache: cada comando parametrizado prepara um statement próprio,

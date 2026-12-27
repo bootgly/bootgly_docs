@@ -58,12 +58,21 @@ $Job->repeat(Frequencies::Daily, at: '03:00:30'); // 30 0 3 * * * (6 campos, sub
 $Job->repeat(Frequencies::Weekly, at: '08:30');  // 30 8 * * 0  (domingo)
 $Job->repeat(Frequencies::Monthly);              // 0 0 1 * *
 $Job->repeat('*/15 * * * * *');                  // cron cru de 6 campos (a cada 15 segundos)
-$Job->repeat('*/5 9-17 * * 1-5');                // string cron crua de 5 campos
+$Job->repeat('*/5 9-17 * * MON-FRI');            // cron cru de 5 campos com nomes de dias da semana
+$Job->repeat('0 9 1 JAN,JUL *');                 // cron cru de 5 campos com nomes de meses
 ```
 
 O motor cron nativo interpreta expressões de 5 campos (`minuto hora dia-do-mês mês dia-da-semana`)
 e de 6 campos sub-minuto (`segundo minuto hora dia-do-mês mês dia-da-semana`, segundos `0–59`),
-com suporte a `*`, listas (`,`), intervalos (`a-b`) e passos (`*/n`, `a-b/n`). Segue a semântica
+com suporte a `*`, `?` (apenas dia-do-mês e dia-da-semana), listas (`,`), intervalos (`a-b`),
+passos (`*/n`, `?/n`, `a-b/n`), nomes de meses (`JAN`–`DEC`) e de dias da semana (`SUN`–`SAT`, sem
+distinção de maiúsculas/minúsculas, aceitando `0` e `7` para domingo, ex.: `6-7`). Cada item de
+lista, extremo de intervalo e passo é validado estritamente — intervalos invertidos (`SAT-SUN`,
+`22-4`), valores fora da faixa (`60`, `24`, `32`, `13`, `8`), passos em valor único (`5/15`,
+`MON/2`), `?` fora de dia-do-mês/dia-da-semana, passos zero ou não numéricos, itens vazios e tokens
+desconhecidos lançam `InvalidArgumentException` no boot em vez de degradar em silêncio (datas de
+calendário impossíveis dentro dos limites, como `0 0 31 2 *`, seguem aceitas e terminam no
+horizonte de busca de 4 anos). Segue a semântica
 Vixie: quando **ambos** dia-do-mês e dia-da-semana estão restritos, o job roda quando **qualquer um**
 casa. Passar `HH:MM:SS` em `at:` gera uma expressão de 6 campos; omitir `:SS` preserva a saída
 padrão de 5 campos. Em schedules mistos com ao menos um job de 6 campos, `Schedule::tick()`
@@ -81,10 +90,12 @@ vez por minuto correspondente mesmo que o tick ocorra após `:00`.
 
 ## Evite sobreposição — `lock()`
 
-Chame `lock()` para que uma execução lenta nunca sobreponha a próxima. O scheduler obtém um
-`flock` exclusivo não-bloqueante em `projects/<Name>/storage/schedule/<id>.lock` (ignorando
-`BOOTGLY_STORAGE_DIR`; `storage/schedule/<id>.lock` quando desmontado) antes de despachar; se o lock estiver retido,
-a execução é pulada e um evento `Skipped` (`'overlap'`) é emitido:
+Chame `lock()` para que uma execução lenta nunca sobreponha a próxima. `Schedule\Lock` delega
+para [`ACI\Locks\Drivers\File`](/guide/locks/overview/) e obtém um `flock` exclusivo
+não-bloqueante em `projects/<Name>/storage/schedule/<id>.lock` (ignorando `BOOTGLY_STORAGE_DIR`;
+`storage/schedule/<id>.lock` quando desmontado) antes de despachar — preservando exatamente o
+nome do arquivo da v1.5 para atualizações rolling. Se o lock estiver retido, a execução é pulada
+e um evento `Skipped` (`'overlap'`) é emitido:
 
 ```php
 $Schedule->add('report', ReportJob::class)
@@ -231,11 +242,14 @@ Veja o guia **[Events](/guide/events/overview/)** para a API completa do barrame
 - **Job** — `Schedule\Job` (config holder fluente): `repeat()`, `lock()`, `recover()`,
   `run()`. Uma task é um `class-string` invocável ou uma `Closure`.
 - **Cron** — `Schedule\Cron`: expressão de 5 campos (`m h dom mon dow`) ou 6 campos
-  (`s m h dom mon dow`); `$subminute` somente-leitura; `check(int $timestamp): bool` e
-  `advance(int $from): int` (próximo timestamp que casa estritamente após `$from`).
+  (`s m h dom mon dow`) com nomes `JAN`–`DEC` / `SUN`–`SAT` (`0` e `7` para domingo) e validação
+  estrita (recusando intervalos invertidos, valores fora da faixa, passos em valor único, `?` fora
+  de dom/dow, itens vazios e tokens desconhecidos); `$subminute` somente-leitura;
+  `check(int $timestamp): bool` e `advance(int $from): int` (próximo timestamp que casa
+  estritamente após `$from`, ou o fim do horizonte de busca de 4 anos quando não há ocorrência).
 - **Enums** — `Schedule\Frequencies` (`Secondly`, `Minutely`, `Hourly`, `Daily`, `Weekly`,
   `Monthly`; `$at` opcional aceita `HH:MM` ou `HH:MM:SS`) e `Schedule\Catchups` (`Skip`, `Once`).
-- **Lock & State** — `Schedule\Lock` (`flock` por job) e `Schedule\State` (mapa JSON atômico
+- **Lock & State** — `Schedule\Lock` (delega para `ACI\Locks\Drivers\File`, `flock` por job) e `Schedule\State` (mapa JSON atômico
   protegido por lock com selamento `0600` contra POSIX ACLs em `state.json.lock` e `.seal-<nonce>`,
   backup `state.json.bak` lançando `RuntimeException` em falha de gravação e recuperação de
   corrupção), ambos isolados em `projects/<Name>/storage/schedule/` quando montado (ignorando
@@ -255,6 +269,7 @@ Veja o guia **[Events](/guide/events/overview/)** para a API completa do barrame
 
 ## Próximas referências
 
+- **[Locks](/guide/locks/overview/)** - advisory locks no banco entre hosts e locks em arquivo independentes.
 - **[Workers em Background](/guide/workers/overview/)** - loop portável `Watcher` e `Process\Supervisor`.
 - **[Cache](/guide/cache/overview/)** - limpe ou aqueça caches a partir de um job agendado.
 - **[Configuration](/guide/configuration/overview/)** - carregue configs por escopo e `.env`.

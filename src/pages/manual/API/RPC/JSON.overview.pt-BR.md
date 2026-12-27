@@ -289,20 +289,27 @@ Reporter, as falhas internas são apenas escondidas.
 
 O Reporter não deve lançar. Uma exceção que ele lança é descartada, então a resposta sai mesmo
 assim — e um batch ainda executa as requisições restantes —, mas a falha que ele reportava se
-perde.
+perde. A única exceção é um `ACI\Events\Abandonment` (veja abaixo), que sempre propaga.
 
-Uma falha não é interna: um método que estourou o seu orçamento de tempo. Quando ele lança um
-`ACI\Events\Overrun` — o `Response\Timeout` do servidor HTTP, entregue ao trabalho diferido que
-passou do orçamento, é um —, o cliente recebe `-32001 Request timed out` com o orçamento em
-`data.timeout`, e o Reporter ainda o recebe:
+Duas falhas não são internas:
+
+- **Orçamento de tempo (`ACI\Events\Overrun`).** Quando um método lança um `ACI\Events\Overrun` —
+  o `Response\Timeout` do servidor HTTP, entregue ao trabalho diferido que passou do orçamento, é
+  um —, o cliente recebe `-32001 Request timed out` com o orçamento em `data.timeout`, e o Reporter
+  ainda o recebe:
 
 ```php
 // {"jsonrpc":"2.0","id":3,"error":{"code":-32001,"message":"Request timed out","data":{"timeout":10}}}
 ```
 
-Um `Overrun` seu cujo `timeout` não pode ser lido como número finito (sem valor, um hook que lança,
-`INF`) ainda é `-32001`, sem `data`. Um `Fault` que também implementa `Overrun` mantém o próprio
-código.
+  Um `Overrun` seu cujo `timeout` não pode ser lido como número finito (sem valor, um hook que
+  lança, `INF`) ainda é `-32001`, sem `data`. Um `Fault` que também implementa `Overrun` mantém o
+  próprio código.
+- **Chamador saiu (`ACI\Events\Abandonment`).** Quando um método, um `JsonSerializable` / property
+  hook durante a codificação da resposta, ou o próprio Reporter lança um `ACI\Events\Abandonment`
+  — o `Response\Eviction` do servidor HTTP é um —, ele desenrola direto para fora de `handle()` e
+  `execute()`: nenhum `-32603 Internal error` é sintetizado, o Reporter não é invocado e nenhuma
+  requisição restante do batch é iniciada. Desde a 1.6.0.
 
 ## Limitar batches
 
@@ -426,10 +433,11 @@ public function __construct (array $Methods, null|Closure $Reporter = null, int 
 Cria um dispatcher. `$Methods` mapeia o nome de cada método para
 `fn (array $params, mixed $context): mixed`. `$Reporter`, quando dado, é chamado como
 `fn (Throwable $Throwable, array $request, mixed $context): void` com toda falha interna — um
-`Throwable` inesperado de um método, ou uma resposta que não pode ser codificada —, o objeto de
-requisição de onde ela veio e o contexto da chamada; ele não deve lançar, já que uma exceção que
-ele lança é descartada. `$batch` é o máximo de requisições que um batch pode levar (`0` recusa
-todo batch). Lança `InvalidArgumentException` quando `$batch` é negativo.
+`Throwable` inesperado de um método, ou uma resposta que não pode ser codificada — e com todo
+`Overrun`, o objeto de requisição de onde ela veio e o contexto da chamada; ele não deve lançar,
+já que uma exceção que ele lança é descartada (exceto um `ACI\Events\Abandonment`, que propaga).
+`$batch` é o máximo de requisições que um batch pode levar (`0` recusa todo batch). Lança
+`InvalidArgumentException` quando `$batch` é negativo.
 
 ```php
 public function handle (string $payload, mixed $context = null): null|string
@@ -440,7 +448,9 @@ entregue a todo método executado para o payload e ao Reporter. Retorna a respos
 objeto, ou um array para um batch — ou `null` quando só chegaram notificações. O payload só é um
 batch quando o primeiro caractere que não é espaço em branco é `[`. JSON inválido responde um
 Parse error; um batch além do limite responde um único Invalid Request com `id: null`; um array
-vazio `[]` é um Invalid Request.
+vazio `[]` é um Invalid Request. Um `ACI\Events\Abandonment` lançado por um método, durante a
+codificação ou pelo Reporter propaga para fora de `handle()` sem iniciar as chamadas restantes do
+batch.
 
 ```php
 public function execute (mixed $request, mixed $context = null): null|array
@@ -448,9 +458,10 @@ public function execute (mixed $request, mixed $context = null): null|array
 
 Executa um objeto de requisição já decodificado, como `json_decode()` com `associative: true` o
 retorna, entregando `$context` ao método e ao Reporter. Retorna o objeto de resposta como array — `['jsonrpc' => '2.0', 'id' => …, 'result' => …]`,
-ou com `error` no lugar de `result` — ou `null` para uma notificação. Ele não codifica a resposta
-e não trata uma lista como batch (uma lista é um Invalid Request): as duas coisas pertencem a
-`handle()`.
+ou com `error` no lugar de `result` — ou `null` para uma notificação. Um `ACI\Events\Abandonment`
+lançado pelo método ou pelo Reporter propaga sem chamar o Reporter nem sintetizar `-32603`. Ele
+não codifica a resposta e não trata uma lista como batch (uma lista é um Invalid Request): as duas
+coisas pertencem a `handle()`.
 
 ```php
 public private(set) int $batch;

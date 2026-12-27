@@ -65,9 +65,11 @@ MySQL e SQLite recebem a sua própria grafia da mesma tabela — veja
 
 ## Criar uma tabela com seus índices
 
-Um índice não faz parte da definição da tabela: crie-o ao lado dela, com `$Schema->index()`, na
-mesma migration. O `Up` retorna as duas instruções num array — elas rodam em ordem e, no PostgreSQL
-e no SQLite, dentro da transação da migration:
+Declare índices direto dentro do `create()` com `$Table->index()`, ou ao lado da tabela com
+`$Schema->index()`. No MySQL, índices declarados dentro do `create()` compilam inline no
+`CREATE TABLE`; no PostgreSQL e no SQLite, eles seguem como instruções de continuação em
+`$Query->Followers`, que os runners de migrations e seeders executam em ordem (dentro da transação
+da migration no PostgreSQL e no SQLite):
 
 ```php
 use Bootgly\ADI\Databases\SQL\Schema\Auxiliaries\Keys;
@@ -77,28 +79,42 @@ use Bootgly\ADI\Databases\SQL\Schema\Migrating;
 use Bootgly\ADI\Databases\SQL\Schema\Migration;
 
 return new Migration(
-   Up: fn (Migrating $Schema) => [
-      $Schema->create('posts', function (Blueprint $Table): void {
-         $Table->add('id', Types::BigInteger)->generate()->constrain(Keys::Primary);
-         $Table->add('author_id', Types::BigInteger);
-         $Table->add('slug', Types::String)->limit(190);
-         $Table->add('published_at', Types::Timestamp)->nullable = true;
-      }),
-      $Schema->index('posts', 'slug', unique: true),           // posts_slug_unique
-      $Schema->index('posts', ['author_id', 'published_at']),  // posts_author_id_published_at_index
-   ],
+   Up: fn (Migrating $Schema) => $Schema->create('posts', function (Blueprint $Table): void {
+      $Table->add('id', Types::BigInteger)->generate()->constrain(Keys::Primary);
+      $Table->add('author_id', Types::BigInteger);
+      $Table->add('slug', Types::String)->limit(190);
+      $Table->add('published_at', Types::Timestamp)->nullable = true;
+      $Table->index('slug', unique: true);                     // posts_slug_unique
+      $Table->index(['author_id', 'published_at']);            // posts_author_id_published_at_index
+   }),
    Down: fn (Migrating $Schema) => $Schema->drop('posts')
 );
 ```
 
 Uma lista de colunas forma um índice composto, na ordem dada. Sem `name:`, o índice recebe o nome
-da tabela, das colunas e `index` ou `unique` — veja [Nomes gerados](#nomes-gerados). Remover uma
-tabela remove os índices dela, então o `Down` só remove a tabela.
+da tabela, das colunas e `index` ou `unique` — veja [Nomes gerados](#nomes-gerados). No PostgreSQL
+e no SQLite, passe `where:` para um índice parcial (`WHERE deleted_at IS NULL`); o MySQL recusa
+`where:` por capability (`PartialIndex`). Assim como `check()`, `where:` é **SQL raw confiável**
+escrito literalmente na instrução — nunca o monte com entrada de usuário, e objetos `Expression`
+com valores vinculados são recusados. Remover uma tabela remove os índices dela, então o `Down` só
+remove a tabela.
 
-> [!WARNING]
-> Por enquanto, `$Table->index()` dentro da closure do `create()` não tem efeito: ele monta a
-> descrição do índice e a descarta, então a tabela é criada sem o índice — e sem erro. Retorne o
-> `$Schema->index()` ao lado do `create()`, como acima.
+> [!NOTE]
+> Fora de uma migration ou seeder, `$Database->query()`, `$Transaction->query()` e `(string) $Query`
+> recusam uma `Query` que carrega instruções de continuação (`InvalidArgumentException`). Percorra
+> `$Query->split()` em ordem — veja [Usar fora de uma migration](#usar-fora-de-uma-migration).
+>
+> Com `create(..., exists: true)`, PostgreSQL e SQLite emitem `CREATE [UNIQUE] INDEX IF NOT EXISTS`
+> para índices de continuação. Colisões de nome no mesmo blueprint que `IF NOT EXISTS` pularia em
+> silêncio — no PostgreSQL, índices repetidos (após o corte UTF-8 de 63 bytes) ou colisões com
+> relações `pg_class` da mesma tabela (nome da tabela, chave primária, chaves nomeadas, índices
+> `UNIQUE` inline e sequências de `generate()`); no SQLite, nomes de índice duplicados sem distinção
+> de maiúsculas/minúsculas ASCII ou após resolver o schema (`main.` / schema da tabela) — são
+> recusadas na compilação (`pass a distinct name:`). Como nomes de índice são únicos por schema no
+> PostgreSQL e por banco no SQLite, um índice cujo nome já pertence a **outra tabela** é pulado por
+> `IF NOT EXISTS` sem erro: passe um `name:` distinto quando tabelas puderem colidir. `exists: true`
+> nunca reconcilia uma tabela que já existe — chaves, checks e (no MySQL) índices adicionados depois
+> precisam de um `alter()`.
 
 O `constrain(Keys::Unique)` de uma coluna também faz a engine manter um índice único, mas com um
 nome que a engine escolhe — `users_email_key` no PostgreSQL, `email` no MySQL,
@@ -121,9 +137,17 @@ O `CREATE INDEX` é compilado sem `IF NOT EXISTS`, então criar um índice cujo 
 
 ## Alterar uma tabela
 
-O `alter()` compila um `ALTER TABLE` com tudo o que a closure pede: colunas novas (`add()`),
-alteradas (`change()`), renomeadas (`rename()`), removidas (`remove()`) e chaves estrangeiras
-(`reference()`). Quanto cabe num `alter()` depende da engine:
+O `alter()` compila `ALTER TABLE` com tudo o que a closure pede: colunas novas (`add()`),
+alteradas (`change()`), renomeadas (`rename()`), constraints removidas (`unconstrain()`), colunas
+removidas (`remove()`), chaves de tabela (`constrain()`), checks de tabela (`check()`), chaves
+estrangeiras (`reference()`) e índices (`index()` — `ADD [UNIQUE] INDEX` inline no MySQL,
+`CREATE [UNIQUE] INDEX` de continuação no PostgreSQL e no SQLite). Remoções de constraint vêm antes
+de remoções de coluna e adições de constraint, de modo que um `CHECK`, `UNIQUE` ou `PRIMARY KEY`
+nomeado pode ser removido e readicionado em um único `alter()` no PostgreSQL e no MySQL 8.0.19+, e
+uma chave estrangeira nomeada no PostgreSQL (no MySQL, substituir uma chave estrangeira com o mesmo
+nome requer duas instruções — `$Schema->unconstrain()` e depois `alter()->reference()` — porque o
+InnoDB recusa remoção e adição com o mesmo nome no mesmo `ALTER TABLE` com `1826`). Quanto cabe num
+`alter()` depende da engine:
 
 - O **PostgreSQL** junta as ações com vírgulas — exceto um rename de coluna, que vai num `alter()`
   só dele. Um rename ao lado de qualquer outra ação, inclusive de um segundo rename, lança
@@ -199,17 +223,18 @@ As instruções de cada engine estão em
 
 ## Nomes gerados
 
-Quando você não passa `name:`, o `index()` e o `reference()` de tabela dão nome ao que criam:
+Quando você não passa `name:`, `index()`, `constrain(Keys::Unique, ...)` de tabela e `reference()`
+dão nome ao que criam — com cada `.` de um nome qualificado por schema trocado por `_`:
 
 - um índice: `<tabela>_<colunas>_index`, ou `<tabela>_<colunas>_unique` com `unique: true` —
-  `posts_author_id_published_at_index`;
-- uma chave estrangeira: `<tabela>_<coluna>_<tabela referenciada>_fk` — `users_team_id_teams_fk`,
-  com cada `.` de um nome qualificado por schema trocado por `_`.
+  `posts_author_id_published_at_index`, ou `audit_users_email_unique` para `audit.users`;
+- uma constraint unique composta: `<tabela>_<colunas>_unique` — `members_tenant_id_email_unique`;
+- uma chave estrangeira: `<tabela>_<colunas>_<tabela referenciada>_fk` — `users_team_id_teams_fk`.
 
 Um nome gerado com mais de 63 bytes — o limite de identificador do PostgreSQL; o do MySQL é de 64
 caracteres — é encurtado para os seus primeiros 54 bytes, um `_` e os 8 primeiros dígitos hex do
 hash SHA-256 do nome inteiro. A mesma tabela com as mesmas colunas sempre dá o mesmo nome, então um
-`unindex()` posterior pode repeti-lo:
+`unindex()` ou `unconstrain()` posterior pode repeti-lo:
 
 ```php
 $Schema->index('subscription_invoices', ['billing_account_id', 'invoice_issued_at'], unique: true);
@@ -221,12 +246,6 @@ $Schema->unindex('subscription_invoices', 'subscription_invoices_billing_account
 Um `name:` que você passa é usado como está: o Bootgly não o encurta. O PostgreSQL então corta um
 nome com mais de 63 bytes para 63, o MySQL recusa um com mais de 64 caracteres
 (`1059: Identifier name '…' is too long`), e o SQLite aceita qualquer tamanho.
-
-> [!WARNING]
-> Por enquanto, o nome gerado de um índice numa tabela qualificada por schema mantém o ponto:
-> `$Schema->index('audit.users', 'email')` dá ao índice o nome `audit.users_email_index`, que
-> compila como `"audit"."users_email_index"`, e o PostgreSQL (`syntax error at or near "."`) e o
-> MySQL (`1064`) recusam a instrução. Numa tabela qualificada por schema, passe `name:`.
 
 ## Usar fora de uma migration
 
@@ -247,18 +266,25 @@ $Query = $Schema->create('settings', function (Blueprint $Table): void {
    $Table->add('value')->nullable = true;  // no type: Types::Text
 }, exists: true);
 
-$Database->await($Database->query($Query));
+foreach ($Query->split() as $Statement) {
+   $Database->await($Database->query($Statement));
+}
 ```
 
 O `structure()` cria o Schema Builder da fachada na primeira chamada e devolve o mesmo depois. Com
-`exists: true` a instrução é `CREATE TABLE IF NOT EXISTS`, então o script pode rodar de novo.
+`exists: true` a instrução é `CREATE TABLE IF NOT EXISTS` (e `CREATE [UNIQUE] INDEX IF NOT EXISTS`
+para quaisquer índices de continuação no PostgreSQL e no SQLite), então o script pode rodar de
+novo. Chamar `split()` funciona tenha a `Query` uma instrução ou várias. Ao rodar DDL de várias
+instruções (como `alter()` com `unconstrain()` e `index()`) fora de um runner de migrations no
+PostgreSQL ou no SQLite, envolva o laço em `$Database->transact()` para que um índice de
+continuação que falhe desfaça a instrução principal.
 
 ## Bom saber
 
 - **Uma coluna sem tipo é `Types::Text`**: `$Table->add('value')` compila `"value" TEXT NOT NULL`.
-- **Blueprints vazios são rejeitados.** Um `create()` sem coluna e sem chave estrangeira lança
-  `InvalidArgumentException: CREATE TABLE requires at least one column or constraint.`, e um
-  `alter()` sem ação lança `InvalidArgumentException: ALTER TABLE requires at least one schema action.`
+- **Blueprints vazios são rejeitados.** Um `create()` sem coluna lança
+  `InvalidArgumentException: CREATE TABLE requires at least one column.`, e um `alter()` sem ação
+  lança `InvalidArgumentException: ALTER TABLE requires at least one schema action.`
 - **Nomes são tipados.** Todo nome de tabela e de coluna — e o nome de índice ou de constraint que
   o `unindex()` e o `unconstrain()` recebem — aceita uma `string`, qualquer `Stringable` ou um
   backed enum, cujo `value` é usado; veja
@@ -304,26 +330,29 @@ O dialeto de schema com que o builder compila. Leia-o para perguntar o que a eng
 create (BackedEnum|Stringable|string $Table, Closure $Build, bool $exists = false): Query
 ```
 
-Compila um `CREATE TABLE`. O `$Build` recebe um `Blueprint` novo para `$Table`: adicione nele as
-colunas e as chaves estrangeiras de tabela (veja
+Compila `CREATE TABLE`. O `$Build` recebe um `Blueprint` novo para `$Table`: adicione nele
+colunas, chaves de tabela (`constrain()`), checks de tabela (`check()`), chaves estrangeiras
+(`reference()`) e índices (`index()`) (veja
 **[Definindo tabelas](/manual/ADI/Databases/SQL/Schema/Blueprint/overview/)**). `exists: true`
-adiciona `IF NOT EXISTS`. Um blueprint sem coluna e sem chave estrangeira lança
-`InvalidArgumentException: CREATE TABLE requires at least one column or constraint.` Índices
-declarados no blueprint não são compilados — veja
-[Criar uma tabela com seus índices](#criar-uma-tabela-com-seus-índices).
+adiciona `IF NOT EXISTS` (e `IF NOT EXISTS` aos índices de continuação no PostgreSQL e no SQLite).
+Um blueprint sem coluna lança `InvalidArgumentException: CREATE TABLE requires at least one column.`,
+e usar verbos exclusivos de `alter()` (`change()`, `remove()`, `rename()`, `unconstrain()`) lança
+`InvalidArgumentException`. No PostgreSQL e no SQLite, índices declarados dentro do `create()` vão
+anexados em `$Query->Followers`.
 
 ```php
 alter (BackedEnum|Stringable|string $Table, Closure $Build): Query
 ```
 
-Compila um `ALTER TABLE` com o que o `$Build` adiciona a um `Blueprint` novo: `ADD COLUMN` para cada
+Compila `ALTER TABLE` com o que o `$Build` adiciona a um `Blueprint` novo: `ADD COLUMN` para cada
 `add()`, as mudanças de coluna de cada `change()`, `RENAME COLUMN` para cada `rename()`,
-`DROP COLUMN` para cada `remove()` e `ADD CONSTRAINT … FOREIGN KEY` para cada `reference()`, nessa
-ordem. Um blueprint sem ação lança
+`DROP CONSTRAINT` para cada `unconstrain()` (PostgreSQL e MySQL 8.0.19+), `DROP COLUMN` para cada
+`remove()`, chaves de tabela (`constrain()`), checks de tabela (`check()`), chaves estrangeiras
+(`reference()`) e índices (`index()`). Um blueprint sem ação lança
 `InvalidArgumentException: ALTER TABLE requires at least one schema action.` O PostgreSQL recusa um
-rename ao lado de outra ação e o SQLite uma segunda ação (veja [Alterar uma tabela](#alterar-uma-tabela)),
-e uma ação que falta à engine lança
-`InvalidArgumentException: <Dialect> schema dialect lacks capability: <Capability>.`
+rename ao lado de outra ação de tabela (permitindo índices de continuação) e o SQLite recusa uma
+segunda ação de tabela (veja [Alterar uma tabela](#alterar-uma-tabela)), e uma ação que falta à
+engine lança `InvalidArgumentException: <Dialect> schema dialect lacks capability: <Capability>.`
 
 ```php
 drop (BackedEnum|Stringable|string $Table, bool $exists = true): Query
@@ -339,21 +368,25 @@ Compila o rename de uma tabela: `ALTER TABLE "users" RENAME TO "members"` no Pos
 SQLite, ``RENAME TABLE `users` TO `members` `` no MySQL.
 
 ```php
-index (BackedEnum|Stringable|string $Table, BackedEnum|Stringable|string|array $Columns, null|string $name = null, bool $unique = false): Query
+index (BackedEnum|Stringable|string $Table, BackedEnum|Stringable|string|array $Columns, null|string $name = null, bool $unique = false, null|string|Expression $where = null): Query
 ```
 
 Compila um `CREATE INDEX` — `CREATE UNIQUE INDEX` com `unique: true` — sobre uma coluna ou uma
 lista de colunas, em ordem. Sem `$name`, o nome é gerado (veja [Nomes gerados](#nomes-gerados)).
-Não há `IF NOT EXISTS`: um índice cujo nome já existe falha no servidor.
+Passe `$where` (SQL raw confiável — nunca vindo de entrada de usuário) para um índice parcial
+(`WHERE …`) no PostgreSQL e no SQLite; o MySQL lança `InvalidArgumentException` (`PartialIndex`),
+e uma `Expression` com valores vinculados é recusada em toda engine. Não há `IF NOT EXISTS`: um
+índice cujo nome já existe falha no servidor.
 
 ```php
 unindex (BackedEnum|Stringable|string $Table, BackedEnum|Stringable|string $Name, bool $exists = true): Query
 ```
 
 Compila um `DROP INDEX` para o índice `$Name`. O `$exists` adiciona `IF EXISTS` no PostgreSQL e no
-SQLite; o MySQL o ignora por enquanto e compila `` DROP INDEX `name` ON `table` ``. O PostgreSQL
-usa o schema de um `$Table` qualificado por schema: `unindex('audit.users', 'users_email_index')`
-compila `DROP INDEX IF EXISTS "audit"."users_email_index"`. O SQLite não usa o `$Table`.
+SQLite; o MySQL o ignora por enquanto e compila `` DROP INDEX `name` ON `table` ``. O PostgreSQL e
+o SQLite qualificam o índice com o schema de um `$Table` qualificado por schema:
+`unindex('audit.users', 'audit_users_email_index')` compila
+`DROP INDEX IF EXISTS "audit"."audit_users_email_index"`.
 
 ```php
 unconstrain (BackedEnum|Stringable|string $Table, BackedEnum|Stringable|string $Name, bool $exists = true): Query
@@ -361,13 +394,17 @@ unconstrain (BackedEnum|Stringable|string $Table, BackedEnum|Stringable|string $
 
 Compila a remoção da constraint `$Name`. O PostgreSQL compila `ALTER TABLE … DROP CONSTRAINT`,
 com `IF EXISTS` a menos que `exists: false`, para qualquer constraint. O MySQL compila
-`ALTER TABLE … DROP FOREIGN KEY`, que só remove chaves estrangeiras, e ignora o `$exists` por
-enquanto. O SQLite lança
+`ALTER TABLE … DROP FOREIGN KEY` (compatível com MySQL 5.7+ e 8.x, evitando o erro `3939` quando
+uma chave estrangeira divide nome com um índice `UNIQUE`), ignorando `$exists` por enquanto; para
+remover `CHECK`, `UNIQUE` ou `PRIMARY` no MySQL 8.0.19+, use `$Table->unconstrain()` dentro de
+`alter()`. O SQLite lança
 `InvalidArgumentException: SQLite schema dialect lacks capability: DropConstraint.`
 
 ### Migrating
 
 `Bootgly\ADI\Databases\SQL\Schema\Migrating` é a interface com que as closures de migration tipam
 o `$Schema`. Ela declara os sete métodos de compilação acima — `create`, `alter`, `drop`, `rename`,
-`index`, `unindex` e `unconstrain` — com as mesmas assinaturas. O `Schema` a implementa, e o Runner
-sempre passa às closures o `structure()` do banco dele.
+`index`, `unindex` e `unconstrain` (`Migrating::index()` mantém a assinatura de quatro parâmetros
+sem `$where` na série 1.x para que implementações customizadas continuem carregando; use
+`$Table->index(..., where:)` dentro de `create()`/`alter()` para índices parciais em migrations).
+O `Schema` a implementa, e o Runner sempre passa às closures o `structure()` do banco dele.

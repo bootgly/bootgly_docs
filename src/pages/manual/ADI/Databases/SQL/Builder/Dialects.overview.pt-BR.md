@@ -90,9 +90,10 @@ Os parâmetros são `[1, 'Ada']` nos três. Como cada engine trata as colunas de
 | Placeholders | `$1`, `$2` | `?`, `?` | `?1`, `?2` |
 | [`output()`](/manual/ADI/Databases/SQL/Builder/Writing/overview/#retornar-output) | `RETURNING` | rejeitado | rejeitado (a extensão `sqlite3` executaria 2 vezes) |
 | [`upsert()`](/manual/ADI/Databases/SQL/Builder/Writing/overview/#upsert) | `ON CONFLICT` | `ON DUPLICATE KEY UPDATE` | `ON CONFLICT` |
-| [`skip()` sem `limit()`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#limit-e-offset) | `OFFSET n` | `LIMIT 18446744073709551615 OFFSET n` | `LIMIT -1 OFFSET n` |
-| [`lock()`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#locks-de-linha) | `FOR UPDATE`, `FOR SHARE` | `FOR UPDATE`, `FOR SHARE` | emitido, depois recusado pelo SQLite |
-| [`Joins::Full`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#joins) | `FULL JOIN` | sem suporte | `FULL JOIN` |
+| [`reconcile()`](/manual/ADI/Databases/SQL/Builder/Writing/overview/#escolha-o-que-um-upsert-atualiza) | `ON CONFLICT`, com um alvo para atualizar | `ON DUPLICATE KEY UPDATE`, nunca com um alvo | `ON CONFLICT` |
+| [`skip()` sem `limit()`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#limit-e-offset) | `OFFSET $1` | `LIMIT ? OFFSET ?`, com `9223372036854775807` como contagem | `LIMIT -1 OFFSET ?1` |
+| [`lock()`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#locks-de-linha) | `FOR UPDATE`, `FOR NO KEY UPDATE`, `FOR SHARE`, `FOR KEY SHARE` | `FOR UPDATE`, `FOR SHARE` | rejeitado |
+| [`Joins::Full`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#joins) | `FULL JOIN` | rejeitado | `FULL JOIN` |
 | [`Matches::Like`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#busca-textual) | `LIKE`, sensível a maiúsculas | `LIKE`, pela collation | `LIKE`, insensível a maiúsculas em ASCII |
 | [`Matches::Insensitive`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#busca-textual) | `ILIKE` | `LIKE` (pela collation `_ci`) | `LIKE ... COLLATE NOCASE` |
 | [`Matches::Contains`, `StartsWith`, `EndsWith`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#busca-textual) | `LIKE ... ESCAPE '!'` | `LIKE ... ESCAPE '!'` (pela collation) | `LIKE ... ESCAPE '!'` (insensível em ASCII salvo com `PRAGMA case_sensitive_like = ON`) |
@@ -113,6 +114,7 @@ use Bootgly\ADI\Databases\SQL\Builder\Auxiliaries\Capabilities;
 $Builder = $Database->table(Tables::Users);
 
 $Builder->Dialect->check(Capabilities::Output); // false on MySQL and SQLite
+$Builder->Dialect->check(Capabilities::Lock);   // false on SQLite
 $Builder->Dialect->check(Capabilities::Upsert); // true on the three
 ```
 
@@ -120,10 +122,20 @@ Chamar `output()` em um builder MySQL ou SQLite lança `InvalidArgumentException
 `SQL dialect does not support RETURNING output.` antes de produzir SQL quebrado — na chamada, ou
 dentro de `compile($Dialect)` quando um builder que usou `output()` é reexecutado em um deles.
 
-Nenhuma capability cobre `lock()`, `Joins::Full` ou `Matches::Text`: decida pela classe de
-`$Builder->Dialect`, o dialeto com que um builder compila, como
-**[Locks de linha](/manual/ADI/Databases/SQL/Builder/Reading/overview/#locks-de-linha)** faz para o
-SQLite.
+| Capability | O que cobre | PostgreSQL | MySQL | SQLite |
+| --- | --- | --- | --- | --- |
+| `Alias` | o `having()` cita uma coluna selecionada pelo alias | não | sim | não |
+| `FullJoin` | `Joins::Full` | sim | não | sim |
+| `KeyLock` | `Locks::KeyShare`, `Locks::NoKeyUpdate` | sim | não | não |
+| `Lock` | `lock()` | sim | sim | não |
+| `Output` | `output()` | sim | não | não |
+| `Target` | `reconcile()` com a chave única a que responde | sim | não | sim |
+| `Untargeted` | `reconcile()` que atualiza em um conflito com qualquer chave única | não | sim | sim |
+| `Upsert` | `upsert()` | sim | sim | sim |
+
+`Alias` só escolhe o texto: sem ela, o `having()` repete a coluna ou a expressão. A chamada de
+qualquer outra lança quando a capability falta. Nenhuma cobre `Matches::Text`, nem a versão da
+engine: um SQLite anterior à 3.39.0 recusa um `FULL JOIN` quando a instrução roda.
 
 ## Registro de dialetos
 
@@ -193,8 +205,11 @@ só a segunda.
   `Transaction::table()` mantêm o dialeto da fachada, já que o registro não recebe um novo.
 - **Os hooks** — `Dialect` declara oito métodos abstratos — `quote()`, `mark()`, `rebase()`,
   `order()`, `slice()`, `upsert()`, `match()` e `output()` — mais `check()`, que informa toda
-  capability como suportada até você sobrescrevê-lo. Um `false` para `Capabilities::Output` ou
-  `Capabilities::Upsert` faz `output()` ou `upsert()` lançar. Os helpers protegidos `segment()` e
+  capability como suportada até você sobrescrevê-lo. Um `false` faz a chamada que precisa da capability
+  lançar. Os outros têm um corpo que você também pode sobrescrever: `bind()`, `express()`, `lock()`,
+  `paginate()` e `reconcile()`. Um dialeto que sobrescreve o `slice()` o mantém: o builder vincula a
+  contagem de linhas e o offset pelo `paginate()` só quando o `paginate()` é declarado na mesma classe
+  que o `slice()` ou abaixo dela. Para tê-los vinculados, sobrescreva o `paginate()`. Os helpers protegidos `segment()` e
   `resolve()` fazem o quote de um nome com pontos e montam uma cláusula `ON CONFLICT`. Cada um está
   na [Referência](#referência).
 - **Mantenha-o sem estado** — `compile($Dialect)` guarda o resultado por classe de dialeto, e um
@@ -253,8 +268,47 @@ O dialeto SQLite do registro, retornado para `sqlite` e `sqlite3`.
 ```php
 check (Capabilities $Capability): bool
 ```
-Se o dialeto suporta `$Capability`. A base retorna `true` para todo case; `MySQL` e `SQLite`
-retornam `false` para `Capabilities::Output`.
+Se o dialeto suporta `$Capability`. A base retorna `true` para todo case; o que os dialetos que vêm
+com o framework retornam está em [Capabilities](#capabilities). Versões novas trazem cases novos, então
+um `check()` seu responde os que conhece e deixa os outros para o `parent::check($Capability)`: um case
+a que ele responde `false` por padrão recusa a chamada que precisa dele.
+
+```php
+bind (mixed $value, array &$parameters): string
+```
+Acrescenta um valor a `$parameters` e retorna o placeholder dele.
+
+```php
+express (string $SQL, array $values, array &$parameters): string
+```
+Escreve uma expressão com os valores vinculados onde o texto os marca com `?`, fora de literais, nomes
+entre aspas e comentários.
+
+```php
+lock (Locks $Lock, null|Waits $Wait = null, array $tables = []): string
+```
+Escreve a cláusula de lock de linha, sem espaço na frente, para nomes `$tables` com quote.
+
+```php
+paginate (null|int $limited, null|int $offset, array &$parameters): string
+```
+Escreve a cláusula de `LIMIT` e `OFFSET` com os números vinculados, a contagem de linhas primeiro. Uma
+contagem deixada no texto, como a do PostgreSQL e a do SQLite, precisa abrir a cláusula como ` LIMIT 10` para o
+`Query::slice()` trocá-la. Um offset `null` é um que ninguém pediu;
+sem quantidade de linhas também, o builder não escreve cláusula nenhuma e não o chama. A base retorna o que o `slice()` escreve.
+
+```php
+reconcile (array $assignments, array $targets, array $updates, null|string $predicate, array &$parameters): string
+```
+Escreve a cláusula de conflito do `reconcile()`. `$updates` mapeia cada coluna com quote para `null`,
+o valor que chega, ou para uma expressão como `['SQL' => …, 'values' => […]]`. `$predicate` é o
+texto do predicado de um índice parcial.
+
+```php
+public bool $paginated { get; }
+```
+Se o builder usa o `paginate()` para este dialeto; `false` quando uma subclasse sobrescreve só o
+`slice()`.
 
 ```php
 abstract quote (string $name): string
@@ -271,7 +325,8 @@ Escreve o placeholder do parâmetro na posição `$position`, contada a partir d
 abstract rebase (string $sql, int $offset): string
 ```
 Renumera os placeholders de uma instrução embutida por `$offset`, a quantidade de parâmetros antes
-dela. Os `?` do MySQL não precisam disso, então o dialeto dele retorna o SQL sem mudança.
+dela, fora de literais, nomes entre aspas e comentários. Os `?` do MySQL não precisam disso, então o
+dialeto dele retorna o SQL sem mudança.
 
 ```php
 abstract order (string $column, Orders $Order, null|Nulls $Nulls = null): string
@@ -338,12 +393,13 @@ qual compila, quando esse SQL é fixo:
 | Enum | Cases |
 |------|-------|
 | `Aggregates` | `Average` (`AVG`), `Count` (`COUNT`, desde a 1.0.3), `Maximum` (`MAX`), `Minimum` (`MIN`), `Sum` (`SUM`) |
-| `Capabilities` | `Output`, `Upsert` |
+| `Capabilities` | `FullJoin`, `KeyLock`, `Lock`, `Output`, `Target`, `Untargeted`, `Upsert` — veja [Capabilities](#capabilities) |
 | `Joins` | `Full` (`FULL JOIN`), `Inner` (`JOIN`), `Left` (`LEFT JOIN`), `Right` (`RIGHT JOIN`) |
 | `Junctions` | `And` (`AND`), `Or` (`OR`) |
-| `Locks` | `Share` (`FOR SHARE`), `Update` (`FOR UPDATE`) |
+| `Locks` | `KeyShare` (`FOR KEY SHARE`), `NoKeyUpdate` (`FOR NO KEY UPDATE`), `Share` (`FOR SHARE`), `Update` (`FOR UPDATE`) |
 | `Matches` | `Contains`, `ContainsInsensitive`, `EndsWith`, `EndsWithInsensitive`, `Insensitive`, `Like`, `StartsWith`, `StartsWithInsensitive`, `Text` — cada dialeto escreve o seu, veja [Diferenças que importam](#diferenças-que-importam) |
 | `Modes` | `Delete`, `Insert`, `Select`, `Update` |
 | `Nulls` | `First` (`NULLS FIRST`), `Last` (`NULLS LAST`) — o MySQL escreve uma ordenação por `IS NULL` no lugar |
-| `Operators` | `Between` (`BETWEEN … AND …`), `Equal` (`=`), `Greater` (`>`), `GreaterOrEqual` (`>=`), `In` (`IN (…)`), `IsFalse` (`IS FALSE`), `IsNotNull` (`IS NOT NULL`), `IsNull` (`IS NULL`), `IsTrue` (`IS TRUE`), `Less` (`<`), `LessOrEqual` (`<=`), `Unequal` (`<>`) |
+| `Operators` | `Between` (`BETWEEN … AND …`), `Equal` (`=`), `Greater` (`>`), `GreaterOrEqual` (`>=`), `In` (`IN (…)`), `IsFalse` (`IS FALSE`), `IsNotNull` (`IS NOT NULL`), `IsNull` (`IS NULL`), `IsTrue` (`IS TRUE`), `Less` (`<`), `LessOrEqual` (`<=`), `NotBetween` (`NOT BETWEEN … AND …`), `NotIn` (`NOT IN (…)`), `Unequal` (`<>`) |
 | `Orders` | `Asc` (`ASC`), `Desc` (`DESC`) |
+| `Waits` | `Never` (`NOWAIT`), `Skip` (`SKIP LOCKED`) |

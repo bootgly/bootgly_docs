@@ -226,17 +226,18 @@ public function configure (Configuring ...$Configs): self
 Applies one `DNS_Client_CLI\Configs` (`Configuring` is the `Bootgly\ABI\Configs` interface). Returns the node.
 
 ```php
-public function resolve (string $host, null|Closure $Wait = null, null|int $deadline = null, null|(Events & Loops & Scheduler) $Reactor = null): array
+public function resolve (string $host, null|Closure $Wait = null, null|int $deadline = null, null|(Events & Loops & Scheduler) $Reactor = null, null|int $port = null): array
 ```
 
 Resolves `$host` — a name (a trailing dot skips the search list) or an IP literal (IPv6 bare or
-in brackets) — to the canonical addresses a dialer should try, in order, at most 32 per family.
-With `$Wait` — the caller's wait bridge, `fn ($value = null) => $Response->wait($value)` —
+in brackets, including bracketed IPv4-mapped IPv6) — to the canonical addresses a dialer should
+try, in order, at most 32 per family. With `$Wait` — the caller's wait bridge, `fn ($value = null) => $Response->wait($value)` —
 inside a Fiber on a server worker, the lookup parks instead of blocking. `$deadline` (monotonic,
 `hrtime(true)` nanoseconds) ends the lookup unresolved once it passes, even before the resolver's
 own timeout; a deadline already past asks nothing. `$Reactor` is the loop the caller runs on: a
 caller on another loop than the worker's goes to the system resolver instead of parking on a
-driver nobody would run. Off a worker, an unresolved name is asked again on the next call. Returns
+driver nobody would run. `$port` is the optional target port forwarded by `TCP_Client_CLI::$Resolution`
+(unused by DNS). Off a worker, an unresolved name is asked again on the next call. Returns
 `[]` when the name does not resolve or is refused. This is the shape of the dial seam
 `TCP_Client_CLI::$Resolution`, which the HTTP and WebSocket clients set to this method.
 

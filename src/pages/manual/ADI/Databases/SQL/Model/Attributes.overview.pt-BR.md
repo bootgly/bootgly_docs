@@ -311,6 +311,17 @@ public array $Posts = [];
   `ORM relation name cannot be empty.`
 - `lazy`: `true` põe um wrapper lazy na propriedade na hidratação, que carrega a relação no primeiro
   acesso (veja **[Relações ORM](/manual/ADI/Databases/SQL/Repository/Relations/overview/)**).
+- `order`: um array associativo mapeando nomes de coluna ou propriedade do alvo para um case de
+  `Orders` (ou um par `[Orders, Nulls]`) para compilar uma cláusula `ORDER BY` na query em lote da
+  relação — nos carregamentos eager, deferido, explícito e lazy. Nomes qualificados pela tabela
+  alvo como `'posts.publishedAt'` resolvem propriedades mapeadas tanto em relações diretas quanto
+  em `BelongsToMany`; em `BelongsToMany`, nomes sem qualificação são qualificados com a tabela alvo
+  (evitando ambiguidade com o pivot), enquanto um nome qualificado pela tabela pivot como
+  `'memberships.position'` ordena por uma coluna do pivot. Qualquer nome que não seja propriedade/coluna
+  mapeada do alvo nem coluna do pivot lança `ORM property is not mapped: <name>` em toda engine.
+  Omitir `order` não compila `ORDER BY`. Uma chave de coluna vazia lança
+  `ORM relation order column must be a non-empty string.`, e qualquer outro formato de valor lança
+  `ORM relation order must map column names to Orders or [Orders, Nulls].`
 
 Um `local` ou `foreign` vazio lança `ORM relation keys cannot be empty.` Com as entidades do topo da
 página, as relações são carregadas pelo nome:
@@ -469,13 +480,17 @@ __construct (
    null|string $pivotLocal = null,
    null|string $pivotForeign = null,
    null|string $name = null,
-   bool $lazy = false
+   bool $lazy = false,
+   array $order = []
 )
 ```
 
 Mapeia uma propriedade de relação. Lança `InvalidArgumentException` com
-`ORM relation keys cannot be empty.` para um `$local` ou `$foreign` vazio, e com
-`ORM relation name cannot be empty.` para um `$name` vazio.
+`ORM relation keys cannot be empty.` para um `$local` ou `$foreign` vazio, com
+`ORM relation name cannot be empty.` para um `$name` vazio, com
+`ORM relation order column must be a non-empty string.` para uma chave vazia ou não string em
+`$order`, e com `ORM relation order must map column names to Orders or [Orders, Nulls].` para uma
+entrada inválida em `$order`.
 
 ```php
 public private(set) Relations $Type
@@ -530,6 +545,13 @@ public private(set) bool $lazy
 ```
 
 Se a hidratação instala um wrapper lazy em vez de deixar a relação para o `load()`.
+
+```php
+public private(set) array $order = []
+```
+
+Cláusulas de ordenação normalizadas indexadas por nome de coluna ou propriedade, cada uma no
+formato `['order' => Orders, 'nulls' => null|Nulls]`, ou `[]` quando sem ordenação.
 
 ### Relations
 

@@ -347,9 +347,25 @@ O Bootgly resolve essas classes por meio de um autoloader dedicado ancorado no *
 O caminho de um projeto **não** pode começar com uma raiz de namespace de plataforma reservada — elas sombreariam os namespaces do framework e das plataformas que o autoloader controla:
 
 - `Bootgly`, `Console`, `Web` — o framework e as plataformas atuais.
-- `Data`, `Graphics`, `Embedded`, `Mobile` — reservados para plataformas futuras.
+- `AI`, `Data`, `Desktop`, `Embedded`, `Graphics`, `Mobile` — reservados para plataformas futuras.
 
 `php bootgly projects create Web` (também `Web/App`, `console`, `MOBILE`, …) é rejeitado com uma mensagem clara — escolha um nome distinto como `Website` ou `MyWeb`.
+
+`AI` e `Desktop` são reservados desde a v1.6.0. Um projeto que já tinha um desses nomes continua funcionando, e o `bootgly projects list` avisa sobre ele. Criar ou importar um projeto com esse nome é recusado, inclusive num script de deploy.
+
+#### Renomeando um projeto
+
+De `Desktop` para `Office`, por exemplo:
+
+1. Se você o instalou com `startup`, remova o serviço primeiro, ou ele inicia o projeto de novo: `sudo php bootgly project Desktop unstartup`.
+2. Pare o projeto, se ele ainda estiver rodando: `php bootgly project Desktop stop`.
+3. Se as filas dele ficam no Redis, esvazie cada uma, porque os jobs que sobrarem ficam com o nome antigo: `php bootgly project Desktop queue run <fila> --stop-when-empty`. Jobs agendados para depois continuam lá: rode de novo quando chegar a hora deles.
+4. Renomeie a pasta `projects/Desktop` para `projects/Office`, e o arquivo de assinatura para `Office.Project.php`. Num projeto aninhado como `Desktop/App`, renomeie só a primeira pasta.
+5. Troque `Desktop\` por `Office\` nos arquivos dele: linhas `namespace` e `use`, nomes de classe escritos por completo e o `composer.json`, se houver (depois rode `composer dump-autoload` na pasta do projeto).
+6. Mude a chave em `projects/Bootgly.projects.php` e confira com `php bootgly projects list`.
+7. Inicie com o novo nome, ou rode `startup` de novo se ele era um serviço.
+
+Chaves, cookies e segredos derivados do projeto mudam com o nome, então os usuários precisam entrar de novo.
 
 ## Importando projetos
 

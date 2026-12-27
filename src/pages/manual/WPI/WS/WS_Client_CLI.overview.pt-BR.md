@@ -256,10 +256,10 @@ O destino e a política por conexão. Apenas named arguments — o primeiro slot
 
 | Parâmetro | Tipo | Padrão | Descrição |
 |---|---|---|---|
-| `host` | `string` | — (obrigatório) | Host ou IP do endpoint WebSocket. Um nome é resolvido pelo [`DNS_Client_CLI`](/manual/WPI/DNS/DNS_Client_CLI/overview/) e os seus endereços são discados um de cada vez, enquanto `Host:` e o TLS mantêm o nome — veja [Discando um nome](/manual/WPI/TCP/TCP_Client_CLI/overview/#discando-um-nome). |
+| `host` | `string` | — (obrigatório) | Host ou IP do endpoint WebSocket. Um nome (e, quando `$Client->resolveLiterals = true`, um literal IP) é resolvido pelo [`DNS_Client_CLI`](/manual/WPI/DNS/DNS_Client_CLI/overview/) ou por uma closure `$Resolution` customizada e os seus endereços são discados um de cada vez, enquanto `Host:` e o TLS mantêm o host — veja [Discando um nome](/manual/WPI/TCP/TCP_Client_CLI/overview/#discando-um-nome). |
 | `port` | `int` | — (obrigatório) | Porta remota. |
 | `workers` | `int` | `0` | Herdado do transporte e mantido por compatibilidade: o `connect()` abre uma única conexão bloqueante e nunca faz fork, então não tem efeito. |
-| `secure` | `null\|array` | `null` | Array de stream-context TLS para `wss://`. O `peer_name` assume o `host` por padrão. |
+| `secure` | `null\|array` | `null` | Array de stream-context TLS para `wss://`. O `peer_name` assume o `host` por padrão (sem colchetes para literais IPv6). |
 | `heartbeatInterval` | `int` | `0` | Cadência de ping do cliente em segundos; `0` desliga. O cliente responde aos pings do servidor com pong de qualquer forma. |
 | `maxFrameSize` | `int` | `1048576` (1 MiB) | Payload máximo aceito de um frame de entrada — exceder fecha com `1009`. |
 | `maxMessageSize` | `int` | `8388608` (8 MiB) | Payload máximo aceito de uma mensagem remontada — exceder (inflação incluída) fecha com `1009`. |

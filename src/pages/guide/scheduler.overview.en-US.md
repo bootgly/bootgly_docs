@@ -59,12 +59,20 @@ $Job->repeat(Frequencies::Daily, at: '03:00:30'); // 30 0 3 * * * (6-field sub-m
 $Job->repeat(Frequencies::Weekly, at: '08:30');  // 30 8 * * 0  (Sunday)
 $Job->repeat(Frequencies::Monthly);              // 0 0 1 * *
 $Job->repeat('*/15 * * * * *');                  // raw 6-field cron (every 15 seconds)
-$Job->repeat('*/5 9-17 * * 1-5');                // raw 5-field cron string
+$Job->repeat('*/5 9-17 * * MON-FRI');            // raw 5-field cron with weekday names
+$Job->repeat('0 9 1 JAN,JUL *');                 // raw 5-field cron with month names
 ```
 
 The native cron engine parses both standard 5-field (`minute hour day-of-month month day-of-week`)
 and 6-field sub-minute (`second minute hour day-of-month month day-of-week`, seconds `0–59`)
-expressions, supporting `*`, lists (`,`), ranges (`a-b`) and steps (`*/n`, `a-b/n`). It follows
+expressions, supporting `*`, `?` (day-of-month and day-of-week only), lists (`,`), ranges (`a-b`),
+steps (`*/n`, `?/n`, `a-b/n`), case-insensitive month names (`JAN`–`DEC`) and weekday names
+(`SUN`–`SAT`, with both `0` and `7` accepted for Sunday, e.g. `6-7`). Every list item, range
+endpoint and step is validated strictly — inverted ranges (`SAT-SUN`, `22-4`), out-of-range
+values (`60`, `24`, `32`, `13`, `8`), steps on single values (`5/15`, `MON/2`), `?` outside
+day-of-month/day-of-week, zero/non-numeric steps, empty list items and unknown tokens throw
+`InvalidArgumentException` at boot instead of silently degrading (valid-bound calendar-impossible
+dates such as `0 0 31 2 *` remain accepted and terminate at the 4-year search horizon). It follows
 Vixie semantics: when **both** day-of-month and day-of-week are restricted, the job runs when
 **either** matches. Passing `HH:MM:SS` to `at:` emits a 6-field expression; omitting `:SS` preserves
 the standard 5-field output. On mixed schedules containing at least one 6-field job,
@@ -82,10 +90,12 @@ at most once per matching minute even if a tick lands after `:00`.
 
 ## Prevent overlap — `lock()`
 
-Call `lock()` so a slow run can never overlap the next one. The scheduler takes a
-non-blocking exclusive `flock` on `projects/<Name>/storage/schedule/<id>.lock` (ignoring
-`BOOTGLY_STORAGE_DIR`; `storage/schedule/<id>.lock` when unmounted) before dispatching; if the lock is held, the
-run is skipped and a `Skipped` event (`'overlap'`) is emitted:
+Call `lock()` so a slow run can never overlap the next one. `Schedule\Lock` delegates to
+[`ACI\Locks\Drivers\File`](/guide/locks/overview/) and takes a non-blocking exclusive `flock` on
+`projects/<Name>/storage/schedule/<id>.lock` (ignoring `BOOTGLY_STORAGE_DIR`;
+`storage/schedule/<id>.lock` when unmounted) before dispatching — preserving the exact v1.5 lock
+filename for rolling upgrades. If the lock is held, the run is skipped and a `Skipped` event
+(`'overlap'`) is emitted:
 
 ```php
 $Schedule->add('report', ReportJob::class)
@@ -228,11 +238,14 @@ priorities, propagation).
 - **Job** — `Schedule\Job` (fluent config holder): `repeat()`, `lock()`, `recover()`,
   `run()`. A task is an invokable `class-string` or a `Closure`.
 - **Cron** — `Schedule\Cron`: 5-field (`m h dom mon dow`) or 6-field (`s m h dom mon dow`)
-  expression; read-only `$subminute`; `check(int $timestamp): bool` and `advance(int $from): int`
-  (next matching timestamp strictly after `$from`).
+  expression with `JAN`–`DEC` / `SUN`–`SAT` names (`0` and `7` for Sunday) and strict validation
+  (refusing inverted ranges, out-of-range values, single-value steps, `?` outside dom/dow, empty
+  items, and unknown tokens); read-only `$subminute`; `check(int $timestamp): bool` and
+  `advance(int $from): int` (next matching timestamp strictly after `$from`, or the end of the
+  4-year search horizon when no match is found).
 - **Enums** — `Schedule\Frequencies` (`Secondly`, `Minutely`, `Hourly`, `Daily`, `Weekly`,
   `Monthly`; optional `$at` accepts `HH:MM` or `HH:MM:SS`) and `Schedule\Catchups` (`Skip`, `Once`).
-- **Lock & State** — `Schedule\Lock` (per-job `flock`) and `Schedule\State` (locked,
+- **Lock & State** — `Schedule\Lock` (delegates to `ACI\Locks\Drivers\File`, per-job `flock`) and `Schedule\State` (locked,
   atomic JSON last-run map with `0600` POSIX-ACL sealing on `state.json.lock` and `.seal-<nonce>`,
   `state.json.bak` backup with `RuntimeException` on backup write failure, and corruption recovery),
   both isolated under `projects/<Name>/storage/schedule/` when mounted (ignoring
@@ -252,6 +265,7 @@ priorities, propagation).
 
 ## Next references
 
+- **[Locks](/guide/locks/overview/)** - cross-host database advisory locks and standalone file locks.
 - **[Background Workers](/guide/workers/overview/)** - portable `Watcher` loop and `Process\Supervisor`.
 - **[Cache](/guide/cache/overview/)** - prune or warm caches from a scheduled job.
 - **[Configuration](/guide/configuration/overview/)** - load scoped configs and `.env` values.

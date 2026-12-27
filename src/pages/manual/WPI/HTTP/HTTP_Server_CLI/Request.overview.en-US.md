@@ -159,6 +159,39 @@ $Request->cookies; // Array ( [cookie_name] => cookie_value )
 $Request->Body;
 ```
 
+### Streamed request bodies (`Body->read()`)
+
+When a route is opted in via `Router::route(..., stream: true)`, HTTP/2 dispatches the
+request on `HEADERS` without buffering the body first. Read chunks inside `Response::defer()` with
+`$Request->Body->read()`, inspect `$Request->Body->trailers` after EOF (`null`), and configure
+dedicated bounds via `Request\Configs(maxStreamBodySize:, maxStreamIdleTime:, maxStreamWallTime:)`:
+
+```php
+return $Response->defer(function (Response $Response, Request $Request): void {
+   $total = 0;
+   while (($chunk = $Request->Body->read()) !== null) {
+      $total += strlen($chunk);
+   }
+
+   $Response->send("received {$total} bytes");
+});
+```
+
+On HTTP/1.1, `$Request->Body->read()` inside `defer()` returns the buffered body as a single chunk
+followed by `null`, so handlers remain portable across protocols.
+
+On a streamed HTTP/2 request (`$Request->Body->streamed === true`):
+
+- Calling `$Request->Body->read()` outside a live `Response::defer()` Fiber throws `LogicException`.
+- Reading buffered body accessors (`$Request->input`, `$Request->fields`, `$Request->files`,
+  `$Request->Body->raw`, `$Request->raw`, `$Request->input()`, `$Request->receive()`, and
+  `$Request->download()`) throws `LogicException` instead of silently returning empty data.
+- Integrity, limit, timeout, and peer-reset failures throw `Request\Raw\Body\Failure` with a
+  `Request\Raw\Body\Causes` case rather than returning `null`.
+
+See [HTTP/2 — Stream request bodies and full-duplex responses](/manual/WPI/HTTP/HTTP_Server_CLI/HTTP2/overview/#stream-request-bodies-and-full-duplex-responses)
+for full-duplex examples, flow control, middleware behavior, and the complete Reference.
+
 ### Input
 
 `input`: The raw input content data from the request.
@@ -671,7 +704,7 @@ $Request->Session; // Session object
 
 Read and write it through the instance API — `get()`/`set()`, the bulk `put()`/`forget()`, `pull()`, `has()`/`check()`, `list()`, `flush()`, and `regenerate()` right after a privilege change. Every signature is in the [Reference](#reference) at the end of this page.
 
-The server persists the session for you: once at the end of the synchronous cycle, right before the response is encoded, and — when the route deferred its response — again when the deferred work completes — on success, on error, at a handoff to SSE (before its wire is built) and at a handoff to a nested `defer()` (at the handoff itself). A cancelled deferral (the client left while it was parked) gets no save point of its own — the server does not persist it; the Session's own destructor is a safety net, though, so a write made before the client left can still reach storage later, when the cycle collector reclaims the abandoned generation. Inside deferred work reach the session through the snapshot — the closure's second argument, the same object as `$Response->Request` — as `$Request->Session`; a session first touched after the first `wait()` still emits its `Set-Cookie` on the deferred response when the work returns normally, never on an error answer.
+The server persists the session for you: once at the end of the synchronous cycle, right before the response is encoded, and — when the route deferred its response — again when the deferred work completes — on success, on error, at a handoff to SSE (before its wire is built) and at a handoff to a nested `defer()` (at the handoff itself). Once response headers are committed (`$Response->open()` streaming deferral or `$Response->SSE->open()`), `Set-Cookie` can no longer be sent: calling `regenerate()` or mutating a brand-new (unloaded) session (`set()`, `put()`, `delete()`, `pull()`, `forget()`, `flush()`) throws a `LogicException` without mutating session data or creating an orphan record; writes to an already-loaded session succeed and are persisted synchronously when the deferred work completes (without emitting `Set-Cookie`). A cancelled deferral (the client left while it was parked) gets no save point of its own — the server does not persist it; the Session's own destructor is a safety net, though, so a write made before the client left can still reach storage later, when the cycle collector reclaims the abandoned generation. Inside deferred work reach the session through the snapshot — the closure's second argument, the same object as `$Response->Request` — as `$Request->Session`; a session first touched after the first `wait()` still emits its `Set-Cookie` on the deferred response when the work returns normally (before headers are committed), never on an error answer.
 
 When the route touched the Session before `defer()`, the deferral shares that Session object with the live request. If another request presenting the same cookie writes while the deferral is still parked, the deferred save meets a stale revision and is discarded rather than silently overwriting the newer write: the deferred response still answers, its Session write is simply lost, and the client keeps its cookie and the newer data — keep the writes of one session on one side of a parked deferral.
 
@@ -696,9 +729,55 @@ Session::$sameSite = 'Lax';            // or 'Strict'
 
 When `Session::$name` is left at its default `'PHPSID'`, `Session::resolve()` appends a deterministic 8-hex-character SHA-256 suffix derived from `Context::identify()` on mounted projects (`PHPSID_<hash8>`) so sibling projects on the same host never overwrite each other's session cookie. An explicit `Session::$name` override is preserved unchanged, and unmounted processes keep `'PHPSID'`. Renaming or moving a project changes `Context::identify()` and therefore rotates the default cookie name.
 
-With the Cache handler, `Session::$lifetime` is also each record's TTL and must be at least 1 second: a lower value makes every save and touch raise `InvalidArgumentException` instead of storing a session that never expires.
+With the Cache or Database handler, `Session::$lifetime` is also each record's TTL and must be at least 1 second: a lower value makes every save (`write()` / `commit()`) raise `InvalidArgumentException` instead of storing a session that never expires; `touch()` raises `InvalidArgumentException` on `Cache` and returns `false` without throwing on `Database`.
 
 A value you assign wins. `php.ini` — `session.gc_maxlifetime`, `session.gc_probability`/`session.gc_divisor` and the cookie params — fills only the statics still holding their declared default, so a policy written at boot is never replaced when the first session initializes; with an untouched `php.ini` that makes the cookie a browser-session one and takes PHP's GC odds. `$secure`, `$httpOnly` and `$sameSite` are never read from `php.ini`. A static assigned after the first session takes effect on the next cookie or purge.
+
+### Database-backed sessions
+
+To share sessions across multiple hosts using your existing SQL database (PostgreSQL, MySQL 5.7/8.4, or SQLite), scaffold the portable `bootgly_sessions` table and point `Session\Handler` at `Handlers\Database` before the server starts:
+
+```bash :toolbar="true";
+php bootgly project <name> migrate create --template=sessions
+php bootgly project <name> migrate up
+```
+
+Then configure the handler at boot (before workers fork):
+
+```php
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Request\Session;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Request\Session\Handler;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Request\Session\Handlers;
+
+Session::$lifetime = 604800;
+Session::$autoUpdateTimestamp = true;
+
+Handler::$class = Handlers::Database->value;
+Handler::$config = [
+   'driver' => 'pgsql',          // 'pgsql', 'mysql', or 'sqlite'
+   'host' => '127.0.0.1',
+   'port' => 5432,
+   'database' => 'app',
+   'username' => 'app',
+   'password' => getenv('DB_PASS'),
+   'table' => 'bootgly_sessions',
+   'timeout' => 3.0,             // short dedicated timeout (seconds)
+   'touchInterval' => 60,        // throttle touch() writes in SQL (0 disables)
+   // Optional authenticated encryption at rest (choose secret OR secret_path):
+   'secret' => getenv('SESSION_SECRET'), // >= 32 bytes
+];
+```
+
+You may pass either a database configuration array or a `Bootgly\ADI\Databases\SQL\Config` instance (for example `'config' => $SQLConfig`), never the application's `SQL` facade:
+
+- **Isolated primary-only handle:** the handler always forces `replicas: []` and `pool: ['min' => 0, 'max' => 1]`, opening its own connection lazily on first use inside each worker (never before `pcntl_fork()`). Even when every connection in the application's own `SQL` pool is parked inside open transactions, sessions still load and commit.
+- **Hashed IDs, atomic revisions and optional sealing:** raw session IDs are never written to the database (`id` stores `hash('sha256', $sessionId)`). Every update and revocation matches a 256-bit random `revision` and expiry predicate atomically in one SQL statement (`WHERE id = ? AND revision = ? AND expires_at > ?`), so two workers committing the same snapshot yield exactly one winner and revoked or expired sessions are never revived. Payloads are base64-encoded by default (safe across `latin1` MySQL 5.7 tables and arbitrary binary bytes) or sealed with AES-256-GCM bound to the session ID and project context when `secret` or `secret_path` is provided.
+- **Throttled sliding expiry and outage containment:** `touch()` moves `expires_at` only when `updated_at <= now - touchInterval` without changing `revision`. Both `touch()` and `purge()` catch database errors and return `false` instead of throwing.
+- **Blocking round trip:** each database session call blocks the worker event loop for one short primary-database round trip (bounded by `timeout`, default `3.0` s). An awaiting, non-blocking session handler variant is planned for a later minor release.
+
+### Payload rules
+
+Session payloads accept only scalars (`int`, `float`, `string`, `bool`), `null`, and arrays — up to depth `64` and `10 000` nodes, without reference cycles or shared references. `save()` validates the payload before writing and throws `InvalidArgumentException` if an object, enum, resource, reference graph, or oversized structure was stored, leaving the existing persisted record untouched. Numeric-string root keys (such as `$Session->set('123', 2)`) round-trip intact across File, Cache, and Database handlers.
 
 <span id="request-validation"></span>
 
@@ -908,7 +987,7 @@ Stores one value and marks the session dirty for the next save.
 public function put (array|string $key, mixed $value = null): void
 ```
 
-Bulk store. An `array<string, mixed>` merges every pair in one call; a `string` key delegates to `set()` with `$value`.
+Bulk store. An `array<array-key, mixed>` merges every pair in one call; a `string` key delegates to `set()` with `$value`.
 
 ```php
 public function pull (string $name, mixed $default = null): mixed
@@ -926,7 +1005,7 @@ Removes one key.
 public function forget (array|string $name): void
 ```
 
-Bulk remove. An `array<int, string>` unsets every listed key in one call; a scalar delegates to `delete()`.
+Bulk remove. An `array<int, array-key>` unsets every listed key in one call; a `string` key delegates to `delete()`.
 
 ```php
 public function has (string $name): bool
@@ -944,7 +1023,7 @@ public function check (string $name): bool
 public function list (): array
 ```
 
-Returns the whole payload as an `array<string, mixed>`.
+Returns the whole payload as an `array<array-key, mixed>`.
 
 ```php
 public function flush (): void
@@ -962,10 +1041,81 @@ Rotates the session ID — call it immediately after authenticating a user or el
 public function save (): void
 ```
 
-Persists the session through the configured handler, or destroys the record when `flush()` emptied it. The server already calls it at every save point of the request cycle, so a handler rarely needs to; it returns immediately when nothing changed or no handler is configured.
+Persists the session through the configured handler, or destroys the record when `flush()` emptied it. Validates that the payload contains only scalars, `null`, and arrays within the depth (`64`) and node (`10 000`) bounds without shared or cyclic references, throwing `InvalidArgumentException` before writing if violated. The server already calls it at every save point of the request cycle, so a handler rarely needs to; it returns immediately when nothing changed or no handler is configured.
 
 ```php
 public static function resolve (): string
 ```
 
 Resolves the active session cookie name. Returns `PHPSID_<hash8>` (first 8 hex characters of `hash('sha256', Context::identify())`) when a project is mounted and `Session::$name` is still `'PHPSID'`, preserving explicit `Session::$name` overrides and returning `'PHPSID'` when unmounted.
+
+### Database session handler
+
+`Bootgly\WPI\Nodes\HTTP_Server_CLI\Request\Session\Handlers\Database` implements `Bootgly\WPI\Nodes\HTTP_Server_CLI\Request\Session\Committing` and is registered on `Bootgly\WPI\Nodes\HTTP_Server_CLI\Request\Session\Handlers::Database`.
+
+```php
+public function __construct (array|SQLConfig $config = [])
+```
+
+Accepts a database configuration array or an `ADI\Databases\SQL\Config` value (never an `SQL` facade). Unknown keys, unsupported drivers (anything other than `pgsql`, `mysql`, or `sqlite`), invalid `[schema.]table` identifiers, non-positive/non-finite timeouts, negative `touchInterval`, or passing both `secret` and `secret_path` throw `InvalidArgumentException`. Read-only properties exposed after construction: `$table`, `$touchInterval`, `$timeout`, and `$Clock`.
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `config` | `null` | Base `Bootgly\ADI\Databases\SQL\Config` instance (explicit keys override it; `replicas` and `pool` are always replaced) |
+| `driver` | `'pgsql'` | Primary dialect: `'pgsql'`, `'mysql'`, or `'sqlite'` |
+| `host`, `port`, `database`, `username`, `password`, `secure`, `statements`, `parameters`, `routing`, `migrations`, `datetime` | Driver defaults | Primary `SQL\Config` connection options (credentials redacted in debug dumps and stack traces) |
+| `replicas`, `pool` | Forced | Admitted so an existing DB config array can be passed directly, but always forced to `replicas: []` and `pool: ['min' => 0, 'max' => 1]` |
+| `table` | `'bootgly_sessions'` | Table (or `schema.table`) matching the `sessions` migration template |
+| `timeout` | `3.0` | Dedicated primary query timeout in seconds (must be positive and finite; when `config` is passed without an explicit `timeout`, clamped to `min($Base->timeout, 3.0)`) |
+| `touchInterval` | `60` | Minimum seconds between `touch()` updates in SQL (`0` updates every call) |
+| `secret` | `null` | Explicit sealing secret (>= 32 bytes) for AES-256-GCM at rest; mutually exclusive with `secret_path` |
+| `secret_path` | `null` | Owner-only (`0600`) key file path created/imported safely (symlinks and group/world-writable ancestors refused); mutually exclusive with `secret` |
+| `clock` | `new Clock` | Optional `Bootgly\ABI\Clock` instance or `Closure` for deterministic time in tests |
+
+```php
+public function fetch (string $sessionId, null|string &$revision = null): string|false
+```
+
+Reads a non-expired session row by `hash('sha256', $sessionId)`, decodes base64 (or authenticates and decrypts the AES-256-GCM envelope when sealing is enabled), sets `$revision` to the stored 64-char hex revision on hit, and returns `false` on miss, expiry, or corruption/tampering.
+
+```php
+public function commit (string $sessionId, string $sessionData, null|string &$revision): bool
+```
+
+Atomically creates a row when `$revision === null` (only when absent or expired) or updates an existing live row matching `$revision` (`WHERE id = ? AND revision = ? AND expires_at > ?`), rotating `$revision` to a fresh 256-bit hex token on success and returning `false` on conflict, expiry, or revocation.
+
+```php
+public function revoke (string $sessionId, string $revision): bool
+```
+
+Atomically deletes a live row matching both `id` and `$revision`, returning `true` only when that exact snapshot was revoked.
+
+```php
+public function read (string $sessionId): string|false
+```
+
+Delegates to `fetch()` without returning the revision.
+
+```php
+public function write (string $sessionId, string $sessionData): bool
+```
+
+Unconditionally upserts a session row with a fresh revision and TTL (`Session::$lifetime >= 1`).
+
+```php
+public function touch (string $sessionId): bool
+```
+
+Extends `expires_at` (and `updated_at`) for a live row when `updated_at <= now - $touchInterval`, without changing `revision` or reviving expired/revoked rows. Catches failures and returns `false` instead of throwing.
+
+```php
+public function destroy (string $sessionId): bool
+```
+
+Deletes the session row by hashed ID, returning `true` even when absent.
+
+```php
+public function purge (int $maxLifetime): bool
+```
+
+Deletes expired rows (`expires_at <= now`). Catches failures and returns `false` instead of throwing.

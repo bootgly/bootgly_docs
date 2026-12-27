@@ -97,14 +97,19 @@ Every line the child writes to stdout is one of these:
 - **The awaited answer** — the response with the request's id: returned to the client.
 - **A refusal that names no request** — `id: null` with Parse error (`-32700`) or Invalid Request
   (`-32600`). A server answers this for a line it could not read; the Bootgly server answers it
-  for a line past its bound. It is the awaited request's refusal, and the call fails at once with
-  a `Rejection`. While a request given up on — past its timeout, or failed on an answer line past
-  `line` — has seen neither its own answer nor a later request's, the refusal may belong to that
-  request instead: it is dropped, and the awaited request waits for its own answer.
+  for a line past its bound. Once any of the awaited request was written, it is that request's
+  refusal, and the call fails at once with a `Rejection` — and if only part of the request had
+  been written to stdin, the child is stopped immediately so the next message cannot finish and
+  execute the refused request. One that was already waiting refuses something older: it is dropped,
+  and the request is sent. While a request given up on — past its timeout, or failed on an answer
+  line past `line` — has seen neither its own answer nor a later request's, the refusal may belong
+  to that request instead: it is dropped, and the awaited request waits for its own answer.
 - **A notification** — skipped.
 - **A server request** — in the session era a `ping` is answered `{}` and any other request
   Method not found (sampling, elicitation and roots included: the client declares no
-  capabilities); in the stateless era a server request breaks the protocol: skipped and reported.
+  capabilities); queued answers to server requests are bounded (by `line`, with a 512-byte floor),
+  and flooding past that bound stops the child and fails the call (`Protocol`). In the stateless
+  era a server request breaks the protocol: skipped and reported.
 - **An answer to an earlier request** — one that arrives late, after a timeout: dropped.
 - **A line that is not JSON** — skipped and reported (`Protocol`).
 
@@ -132,7 +137,10 @@ checked against guesses. A client built for each job does not probe the same ser
   is dropped.
 - **`line`** (4 MiB, the Bootgly server's own bound) is the longest line read, in bytes, the
   newline excluded. An answer line past it fails the request (`Protocol`); the rest of that line
-  is skipped and the process keeps running.
+  is skipped and the process keeps running. Only when part of the request was written, and not all
+  of it, is the process stopped, so that it never runs the request: the next message starts a new
+  one. Pre-write stdout draining is also bounded (64 KiB) so a chatty server flooding notifications
+  cannot starve outbound requests past their deadline.
 
 ## The child's life
 

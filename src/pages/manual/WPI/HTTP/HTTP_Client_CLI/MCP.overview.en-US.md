@@ -2,8 +2,9 @@
 
 `Bootgly\WPI\Nodes\MCP_Client_CLI` is the **Streamable HTTP** transport of the
 **[MCP client](/manual/API/RPC/MCP_Client/overview/)**: it carries the client's messages to an MCP
-server behind a URL. Every message is one `POST` to the endpoint and every answer is read whole —
-`application/json`, or a buffered `text/event-stream` scanned for the response to the request.
+server behind a URL. Every message is one `POST` to the endpoint — answered either with
+`application/json`, or with a `text/event-stream` decoded incrementally via
+`Bootgly\WPI\Modules\HTTP\Client\SSE` and returned as soon as the response to the request arrives.
 
 The transport builds and owns its **[HTTP client](/manual/WPI/HTTP/HTTP_Client_CLI/overview/)**:
 HTTP/1.1, **no redirect followed, no request retried**. From your application it takes only the
@@ -87,8 +88,9 @@ URL (scheme, host, port, path and query), so the next client skips the probe.
 
 A server behind OAuth wants `Authorization: Bearer <token>` on every request. Give the transport a
 `Token` closure; it is asked **once per HTTP request** — the probe, `initialize`, every
-notification and call, the `DELETE` — and its answer is never cached, never put in a URL, never
-sent after a redirect (none is followed). Return `null` to send none.
+notification and call, every `Last-Event-ID` resume `GET`, and the `DELETE` — and its answer is
+never cached, never put in a URL, never sent after a redirect (none is followed). Return `null` to
+send none.
 
 ```php
 $Transport = new MCP_Client_CLI(
@@ -129,9 +131,10 @@ not be used (RFC 9728 §3.3). Only a URL that yields no JSON object — a failed
 other than `200`, a body that is not an object — moves on to the next one. This client ships no
 OAuth flow, so the check is your provider's.
 
-The token and the URL's userinfo never reach a dump: `var_dump()`, `print_r()` and Bootgly's
-`Dumper` show the transport's `Token` as redacted (and a `passphrase` in `secure`), `$Transport->URL`
-drops the userinfo — which is never sent either — and a `Failure` carries no request bytes.
+The token, `Mcp-Session-Id`, and the URL's userinfo never reach a dump or trace: `var_dump()`,
+`print_r()` and Bootgly's `Dumper` show the transport's `Token` and session as redacted (along with
+a `passphrase` in `secure` and `Mcp-Session-Id` in `HTTP::SECRET_HEADERS`), `$Transport->URL` drops
+the userinfo — which is never sent either — and a `Failure` carries no request bytes.
 
 ## TLS and the destination
 
@@ -148,47 +151,91 @@ $Transport = new MCP_Client_CLI(
 The options are those of the HTTP client's **[SSL/TLS](/manual/WPI/TCP/TCP_Client_CLI/overview/#ssltls)**.
 
 The transport **vets no destination**: it dials whatever its URL names. When the URL comes from
-users, vet the addresses in a `Resolution` closure — the HTTP client's dial seam, with the
-signature described in **[Dialing a name](/manual/WPI/TCP/TCP_Client_CLI/overview/#dialing-a-name)**
-— and refuse private, loopback and link-local ones:
+users, pass `resolveLiterals: true` together with a `Resolution` closure — the HTTP client's dial
+seam, with the 5-argument signature described in
+**[Dialing a name](/manual/WPI/TCP/TCP_Client_CLI/overview/#dialing-a-name)** — and classify every
+resolved address through [`Bootgly\ABI\IO\Resolver::classify()`](/manual/ABI/IO/Resolver/overview/)
+(`Scopes::Public`) while checking the target `$port`:
 
 ```php
+use const PHP_URL_SCHEME;
+use function parse_url;
+use function strtolower;
 use Closure;
+use InvalidArgumentException;
 
+use Bootgly\ABI\IO\Resolver;
+use Bootgly\ABI\IO\Resolver\Scopes;
 use Bootgly\WPI\Nodes\DNS_Client_CLI;
 use Bootgly\WPI\Nodes\MCP_Client_CLI;
+
+if (strtolower((string) parse_url($URL, PHP_URL_SCHEME)) !== 'https') {
+   throw new InvalidArgumentException('Only https MCP endpoints are permitted.');
+}
 
 $DNS = new DNS_Client_CLI();
 
 $Transport = new MCP_Client_CLI(
    $URL,
-   Resolution: static fn (string $host, null|Closure $Wait, null|int $deadline, object $Reactor): array
-      => array_values(array_filter(
-         $DNS->resolve($host, $Wait, $deadline, $Reactor),
-         static fn (string $address): bool => filter_var(
-            $address,
-            FILTER_VALIDATE_IP,
-            FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
-         ) !== false
-      ))
+   Resolution: static function (
+      string $host,
+      null|Closure $Wait,
+      null|int $deadline,
+      object $Reactor,
+      int $port
+   ) use ($DNS): array {
+      if ($port !== 443) {
+         return [];
+      }
+
+      return array_values(array_filter(
+         $DNS->resolve($host, $Wait, $deadline, $Reactor, $port),
+         static fn (string $address): bool => Resolver::classify($address) === Scopes::Public
+      ));
+   },
+   resolveLiterals: true
 );
 ```
 
-Without `Resolution`, the HTTP client's own resolver dials every address the name answers. A URL
-whose host is an IP literal never reaches the closure: check that host yourself before you build
-the transport.
+Without `Resolution`, the HTTP client's own resolver dials every address the name answers. Passing
+`resolveLiterals: true` ensures IP-literal endpoints (`http://169.254.169.254/mcp`,
+`http://[::ffff:127.0.0.1]/mcp`, etc.) also pass through `Resolution` alongside host names and
+ports (on both standalone and deferred `Response:` transports). Without `resolveLiterals: true`
+(the default `false`), IP-literal URLs bypass `Resolution`.
+
+## Streaming and resuming event streams
+
+When a server answers a `POST` with `Content-Type: text/event-stream`, the transport feeds chunks
+incrementally into `Bootgly\WPI\Modules\HTTP\Client\SSE` as they arrive instead of buffering the
+entire stream:
+
+- **Immediate return on open streams.** Progress notifications and server requests arriving before
+  the answer are skipped. Once the JSON-RPC response matching the request's `id` arrives, a stream
+  that ends in the bytes already read or within a short keep-alive grace (50 ms) finishes cleanly
+  and **keeps its pooled TCP connection alive** for the next call; a stream the server holds open
+  past that grace is cancelled so the call returns right away instead of waiting for `timeout`.
+- **Resuming broken legacy streams (`Last-Event-ID`).** If a legacy-era event stream breaks or
+  closes before the matching response after committing at least one event `id:`, the transport
+  resumes it via `GET` carrying `Last-Event-ID`, `Accept: text/event-stream`,
+  `MCP-Protocol-Version`, `Mcp-Session-Id` and a fresh `Token` — up to `MCP_Client_CLI::RESUMES`
+  (`5`) attempts. Server `retry:` delays are honored strictly within the remaining call deadline
+  (parked non-blockingly via `Response::sleep()` inside `defer()`); a `retry:` longer than the
+  remaining deadline fails `Timeout` at once.
+- **Never re-POSTed.** A `POST` call (`tools/call`, etc.) is never sent again when a reused
+  connection drops after reading it or when a resume `GET` fails (even with `404`/`405`). Stateless
+  event streams never `GET`-resume.
 
 ## Timeouts and the answer bound
 
 - **`connectTimeout`** (30 seconds) bounds the name's lookup, the connection and the TLS handshake.
-- **`timeout`** (30 seconds) bounds the answer once connected. A call past it fails `Timeout` —
-  the tool **may have run**. In the session era the client then tells the server, best effort and
-  within `MCP_Client::CANCEL` seconds, with `notifications/cancelled` (that budget is split in
-  half between the dial and the answer); in the stateless era the closed answer already is the
-  cancellation.
-- **`bytes`** (4 MiB) is the largest answer, head included: past it the call fails (`Transport`).
-  An answer is buffered and decoded whole, so this bounds the memory a server can make you spend
-  — the **[MCP client](/manual/API/RPC/MCP_Client/overview/#limits)** gives the arithmetic.
+- **`timeout`** (30 seconds) bounds the answer once connected (and any `Last-Event-ID` `retry:`
+  pauses and resume legs). A call past it fails `Timeout` — the tool **may have run**. In the
+  session era the client then tells the server, best effort and within `MCP_Client::CANCEL`
+  seconds, with `notifications/cancelled` (that budget is split in half between the dial and the
+  answer); in the stateless era the closed answer already is the cancellation.
+- **`bytes`** (4 MiB) is the largest answer, head included (enforced on both buffered JSON answers
+  and streamed event streams): past it the call fails (`Transport`). The
+  **[MCP client](/manual/API/RPC/MCP_Client/overview/#limits)** gives the decoded-memory arithmetic.
 
 ## What the transport refuses
 
@@ -196,8 +243,11 @@ The rules below are the HTTP side of the protocol: they hold whatever the era.
 
 - **No redirect, no retry.** A `3xx` fails the call (`Protocol`). A `5xx`, a `408` or a `429`
   fails it (`Transport`, whatever its body says; a JSON-RPC error in that body is kept as the
-  failure's previous exception, a `Rejection`): trying again may help, after a pause of your own
-  on a `429` (its `Retry-After` is not surfaced). A `401`/`403` fails it (`Authentication`).
+  failure's previous exception, a `Rejection`): trying again may help, after a pause of your own.
+  Any valid `Retry-After` header (RFC 9110 delay-seconds or HTTP-date, parsed raw via
+  `Bootgly\WPI\Modules\HTTP\Client\RetryAfter` without clamping) is surfaced on
+  `$Failure->retryAfter` (`null` when absent or malformed). A `401`/`403` fails it
+  (`Authentication`).
 - **Only the MCP answer.** A `200` whose media type is neither `application/json` nor
   `text/event-stream`, or an event stream without the response to the request, fails the call
   (`Protocol`).
@@ -214,10 +264,12 @@ The rules below are the HTTP side of the protocol: they hold whatever the era.
 
 ## Limits
 
-- **Answers are buffered.** An event-stream answer is read whole and scanned for the response;
-  progress notifications and server requests on it are skipped, and a stream the server keeps
-  open after the answer fails at the timeout.
-- **No listening.** No `GET` listening stream: notifications outside an answer are never received.
+- **Bounded streaming.** Event-stream answers are decoded incrementally as chunks arrive (so a
+  stream kept open after the answer returns right away), while progress notifications and server
+  requests on it are skipped and total bytes read for an answer remain bounded by `bytes`.
+- **No standalone listening.** No standalone `GET` listening stream: notifications outside an
+  answer are never received (`GET` is issued only to resume a broken legacy-era response stream
+  carrying `Last-Event-ID`).
 - **No server requests.** Sampling, elicitation or roots requests on a stream are skipped.
 
 ## Reference
@@ -231,7 +283,8 @@ public function __construct (
    int $bytes = 4_194_304,
    null|array $secure = null,
    null|Closure $Resolution = null,
-   null|Response $Response = null
+   null|Response $Response = null,
+   bool $resolveLiterals = false
 )
 ```
 
@@ -240,19 +293,23 @@ Creates the transport for one endpoint. `$URL` must be an absolute `http(s)` URL
 once connected and `$connectTimeout` the lookup, connection and TLS handshake; `$bytes` the largest
 answer, head included — past it the call fails (`Transport`); `$secure` the TLS stream context
 options (null: the secure defaults on `https`); `$Resolution` the dial's name resolution, with the
-signature of `HTTP_Client_CLI->Resolution`; `$Response` the deferral's `Response`, inside
-`defer()`. Throws `InvalidArgumentException` for a URL that is not an absolute `http(s)` URL, a
-non-positive timeout or a non-positive `$bytes`, and `LogicException` when built inside a deferral
-without its `Response`.
+5-argument signature of `HTTP_Client_CLI->Resolution`; `$Response` the deferral's `Response`,
+inside `defer()`; `$resolveLiterals` opts IP-literal endpoint hosts into `$Resolution` too
+(`HTTP_Client_CLI::$resolveLiterals`, default `false`). Throws `InvalidArgumentException` for a URL
+that is not an absolute `http(s)` URL, a non-positive timeout or a non-positive `$bytes`, and
+`LogicException` when built inside a deferral without its `Response`.
 
 ```php
 public function send (Exchange $Exchange): Reply
 ```
 
-`POST`s one message and reads its answer whole — called by the client, not by your code. Throws
-`Failure` of kind `Transport` (no answer), `Timeout` (past the deadline) or `Protocol` (a `200`
-without the answer, an unexpected media type), and `LogicException` from another deferred context
-than the owner's.
+`POST`s one message and streams its answer incrementally (`application/json` or
+`text/event-stream`), resuming a broken legacy-era event stream via `GET` with `Last-Event-ID` up
+to `MCP_Client_CLI::RESUMES` attempts without ever re-POSTing — called by the client, not by your
+code. Throws `Failure` of kind `Transport` (no answer, or `5xx`/`408`/`429` on a resume `GET` with
+raw `retryAfter`; on `POST`, non-`200` statuses are returned on `Reply`), `Timeout` (past the
+deadline) or `Protocol` (a `200` without the answer, an unexpected media type), and
+`LogicException` from another deferred context than the owner's.
 
 ```php
 public function end (string $session, string $revision): void
@@ -290,3 +347,16 @@ public private(set) int $bytes;
 ```
 
 The largest answer, in bytes, head included.
+
+```php
+public private(set) bool $resolveLiterals;
+```
+
+Whether IP-literal endpoint hosts pass through `$Resolution` alongside host names (`false` by
+default).
+
+```php
+MCP_Client_CLI::RESUMES
+```
+
+The most `GET` resume attempts with `Last-Event-ID` for one broken legacy-era event stream (`5`).

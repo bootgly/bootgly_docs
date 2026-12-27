@@ -509,15 +509,15 @@ export default {
       icon: 'queue',
       status: 'done',
       version: 'v0.17.0',
-      updated: ['v0.19.0', 'v1.0.0', 'v1.1.0', 'v1.4.0', 'v1.5.0'],
+      updated: ['v0.19.0', 'v1.0.0', 'v1.1.0', 'v1.4.0', 'v1.5.0', 'v1.6.0'],
       meta: {
         title: {
           'en-US': 'Queues Guide',
           'pt-BR': 'Guia de Filas'
         },
         description: {
-          'en-US': 'Enqueue background jobs and run supervised multi-worker consumers — File, Redis and Sync test drivers, memory recycle, stop-when-empty, retry/backoff, dead-letter and lifecycle events.',
-          'pt-BR': 'Enfileire jobs em background e rode workers supervisionados — drivers File, Redis e Sync para testes, reciclagem por memória, stop-when-empty, retry/backoff, dead-letter e eventos de ciclo de vida.'
+          'en-US': 'Enqueue background jobs and run supervised multi-worker consumers — File, Database (PostgreSQL/MySQL/SQLite), Redis and Sync drivers, cooperative lease renewal, in-process drain() for tests, memory recycle, retry/backoff and lifecycle events.',
+          'pt-BR': 'Enfileire jobs em background e rode workers supervisionados — drivers File, Database (PostgreSQL/MySQL/SQLite), Redis e Sync, renovação cooperativa de lease, drain() em processo para testes, reciclagem por memória, retry/backoff e eventos de ciclo de vida.'
         }
       },
       book: 'guide',
@@ -568,11 +568,11 @@ export default {
       icon: 'schedule',
       status: 'done',
       version: 'v0.17.0',
-      updated: ['v0.19.0', 'v1.0.0', 'v1.5.0'],
+      updated: ['v0.19.0', 'v1.0.0', 'v1.5.0', 'v1.6.0'],
       meta: {
         description: {
-          'en-US': 'Schedule cron-style jobs with repeat(), overlap locks, missed-run recovery, a Watcher-driven worker command and lifecycle events.',
-          'pt-BR': 'Agende jobs no estilo cron com repeat(), locks de sobreposição, recuperação de execuções perdidas, comando worker sobre Watcher e eventos de ciclo de vida.'
+          'en-US': 'Schedule cron-style jobs with repeat() (including JAN–DEC and SUN–SAT names), overlap locks via ACI\\Locks, missed-run recovery, a Watcher-driven worker command and lifecycle events.',
+          'pt-BR': 'Agende jobs no estilo cron com repeat() (incluindo nomes JAN–DEC e SUN–SAT), locks de sobreposição via ACI\\Locks, recuperação de execuções perdidas, comando worker sobre Watcher e eventos de ciclo de vida.'
         }
       },
       book: 'guide',
@@ -587,6 +587,33 @@ export default {
       },
       'pt-BR': {
         title: 'Scheduler'
+      }
+    }
+  },
+
+  '/locks': {
+    config: {
+      icon: 'lock',
+      status: 'done',
+      version: 'v1.6.0',
+      meta: {
+        description: {
+          'en-US': 'Coordinate non-blocking exclusive locks across processes or hosts with ACI\\Locks — File (flock) and Database (PostgreSQL/MySQL primary-pinned session advisory locks).',
+          'pt-BR': 'Coordene locks exclusivos não-bloqueantes entre processos ou hosts com ACI\\Locks — File (flock) e Database (advisory locks de sessão fixados no primário do PostgreSQL/MySQL).'
+        }
+      },
+      book: 'guide',
+      menu: {},
+      subpages: {
+        showcase: false
+      }
+    },
+    data: {
+      'en-US': {
+        title: 'Locks'
+      },
+      'pt-BR': {
+        title: 'Locks'
       }
     }
   },
@@ -762,8 +789,8 @@ export default {
       status: 'done',
       meta: {
         description: {
-          'en-US': 'Check your code against Bootgly\'s style with bootgly lint check — seven rules, three auto-fixable, configured once in a bootgly.Lint.php with recorded exemptions — and a JSON report for agents.',
-          'pt-BR': 'Cheque o seu código contra o estilo do Bootgly com bootgly lint check — sete regras, três corrigíveis, configuradas uma vez num bootgly.Lint.php com isenções registradas — e um relatório JSON para agentes.'
+          'en-US': 'Check your code against Bootgly\'s style with bootgly lint check — eight rules, three auto-fixable, configured once in a bootgly.Lint.php with recorded exemptions — and a JSON report for agents.',
+          'pt-BR': 'Cheque o seu código contra o estilo do Bootgly com bootgly lint check — oito regras, três corrigíveis, configuradas uma vez num bootgly.Lint.php com isenções registradas — e um relatório JSON para agentes.'
         }
       },
       book: 'guide',

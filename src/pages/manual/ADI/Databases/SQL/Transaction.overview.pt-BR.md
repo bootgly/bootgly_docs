@@ -251,7 +251,7 @@ reserva uma conexão quando a capacidade libera.
 ## Recusas
 
 Uma recusa é uma operação que já falhou quando a chamada retorna. A chamada não lança exceção e o
-pool não é tocado. O `code` da operação é `null`, e o `SQL` dela é a sua query ou a palavra-chave da
+pool não é tocado (mas veja [`abandon()`](#métodos)). O `code` da operação é `null`, e o `SQL` dela é a sua query ou a palavra-chave da
 instrução que a chamada teria composto: `BEGIN`, `SAVEPOINT`, `RELEASE SAVEPOINT`, `COMMIT` ou
 `ROLLBACK`. O `await()` lança a mensagem como `RuntimeException`, e listeners de
 `SQL\Events::Failed` a veem como qualquer outra falha.
@@ -261,12 +261,17 @@ instrução que a chamada teria composto: `BEGIN`, `SAVEPOINT`, `RELEASE SAVEPOI
 | `SQL transaction operation is still active.` | `begin()`, `query()`, `commit()`, `save()`, `release()`, e `rollback()` num nível de savepoint ou com nome | A instrução anterior ainda não terminou |
 | `SQL transaction BEGIN is still in flight: await it before the next operation.` | `begin()` | A instrução que ainda não terminou é o próprio `BEGIN` da transação — o que o `$Database->begin()` compôs, ou o que reabriu uma transação fechada — e ninguém o aguardou ainda. Qualquer outra chamada feita nesse momento mantém a mensagem acima |
 | `SQL transaction is not active.` | `query()`, `commit()`, `rollback()`, `abort()`, `save()`, e `begin()` enquanto `depth` é `1` ou mais | Um `COMMIT` ou `ROLLBACK` de nível superior já fechou a transação, o `BEGIN` dela falhou, ou a sessão em que o `BEGIN` rodou deixou de existir. Por enquanto, `rollback()` e `abort()` também a devolvem enquanto o `BEGIN` ainda está estacionado em `pending`, e essa recusa não encerra nada: o `BEGIN` ainda roda quando a capacidade libera (veja [Abortar ou fazer rollback](#abortar-ou-fazer-rollback)) |
+| `SQL transaction was abandoned: it can only be rolled back.` | `commit()` em profundidade `1` | O código que rodava a transação foi cortado no meio, como numa rota deferida cujo cliente saiu, e o que ainda roda é a limpeza dele (veja `abandon()` em [Métodos](#métodos)) |
 | `SQL transaction savepoint is not active.` | `release()` | Nenhum savepoint está aberto, ou a transação não está ativa |
 | `SQL transaction savepoint is not available.` | `release('name')`, `rollback('name')` | O nome não está aberto: nunca foi criado, ou um teardown nomeado anterior o destruiu |
 
 As verificações rodam numa ordem fixa, e uma chamada que duas delas recusariam informa a primeira:
 uma instrução em voo vem antes de uma transação inativa. Um `query()` enviado logo depois do
 `commit()`, antes de o `COMMIT` terminar, portanto diz `SQL transaction operation is still active.`
+A única exceção é o `commit()` em profundidade `1` numa transação abandonada: ele verifica
+primeiro se a transação está ativa (`SQL transaction is not active.` quando não está) e então
+recusa com `SQL transaction was abandoned: it can only be rolled back.` antes de checar uma
+instrução em voo, para nunca esperar por uma nem avançá-la.
 
 Outros erros que uma transação encontra vêm de outros lugares:
 
@@ -443,7 +448,8 @@ commit (): Operation
 
 Em profundidade `1`, compõe o `COMMIT`: `depth` cai para `0` e `Connection` para `null` na hora.
 Acima da profundidade `1`, libera o savepoint atual. Emite `Commit` antes. Recusado enquanto uma
-instrução está em voo ou quando a transação não está ativa.
+instrução está em voo, quando a transação não está ativa, ou — em profundidade `1` — quando foi
+abandonada.
 
 ```php
 rollback (null|string $name = null): Operation
@@ -462,6 +468,19 @@ encerra todos os savepoints e devolve a reserva do pool. Não emite evento, e s�
 transação não está ativa — por enquanto também enquanto o `BEGIN` dela ainda está estacionado em
 `pending`, que a recusa deixa na fila (veja [Abortar ou fazer rollback](#abortar-ou-fazer-rollback)).
 Desde a 1.0.5.
+
+```php
+abandon (): void
+```
+
+Declara que o código que rodava a transação foi cortado no meio e nunca volta, então só a limpeza dele
+ainda pode pedir alguma coisa. Daqui em diante o `commit()` é recusado em profundidade `1`, e só um
+savepoint é liberado. Nada é enviado: `rollback()` ou `abort()` ainda encerra a transação. Uma instrução
+pedida enquanto a anterior está em voo é recusada na hora, como antes; depois de 1.000 dessas recusas,
+que só um laço alcança, cada nova chamada avança a que está em voo e dorme um milissegundo antes de
+recusar, então o laço segue quando essa instrução termina. Um `begin()` que reabre a transação fechada
+desfaz isso. O `$Response->Database->transact()` o chama quando o cliente saiu durante uma espera dele.
+Desde a 1.6.0.
 
 ```php
 save (null|string $name = null): Operation

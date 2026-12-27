@@ -124,26 +124,37 @@ environment or from literal defaults.
 ## Routing rules
 
 Builder queries are the most precise path. `Builder::compile()` marks a query as readable only
-when it is a plain `SELECT` without a lock. `SELECT ... FOR UPDATE` and other locking reads go
-to primary.
+when it is a `SELECT` without a lock. `SELECT ... FOR UPDATE` and other locking reads go to primary,
+and so does a `SELECT` whose CTE, subquery or `Expression` writes or locks.
 
 Raw SQL uses a conservative classifier, which reads the statement's first keyword:
 
 - `SELECT`, `SHOW` and non-analyzing `EXPLAIN` can use replicas.
-- Read-only `WITH ... SELECT` CTEs can use replicas. A `WITH` statement that contains `ALTER`,
-  `CREATE`, `DELETE`, `DROP`, `INSERT`, `MERGE`, `TRUNCATE` or `UPDATE` anywhere — even inside a
-  string literal — goes to primary.
+- A `SELECT` that locks rows (`FOR UPDATE`, `FOR SHARE`, `LOCK IN SHARE MODE`), writes its rows
+  somewhere (`INTO`), carries a second statement after a `;` or a
+  comment MySQL runs (`/*! … */`), or calls a known function that locks or
+  reads the state of the connection — `nextval()`, `lastval()`, `pg_advisory_lock()`, `GET_LOCK()`,
+  `LAST_INSERT_ID()` and their relatives — goes to primary.
+- Read-only `WITH ... SELECT` CTEs can use replicas, under the same rule. A `WITH` statement that
+  contains `ALTER`, `CREATE`, `DELETE`, `DROP`, `INSERT`, `MERGE`, `TRUNCATE` or `UPDATE` anywhere
+  goes to primary.
 - `INSERT`, `UPDATE`, `DELETE`, `MERGE`, DDL and unknown statements go to primary.
 - `EXPLAIN ANALYZE` goes to primary because it executes the query.
 - A statement that starts with a comment or a parenthesis goes to primary: its first word is not a
   keyword the classifier knows.
 
-Past the first keyword, the classifier only looks for those write words in a `WITH` and for
-`ANALYZE` after `EXPLAIN`. A `SELECT` that calls a function that writes — PostgreSQL's
-`nextval()`, for example — therefore counts as a read, and for now so does a raw
-`SELECT ... FOR UPDATE`, which can reach a replica. Take row locks inside a transaction: it runs
-on one pinned primary connection, and its locks last until it commits or rolls back. Outside a
-transaction, a builder `lock()` reaches the primary, but its lock ends with the statement.
+Each worker reads a text once and keeps the answer, so a statement that repeats costs next to nothing.
+Bind the values instead of writing them in the text: `WHERE id = $1` is one
+text for every id, where `WHERE id = 42` is another one for each. A text that never comes back, or one
+longer than 4 KB, is read on every run, which takes from one to a few microseconds.
+Without replicas nothing is classified.
+
+The classifier looks for words, and does not parse the statement: one of them inside a string literal
+sends the statement to primary too, which is only slower. It cannot know what a function of your own
+does, so a `SELECT` that calls one that writes counts as a read: run it inside a transaction. Take
+row locks there as well: a transaction runs on one pinned primary connection, and its locks last
+until it commits or rolls back. Outside one, a locking read reaches the primary, but its lock ends
+with the statement.
 
 A `Query` you build yourself is never classified like a raw string: its `reading` flag decides, and
 it defaults to `false`.

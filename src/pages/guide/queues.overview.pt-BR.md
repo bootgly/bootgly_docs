@@ -2,11 +2,13 @@
 
 O Bootgly traz uma fila de jobs nativa e sem dependências em `Bootgly\ACI\Queues`. Tire trabalho
 lento — e-mails, PDFs, redimensionamento de imagens, chamadas a APIs externas — de dentro da
-requisição e rode depois em processos worker supervisionados em background. Três drivers
-(File, Redis e o driver de teste síncrono em memória Sync), retry com backoff, um
+requisição e rode depois em processos worker supervisionados em background. Quatro drivers
+(File, Database para PostgreSQL/MySQL/SQLite, Redis e o driver de teste síncrono em memória Sync),
+renovação cooperativa de lease, drenagem em processo para testes, retry com backoff, um
 armazenamento dead-letter e eventos de ciclo de vida já vêm embutidos. O driver File não exige
-nenhuma configuração; o driver Redis fala o protocolo pelo próprio codec RESP do Bootgly (sem
-dependência via Composer, com fast-path opcional por `ext-redis`).
+nenhuma configuração; o driver Database usa seu banco SQL existente sem Redis; o driver Redis fala
+o protocolo pelo próprio codec RESP do Bootgly (sem dependência via Composer, com fast-path
+opcional por `ext-redis`).
 
 > [!NOTE]
 > Esta é a **fila de jobs sob demanda** (roda o trabalho assim que um worker estiver livre),
@@ -34,9 +36,40 @@ final class SendEmail implements Handler
 ```
 
 > [!IMPORTANT]
-> Um job atravessa fronteiras de processo, então carrega **apenas dados serializáveis** — uma
-> class-string de handler e um payload escalar/array, nunca uma Closure ou objeto vivo. (Ao
-> contrário de um `Schedule\Job` agendado, que pode guardar uma Closure em memória.)
+> Um job atravessa fronteiras de processo, então carrega **apenas escalares, `null` e arrays** —
+> uma class-string de handler e um payload escalar/array, nunca uma Closure, enum ou objeto
+> (`Job::__construct()` recusa objetos e enums com `InvalidArgumentException`). Ao contrário de um
+> `Schedule\Job` agendado, que pode guardar uma Closure em memória.
+
+### Renovando o lease em handlers longos
+
+Como um handler bloqueante pausa o loop do worker enquanto executa, chame `$Job->renew()` entre
+etapas de um job demorado para estender sua reserva antes que `visibility` expire:
+
+```php
+use Bootgly\ACI\Queues\Handler;
+use Bootgly\ACI\Queues\Job;
+
+final class ImportReport implements Handler
+{
+   public function handle (Job $Job): void
+   {
+      foreach ($Job->payload['chunks'] as $chunk) {
+         // ... processa o bloco ...
+         if ($Job->renew() === false) {
+            // Lease já foi perdido e retomado por outro worker; pare cedo
+            return;
+         }
+      }
+   }
+}
+```
+
+O `Worker` vincula `$Job->renew()` antes de chamar `handle()` e o desvincula no `finally` (e
+`Job::__serialize()` nunca serializa a closure de renovação). `false` significa **apenas** que o
+lease foi perdido: `Database` estende `reserved_until` cercado pelo token de reivindicação, `Sync`
+sempre responde `true`, e drivers sem suporte a renovação (`File`, `Redis`) lançam
+`RuntimeException`.
 
 ## Enfileire a partir de um request handler
 
@@ -139,12 +172,18 @@ rodam padrões sensatos):
 use Bootgly\ACI\Queues\Backoffs;
 
 return [
-   'driver'     => 'file',                 // 'file' (padrão), 'redis' ou 'sync' (testes)
+   'driver'     => 'file',                 // 'file' (padrão), 'database', 'redis' ou 'sync' (testes)
    'durable'    => false,                  // Driver File: true aplica fsync nos arquivos de job e diretórios pai
    'attempts'   => 3,                      // tentativas antes de um job virar dead-letter
    'backoff'    => Backoffs::Exponential,  // Fixed | Linear | Exponential
    'base'       => 10,                     // base do backoff, em segundos
    'visibility' => 60,                     // um job reservado volta a pronto após N s se o worker morrer
+
+   // Driver Database (gere a tabela com `bootgly project <Name> migrate create --template=queues`):
+   // 'driver'  => 'database',
+   // 'dialect' => $Database->SQLConfig->driver, // 'pgsql', 'mysql' ou 'sqlite'
+   // 'table'   => 'bootgly_jobs',               // nome padrão da tabela
+   // 'runner'  => $Database->pin(),             // runner fixado em conexão única no primário
 
    // Driver Redis:
    'host' => '127.0.0.1', 'port' => 6379,
@@ -199,8 +238,62 @@ Queues::push($Job, 'emails');
 | Driver | Setup | Escopo | Melhor para |
 |---|---|---|---|
 | **File** (padrão) | nenhum | um host | sem config, host único; reivindicação por rename atômico em `projects/<Name>/storage/queues/<name>/` (ou `storage/queues/<name>/` desmontado) |
-| **Redis** | um servidor Redis | cross-host | muitos workers / hosts; transições atômicas em Lua (`EVAL`) indexadas por token único `<seq>:<id>` em `<scope>:queue:<name>` |
-| **Sync** | nenhum | em processo | testes e verificação local; executa jobs sincronamente dentro de `enqueue()` sem disco nem Redis |
+| **Database** | migration SQL (`--template=queues`) | cross-host (PG/MySQL) ou um host (SQLite) | deploys multi-container compartilhando PostgreSQL, MySQL (5.7 / 8.0 / 8.4) ou SQLite sem Redis; reservas cercadas por token e `$Job->renew()` |
+| **Redis** | um servidor Redis | cross-host | workers multi-host de alta vazão; transições atômicas em Lua (`EVAL`) indexadas por token único `<seq>:<id>` em `<scope>:queue:<name>` |
+| **Sync** | nenhum | em processo | testes e verificação local; executa jobs sincronamente dentro de `enqueue()` sem disco, SQL nem Redis |
+
+### Configuração do driver Database
+
+Gere a migration portável `bootgly_jobs` (funciona igual no PostgreSQL, MySQL e SQLite) e
+aplique-a:
+
+```bash
+bootgly project App migrate create --template=queues
+bootgly project App migrate up
+```
+
+Depois configure `<projeto>/queues.php` com um runner fixado no primário via
+[`SQL::pin()`](/manual/ADI/Databases/SQL/overview/#referência):
+
+```php
+// queues.php
+use Bootgly\ADI\Databases\SQL;
+use Bootgly\API\Environment\Configs\DatabaseConfig;
+
+$Database = new SQL(new DatabaseConfig(BOOTGLY_PROJECT->Configs->get('database'))->configure());
+
+return [
+   'driver'     => 'database',
+   'dialect'    => $Database->SQLConfig->driver, // 'pgsql', 'mysql' ou 'sqlite'
+   'table'      => 'bootgly_jobs',
+   'visibility' => 60,
+   'runner'     => $Database->pin(),
+];
+```
+
+- **Reivindicação atômica por engine**: o PostgreSQL reivindica em um único
+  `UPDATE … FOR UPDATE SKIP LOCKED … RETURNING`; o MySQL marca com
+  `UPDATE … ORDER BY available_at ASC, id ASC LIMIT 1` (compatível com MySQL 5.7, 8.0 e 8.4 sem
+  exigir `SKIP LOCKED`) e lê pelo token único de reivindicação; o SQLite marca com
+  `UPDATE … WHERE id = (SELECT … LIMIT 1) AND status = 'ready'` e lê pelo token (nunca usando
+  `RETURNING`). Deadlocks transitórios, lock-wait timeouts e erros de SQLite ocupado são
+  retentados até um limite e depois lidos como fila ociosa em vez de derrubar o worker.
+- **Leases cercados por objeto**: `complete()`, `release()`, `bury()` e `renew()` são cercados
+  pelo token por reivindicação guardado em um `WeakMap` indexado pelo objeto `Job` exato retornado
+  por `reserve()` — um job retomado nunca herda o token do novo detentor. No MySQL, um `renew()`
+  que retorna `0` linhas alteradas (ex.: renovado duas vezes no mesmo segundo) confirma com um
+  `SELECT` antes de responder `false`.
+- **Sincronização de relógio**: todos os timestamps de disponibilidade e visibilidade vêm de
+  `Config::$Clock->time`, nunca do `now()` do banco. Mantenha os relógios dos hosts dos workers
+  sincronizados (ex.: NTP/chrony) para que o desvio fique bem abaixo de `Config::$visibility`; um
+  worker com relógio adiantado em mais de `visibility` pode recuperar um job ainda ativo cedo demais.
+- **Payloads seguros para binários**: os payloads são armazenados como `Job` serializados em
+  base64, então strings com bytes NUL (`"\0"`) ou bytes binários/UTF-8 inválidos fazem round-trip
+  intactos nas três engines.
+- **Listagem de filas (`bootgly queue list`)**: `Driver::list()` enumera as filas do backend ativo
+  — subdiretórios no `File`, `SELECT DISTINCT queue` (filtrado por `prefix`) no `Database` e nomes
+  em memória no `Sync`. Drivers que não conseguem enumerar filas (`Redis`) retornam `null`, e
+  `bootgly queue list` informa isso em vez de imprimir `"No queues found."`.
 
 ### Isolamento por projeto
 
@@ -210,6 +303,9 @@ de fila (ex.: `default`) nunca compartilham jobs:
 
 - **Driver File** — resolve o `path` padrão para `projects/<Name>/storage/queues/<name>/{ready,reserved,failed}/`
   (sempre ignorando `BOOTGLY_STORAGE_DIR`; `storage/queues/<name>/...` quando desmontado).
+- **Driver Database** — qualifica o `prefix` padrão por meio de `Context::qualify()` (`<scope>:`)
+  e isola cada linha e consulta `list()` por `"{$prefix}{$queue}"`, permitindo que vários projetos
+  compartilhem com segurança a mesma tabela `bootgly_jobs`.
 - **Driver Redis** — qualifica o `prefix` padrão por meio de `Context::qualify()` (`<scope>:`),
   produzindo as chaves `<scope>:queue:<name>` (além de `:reserved`, `:payloads`, `:seq` e `:failed`)
   para que vários projetos compartilhem com segurança a mesma instância e banco lógico do Redis.
@@ -265,12 +361,47 @@ disponibilidade e um novo número de sequência).
   `RuntimeException` quando a criação do diretório falha (ex.: diretório pai sem escrita ou arquivo
   no caminho) e inclui `Context::$reason` quando a validação dos ancestrais do storage recusa o
   caminho.
-- **Transições fail-loud no worker**: tanto no driver File quanto no Redis, `complete()`,
-  `release()` e `bury()` retornam booleanos reais — devolvendo `false` quando a reserva do job foi
-  perdida ou recuperada pelo *visibility timeout* (assim um worker obsoleto nunca duplica uma
-  entrada em dead-letter no `bury()`). `Worker::process()` verifica cada retorno booleano; qualquer
-  `false` ou exceção do driver emite `Events::Failed` com uma causa concreta em `RuntimeException` e
-  lança exceção — uma confirmação que falhou nunca emite `Events::Processed` silenciosamente.
+- **Lease perdido vs erro de driver no `Worker`**: em todos os drivers, `complete()`, `release()`
+  e `bury()` retornam `false` quando a reserva do job já foi perdida ou recuperada pelo
+  *visibility timeout* (assim um worker obsoleto nunca duplica uma entrada em dead-letter nem emite
+  `Events::Processed`). `Worker::process()` reporta um lease perdido (`false`) via `Events::Failed`
+  com uma causa `RuntimeException` e **mantém o worker rodando** para o próximo job. Uma exceção
+  real do driver (queda do banco, falha de transporte do Redis, erro de sistema de arquivos) segue
+  emitindo `Events::Failed` e relançando.
+
+### Drene uma fila real em processo nos testes (`Worker::drain()`)
+
+Quando quiser testar serialização real, cadeias de jobs atrasados ou reivindicação no banco/disco
+sem subir um subprocesso worker nem dormir, chame `Worker::drain()`:
+
+```php
+use Bootgly\ACI\Queues;
+use Bootgly\ACI\Queues\Job;
+use Bootgly\ACI\Queues\Worker;
+use Throwable;
+
+$Queues = new Queues(['driver' => 'file', 'path' => $tmpPath]);
+$Queue = $Queues->fetch('emails');
+$Worker = new Worker($Queue, $Queues->Config);
+
+$Job = new Job(SendEmail::class, ['to' => 'test@example.com']);
+$Job->postpone(time() + 300);
+$Queue->enqueue($Job);
+
+$failures = [];
+$processed = $Worker->drain(
+   max: 0,                // 0 = drena até esvaziar
+   ignoreDelay: true,     // reivindica jobs atrasados (e cadeias atrasadas) em ordem de vencimento
+   OnFailure: static function (Job $Failed, Throwable $Error) use (&$failures): void {
+      $failures[] = [$Failed->id, $Error->getMessage()];
+   }
+);
+```
+
+`drain()` passa pelo `reserve()` real do driver ativo (avançando `Config::$Clock` apenas durante a
+reivindicação quando `ignoreDelay: true` e restaurando-o antes de rodar o handler). Quando
+`$OnFailure` é informado, um job que falha vai direto para dead-letter e é entregue a
+`$OnFailure($Job, $Error)` sem aguardar backoffs de retentativa.
 
 ### Teste sincronamente sem processo worker
 
@@ -331,45 +462,60 @@ Emitter::$Instance->listen(Events::Failed,    function (Emission $E) {
 ## Segurança
 
 O armazenamento de jobs é uma **fronteira de confiança**: só a sua aplicação deve conseguir
-escrever em `projects/<Name>/storage/queues/` (ignorando `BOOTGLY_STORAGE_DIR`; `storage/queues/` quando desmontado) ou no
-servidor Redis — proteja-os com permissões de sistema de arquivos e de rede. Como defesa em
-profundidade, os drivers desserializam os jobs armazenados com `allowed_classes` restrito a `Job`
-(assim um payload adulterado nunca dispara um gadget de object-injection), e o worker se recusa a
-instanciar um handler que não seja um `Queues\Handler` declarado.
+escrever em `projects/<Name>/storage/queues/` (ignorando `BOOTGLY_STORAGE_DIR`; `storage/queues/` quando desmontado),
+na tabela `bootgly_jobs` ou no servidor Redis — proteja-os com permissões de sistema de arquivos,
+SQL e rede. Como defesa em profundidade, `Job` aceita apenas escalares, `null` e arrays no payload
+(até `Job::DEPTH = 255` níveis de arrays aninhados, alinhado ao `max_depth` de 256 do
+`Driver::decode()` incluindo o objeto `Job` externo), e o `Driver::decode()` compartilhado
+inspeciona os bytes com `Bootgly\ABI\Data\Serialized`
+**antes** de chamar `unserialize()` — rejeitando qualquer token de enum `E:` (antes que o nome da
+classe alcance o autoloader do PHP), qualquer corpo `Serializable` `C:`, qualquer string escapada
+`S:` e qualquer classe de objeto diferente de `Job` nos drivers `File`, `Redis` e `Database`. O
+worker também se recusa a instanciar um handler que não seja um `Queues\Handler` declarado.
 
 Um dump de debug da configuração de filas mascara a senha do Redis, e o comando `AUTH` nunca
 aparece como argumento de stack trace. Veja [Redação](/manual/Bootgly/essential/debugging/overview/#redação).
 
 ## Referência
 
-- **Config** — `Queues\Config(array $config = [])`: `driver` (`'file'`), `prefix`
-  (`Context::qualify('')`), `path` (`Context::locate('queues')`), `durable` (`false`,
-  somente-leitura `public private(set) bool $durable`), `attempts` (`3`), `backoff`
-  (`Backoffs::Exponential`), `base` (`10`), `visibility` (`60`), opções de conexão Redis
-  (`host`, `port`, `password`, `database`, `timeout`, `secure`, `persistent`) e `Clock`.
-- **Gerenciador** — `Bootgly\ACI\Queues`: `fetch(string $name = 'default'): Queue`. Guarda o
-  `Config` e o registro de `Drivers`.
+- **Config** — `Queues\Config(array $config = [])`: `driver` (`'file'`), `dialect` (`'pgsql'`),
+  `table` (`'bootgly_jobs'`), `prefix` (`Context::qualify('')`), `path`
+  (`Context::locate('queues')`), `durable` (`false`, somente-leitura
+  `public private(set) bool $durable`), `attempts` (`3`), `backoff` (`Backoffs::Exponential`),
+  `base` (`10`), `visibility` (`60`), `Runner` (closure runner fixada no primário para
+  `'database'`), opções de conexão Redis (`host`, `port`, `password`, `database`, `timeout`,
+  `secure`, `persistent`) e `Clock`.
+- **Gerenciador** — `Bootgly\ACI\Queues`: `fetch(string $name = 'default'): Queue`,
+  `list(): null|array`. Guarda o `Config` e o registro de `Drivers`.
 - **Queue** — `Queues\Queue`: `enqueue(Job)`, `reserve(): null|Job`, `complete(Job): bool`,
-  `release(Job, int $delay = 0): bool`, `bury(Job): bool`, `recover(): int`, `count(): int`, `clear()`.
+  `release(Job, int $delay = 0): bool`, `bury(Job): bool`, `renew(Job): bool`, `recover(): int`,
+  `count(): int`, `clear()`.
 - **Job** — `Queues\Job(class-string $Handler, array $payload = [])`: somente-leitura `$Handler`,
-  `$payload`, `$attempts`, `$available`, `$id`; `attempt()`, `postpone(int $timestamp)`.
+  `$payload` (apenas escalares, `null` e arrays), `$attempts`, `$available`, `$id`; `attempt()`,
+  `postpone(int $timestamp)`, `bind(null|Closure $Renewer): static`, `renew(): bool`,
+  `Job::verify(array $payload): bool`.
 - **Handler** — `Queues\Handler`: `handle(Job $Job): void`.
 - **Worker** — `Queues\Worker(Queue, Config)`: `tick(): bool` (processa um job),
+  `drain(int $max = 0, bool $ignoreDelay = false, null|Closure $OnFailure = null): int`
+  (drenagem em processo para testes usando o driver real),
   `run(float $sleep = 0.1, float $recover = 10.0, int|string $memory = 0, bool $stopWhenEmpty = false, null|Watcher $Loop = null): int`
   (loop de consumo de longa duração sobre `ACI\Events\Watcher`, retornando `0` ou
   `Supervisor::RECYCLE`) e `stop(): void`. Conduzido sob `ACI\Process\Supervisor` pelo
   `QueueCommand` (`bootgly queue run|list`) e pelo `ProjectCommand`
   (`bootgly project <Name> queue run|list`).
-- **Drivers** — registro `Queues\Drivers` (`'file'`, `'redis'`, `'sync'`);
-  `register(name, class)` pluga um driver custom. Todos implementam `Queues\Driver`.
+- **Drivers** — registro `Queues\Drivers` (`'database'`, `'file'`, `'redis'`, `'sync'`);
+  `register(name, class)` pluga um driver custom. Todos estendem `Queues\Driver` (`renew()`,
+  `list()` concretos e `decode()` compartilhado).
 - **Enums** — `Queues\Backoffs` (`Fixed`, `Linear`, `Exponential`) e `Queues\Events`
   (`Dispatch`, `Processed`, `Failed`, implementando `Observing`).
 - **Adaptador WPI** — a facade `Bootgly\WPI\Queues` (`dispatch()` — lança `RuntimeException` em falha de enfileiramento; `push(): bool` — inalterado; `boot()`) sobre `WPI\Queues\Messenger`. `WPI\Services\Mail::dispatch()` também lança `RuntimeException` quando `Queues::push()` retorna `false`.
 - **Camadas** — `ACI\Queues` depende apenas da `ABI` e de raízes `ACI` anteriores (`Events`,
-  `Process`); o worker CLI e o adaptador `WPI\Queues` o consomem — zero dependência `ACI → WPI`.
+  `Process`); o worker CLI e o adaptador `WPI\Queues` o consomem — zero dependência `ACI → WPI`
+  ou `ACI → ADI`.
 
 ## Próximas referências
 
+- **[Locks](/guide/locks/overview/)** - locks em arquivo e advisory locks no banco sobre o mesmo runner `SQL::pin()`.
 - **[Workers em Background](/guide/workers/overview/)** - loop portável `Watcher`, `Process\Supervisor` e verbos de ciclo de vida de processo.
 - **[Scheduler](/guide/scheduler/overview/)** - rode jobs cron por relógio com um comando worker.
 - **[Eventos](/guide/events/overview/)** - a API completa do barramento de eventos (`Emission`, prioridades).

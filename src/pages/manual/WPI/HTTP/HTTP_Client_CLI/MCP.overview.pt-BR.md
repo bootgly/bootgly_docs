@@ -2,9 +2,9 @@
 
 `Bootgly\WPI\Nodes\MCP_Client_CLI` é o transporte **Streamable HTTP** do
 **[cliente MCP](/manual/API/RPC/MCP_Client/overview/)**: ele leva as mensagens do cliente até um
-servidor MCP atrás de uma URL. Cada mensagem é um `POST` para o endpoint e cada resposta é lida
-inteira — `application/json`, ou um `text/event-stream` bufferizado e varrido atrás da resposta à
-requisição.
+servidor MCP atrás de uma URL. Cada mensagem é um `POST` para o endpoint — respondido com
+`application/json`, ou com um `text/event-stream` decodificado incrementalmente via
+`Bootgly\WPI\Modules\HTTP\Client\SSE` e devolvido assim que a resposta à requisição chega.
 
 O transporte monta e é dono do seu **[cliente HTTP](/manual/WPI/HTTP/HTTP_Client_CLI/overview/)**:
 HTTP/1.1, **nenhum redirect seguido, nenhuma requisição repetida**. Da sua aplicação ele recebe só
@@ -90,9 +90,9 @@ cliente pula a sondagem.
 
 Um servidor atrás de OAuth quer `Authorization: Bearer <token>` em toda requisição. Dê ao
 transporte uma closure `Token`; ela é consultada **uma vez por requisição HTTP** — a sondagem,
-`initialize`, cada notificação e chamada, o `DELETE` — e a resposta dela nunca é guardada em cache,
-nunca vai numa URL, nunca é enviada depois de um redirect (nenhum é seguido). Devolva `null` para
-não enviar nenhum.
+`initialize`, cada notificação e chamada, cada `GET` de retomada com `Last-Event-ID`, e o
+`DELETE` — e a resposta dela nunca é guardada em cache, nunca vai numa URL, nunca é enviada depois
+de um redirect (nenhum é seguido). Devolva `null` para não enviar nenhum.
 
 ```php
 $Transport = new MCP_Client_CLI(
@@ -133,8 +133,9 @@ que nomeia outro recurso não pode ser usado (RFC 9728 §3.3). Só uma URL que n
 JSON — uma busca que falhou, um status diferente de `200`, um corpo que não é um objeto — passa
 para a próxima. Este cliente não traz fluxo OAuth, então a conferência é do seu provedor.
 
-O token e o userinfo da URL nunca chegam a um dump: `var_dump()`, `print_r()` e o `Dumper` do
-Bootgly mostram o `Token` do transporte redigido (e um `passphrase` em `secure`), `$Transport->URL`
+O token, o `Mcp-Session-Id` e o userinfo da URL nunca chegam a um dump ou trace: `var_dump()`,
+`print_r()` e o `Dumper` do Bootgly mostram o `Token` e a sessão do transporte redigidos (além de
+um `passphrase` em `secure` e `Mcp-Session-Id` em `HTTP::SECRET_HEADERS`), `$Transport->URL`
 descarta o userinfo — que também nunca é enviado — e uma `Failure` não carrega bytes da requisição.
 
 ## TLS e o destino
@@ -154,49 +155,93 @@ As opções são as do **[SSL/TLS](/manual/WPI/TCP/TCP_Client_CLI/overview/#sslt
 HTTP.
 
 O transporte **não verifica o destino**: ele disca o que a URL dele nomear. Quando a URL vem de
-usuários, confira os endereços numa closure `Resolution` — o ponto de discagem do cliente HTTP,
-com a assinatura descrita em
-**[Discando um nome](/manual/WPI/TCP/TCP_Client_CLI/overview/#discando-um-nome)** — e recuse os
-privados, de loopback e link-local:
+usuários, passe `resolveLiterals: true` junto com uma closure `Resolution` — o ponto de discagem
+do cliente HTTP, com a assinatura de 5 argumentos descrita em
+**[Discando um nome](/manual/WPI/TCP/TCP_Client_CLI/overview/#discando-um-nome)** — e classifique
+cada endereço resolvido via [`Bootgly\ABI\IO\Resolver::classify()`](/manual/ABI/IO/Resolver/overview/)
+(`Scopes::Public`), conferindo também a porta `$port` de destino:
 
 ```php
+use const PHP_URL_SCHEME;
+use function parse_url;
+use function strtolower;
 use Closure;
+use InvalidArgumentException;
 
+use Bootgly\ABI\IO\Resolver;
+use Bootgly\ABI\IO\Resolver\Scopes;
 use Bootgly\WPI\Nodes\DNS_Client_CLI;
 use Bootgly\WPI\Nodes\MCP_Client_CLI;
+
+if (strtolower((string) parse_url($URL, PHP_URL_SCHEME)) !== 'https') {
+   throw new InvalidArgumentException('Apenas endpoints MCP https são permitidos.');
+}
 
 $DNS = new DNS_Client_CLI();
 
 $Transport = new MCP_Client_CLI(
    $URL,
-   Resolution: static fn (string $host, null|Closure $Wait, null|int $deadline, object $Reactor): array
-      => array_values(array_filter(
-         $DNS->resolve($host, $Wait, $deadline, $Reactor),
-         static fn (string $address): bool => filter_var(
-            $address,
-            FILTER_VALIDATE_IP,
-            FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
-         ) !== false
-      ))
+   Resolution: static function (
+      string $host,
+      null|Closure $Wait,
+      null|int $deadline,
+      object $Reactor,
+      int $port
+   ) use ($DNS): array {
+      if ($port !== 443) {
+         return [];
+      }
+
+      return array_values(array_filter(
+         $DNS->resolve($host, $Wait, $deadline, $Reactor, $port),
+         static fn (string $address): bool => Resolver::classify($address) === Scopes::Public
+      ));
+   },
+   resolveLiterals: true
 );
 ```
 
 Sem `Resolution`, o resolvedor do próprio cliente HTTP disca cada endereço que o nome responder.
-Uma URL cujo host é um IP literal nunca chega à closure: confira esse host você mesmo antes de
-montar o transporte.
+Passar `resolveLiterals: true` garante que endpoints com literal IP (`http://169.254.169.254/mcp`,
+`http://[::ffff:127.0.0.1]/mcp`, etc.) também passem por `Resolution` junto com nomes de host e
+portas (tanto no modo autônomo quanto no modo deferido com `Response:`). Sem
+`resolveLiterals: true` (o padrão `false`), URLs com literal IP não passam por `Resolution`.
+
+## Streaming e retomada de event streams
+
+Quando um servidor responde a um `POST` com `Content-Type: text/event-stream`, o transporte alimenta
+os chunks incrementalmente em `Bootgly\WPI\Modules\HTTP\Client\SSE` à medida que chegam em vez de
+bufferizar o stream inteiro:
+
+- **Retorno imediato em streams abertos.** Notificações de progresso e requisições do servidor que
+  chegam antes da resposta são puladas. Assim que a resposta JSON-RPC com o `id` da requisição
+  chega, um stream que termina nos bytes já lidos ou dentro de uma curta janela de graça de
+  keep-alive (50 ms) encerra normalmente e **mantém a conexão TCP no pool** para a próxima chamada;
+  um stream que o servidor mantém aberto além dessa janela é cancelado para a chamada retornar na
+  hora, sem esperar o `timeout`.
+- **Retomada de streams legados quebrados (`Last-Event-ID`).** Se um event stream da era legada
+  quebra ou fecha antes da resposta esperada depois de registrar ao menos um `id:` de evento, o
+  transporte o retoma via `GET` levando `Last-Event-ID`, `Accept: text/event-stream`,
+  `MCP-Protocol-Version`, `Mcp-Session-Id` e um `Token` novo — até `MCP_Client_CLI::RESUMES` (`5`)
+  tentativas. Atrasos `retry:` do servidor são honrados estritamente dentro do prazo restante da
+  chamada (estacionados sem bloquear via `Response::sleep()` dentro de `defer()`); um `retry:`
+  maior que o prazo restante falha `Timeout` na hora.
+- **Nunca reenviado via POST.** Uma chamada `POST` (`tools/call`, etc.) nunca é reenviada quando
+  uma conexão reutilizada cai depois de lê-la ou quando um `GET` de retomada falha (mesmo com
+  `404`/`405`). Event streams da era stateless nunca fazem retomada via `GET`.
 
 ## Timeouts e o limite de resposta
 
 - **`connectTimeout`** (30 segundos) limita a resolução do nome, a conexão e o handshake TLS.
-- **`timeout`** (30 segundos) limita a resposta depois de conectado. Uma chamada além dele falha
-  com `Timeout` — a tool **pode ter rodado**. Na era com sessão o cliente avisa o servidor em
-  seguida, por melhor esforço e dentro de `MCP_Client::CANCEL` segundos, com
-  `notifications/cancelled` (esse prazo é dividido ao meio entre a discagem e a resposta); na era
-  stateless a resposta fechada já é o cancelamento.
-- **`bytes`** (4 MiB) é a maior resposta, cabeçalho incluído: além dela a chamada falha
-  (`Transport`). Uma resposta é bufferizada e decodificada inteira, então isso limita a memória que
-  um servidor pode fazer você gastar — o **[cliente MCP](/manual/API/RPC/MCP_Client/overview/#limites)**
-  traz a conta.
+- **`timeout`** (30 segundos) limita a resposta depois de conectado (incluindo pausas `retry:` e
+  etapas de retomada via `Last-Event-ID`). Uma chamada além dele falha com `Timeout` — a tool
+  **pode ter rodado**. Na era com sessão o cliente avisa o servidor em seguida, por melhor esforço
+  e dentro de `MCP_Client::CANCEL` segundos, com `notifications/cancelled` (esse prazo é dividido
+  ao meio entre a discagem e a resposta); na era stateless a resposta fechada já é o cancelamento.
+- **`bytes`** (4 MiB) é a maior resposta, cabeçalho incluído (imposto tanto em respostas JSON
+  bufferizadas quanto em event streams transmitidos em streaming): além dela a chamada falha
+  (`Transport`). O **[cliente MCP](/manual/API/RPC/MCP_Client/overview/#limites)** traz a conta da
+  memória decodificada.
 
 ## O que o transporte recusa
 
@@ -205,7 +250,9 @@ As regras abaixo são o lado HTTP do protocolo: valem qualquer que seja a era.
 - **Nenhum redirect, nenhuma repetição.** Um `3xx` falha a chamada (`Protocol`). Um `5xx`, um
   `408` ou um `429` também (`Transport`, diga o corpo o que disser; um erro JSON-RPC nesse corpo
   fica como a exceção anterior da falha, uma `Rejection`): tentar de novo pode ajudar, depois de
-  uma pausa sua num `429` (o `Retry-After` dele não é exposto). Um `401`/`403` falha com
+  uma pausa sua. Qualquer header `Retry-After` válido (delay-seconds ou HTTP-date conforme
+  RFC 9110, analisado sem teto via `Bootgly\WPI\Modules\HTTP\Client\RetryAfter`) é exposto em
+  `$Failure->retryAfter` (`null` quando ausente ou malformado). Um `401`/`403` falha com
   `Authentication`.
 - **Só a resposta MCP.** Um `200` cujo media type não é nem `application/json` nem
   `text/event-stream`, ou um event stream sem a resposta à requisição, falha a chamada
@@ -223,11 +270,13 @@ As regras abaixo são o lado HTTP do protocolo: valem qualquer que seja a era.
 
 ## Limites
 
-- **As respostas são bufferizadas.** Uma resposta em event stream é lida inteira e varrida atrás
-  da resposta; notificações de progresso e requisições do servidor nela são puladas, e um stream
-  que o servidor mantém aberto depois da resposta falha no timeout.
-- **Sem escuta.** Sem o stream de escuta via `GET`: notificações fora de uma resposta nunca são
-  recebidas.
+- **Streaming limitado.** Respostas em event stream são decodificadas incrementalmente à medida que
+  os chunks chegam (então um stream mantido aberto depois da resposta retorna na hora), enquanto
+  notificações de progresso e requisições do servidor nele são puladas e o total de bytes lidos de
+  uma resposta continua limitado por `bytes`.
+- **Sem escuta avulsa.** Sem o stream de escuta avulso via `GET`: notificações fora de uma
+  resposta nunca são recebidas (`GET` é emitido apenas para retomar um stream de resposta legado
+  quebrado levando `Last-Event-ID`).
 - **Sem requisições do servidor.** Requisições de sampling, elicitation ou roots num stream são
   puladas.
 
@@ -242,7 +291,8 @@ public function __construct (
    int $bytes = 4_194_304,
    null|array $secure = null,
    null|Closure $Resolution = null,
-   null|Response $Response = null
+   null|Response $Response = null,
+   bool $resolveLiterals = false
 )
 ```
 
@@ -251,19 +301,24 @@ Cria o transporte para um endpoint. `$URL` precisa ser uma URL `http(s)` absolut
 resposta pode levar depois de conectado e `$connectTimeout` a resolução, a conexão e o handshake
 TLS; `$bytes` a maior resposta, cabeçalho incluído — além dela a chamada falha (`Transport`);
 `$secure` as opções de contexto de stream TLS (null: os padrões seguros em `https`); `$Resolution`
-a resolução de nomes da discagem, com a assinatura de `HTTP_Client_CLI->Resolution`; `$Response` o
-`Response` da deferral, dentro de `defer()`. Lança `InvalidArgumentException` para uma URL que não
-é `http(s)` absoluta, um timeout não positivo ou um `$bytes` não positivo, e `LogicException`
-quando montado dentro de uma deferral sem o `Response` dela.
+a resolução de nomes da discagem, com a assinatura de 5 argumentos de `HTTP_Client_CLI->Resolution`;
+`$Response` o `Response` da deferral, dentro de `defer()`; `$resolveLiterals` inclui endpoints com
+host em literal IP em `$Resolution` (`HTTP_Client_CLI::$resolveLiterals`, padrão `false`). Lança
+`InvalidArgumentException` para uma URL que não é `http(s)` absoluta, um timeout não positivo ou um
+`$bytes` não positivo, e `LogicException` quando montado dentro de uma deferral sem o `Response`
+dela.
 
 ```php
 public function send (Exchange $Exchange): Reply
 ```
 
-Faz o `POST` de uma mensagem e lê a resposta inteira — chamado pelo cliente, não pelo seu código.
-Lança `Failure` do tipo `Transport` (nenhuma resposta), `Timeout` (além do prazo) ou `Protocol` (um
-`200` sem a resposta, um media type inesperado), e `LogicException` a partir de outro contexto
-deferido que não o dono.
+Faz o `POST` de uma mensagem e lê a resposta em streaming incremental (`application/json` ou
+`text/event-stream`), retomando um event stream legado quebrado via `GET` com `Last-Event-ID` até
+`MCP_Client_CLI::RESUMES` tentativas sem nunca reenviar o `POST` — chamado pelo cliente, não pelo
+seu código. Lança `Failure` do tipo `Transport` (nenhuma resposta, ou `5xx`/`408`/`429` em um `GET`
+de retomada com `retryAfter` bruto; no `POST`, status diferentes de `200` voltam no `Reply`),
+`Timeout` (além do prazo) ou `Protocol` (um `200` sem a resposta, um media type inesperado), e
+`LogicException` a partir de outro contexto deferido que não o dono.
 
 ```php
 public function end (string $session, string $revision): void
@@ -301,3 +356,17 @@ public private(set) int $bytes;
 ```
 
 A maior resposta, em bytes, cabeçalho incluído.
+
+```php
+public private(set) bool $resolveLiterals;
+```
+
+Se hosts de endpoint em literal IP passam por `$Resolution` junto com nomes de host (`false` por
+padrão).
+
+```php
+MCP_Client_CLI::RESUMES
+```
+
+O máximo de tentativas de retomada via `GET` com `Last-Event-ID` para um event stream da era legada
+quebrado (`5`).

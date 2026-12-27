@@ -11,23 +11,30 @@ cria migrations conforme a app cresce; rodá-las deixa qualquer banco em dia.
 
 ```bash
 bootgly project <name> migrate create "Create Users Table"  # 1. make a file
+bootgly project <name> migrate create --template=queues     #    or generate bootgly_jobs (--template=sessions for bootgly_sessions)
 # edit the file (next section)
 bootgly project <name> migrate up                           # 2. apply every pending file
 bootgly project <name> migrate status                       # 3. see the state
 bootgly project <name> migrate down 1                       # undo the last one
 ```
 
-- `migrate` sem ação roda o `status`.
-- `migrate up 2` aplica no máximo os próximos dois arquivos pendentes. Por enquanto a quantidade
-  é truncada para um número inteiro — `up 2.5` aplica dois —, e uma que não é número (`up 2x`) ou
-  que fica abaixo de 1 (`up 0`, `up 0.5`, `up -1`, cujo `-1` a CLI lê como opção) aplica todos os
-  arquivos pendentes. O `--help` do comando ainda não mostra o limite.
+- `migrate` sem ação roda o `status` (mostrado como `[action]` com `status (default)` no `--help`).
+- `migrate up 2` aplica no máximo os próximos dois arquivos pendentes. Quando um limite é
+  informado, ele precisa ser um inteiro positivo: `up 2x`, `up 0`, `up 2.5`, tokens começando com
+  `-` como `up -1` e opções inesperadas são recusados sem aplicar nenhuma migration.
 - `migrate down` precisa da quantidade, truncada do mesmo jeito: `down 1.9` reverte uma. Sem um
-  número — um `migrate down` sozinho, `down 2x`, ou `down -1`, lido como opção — ele para com
-  `Migration down requires a numeric step count.`, e abaixo de 1 (`down 0`, `down 0.5`) com
-  `Migration down requires a positive step count.`
+  número — um `migrate down` sozinho ou `down 2x` — ele para com
+  `Migration down requires a numeric step count.`, abaixo de 1 (`down 0`, `down 0.5`) com
+  `Migration down requires a positive step count.`, e opções inesperadas (incluindo `down -1`) são
+  recusadas.
+- `migrate create` sem nome (e sem `--template`) para com
+  `Missing required argument: [value] (the migration name).`. Passar `--template=queues` ou
+  `--template=sessions` gera uma migration de tabela portável válida no PostgreSQL, MySQL e SQLite
+  (usando um nome padrão quando nenhum é informado).
 - `migrate sync` reescreve o histórico sem rodar nada — veja
   [Sincronizando o histórico com os arquivos](#sincronizando-o-histórico-com-os-arquivos).
+- Erros de configuração do banco e de sistema de arquivos durante `migrate` (incluindo `create`)
+  exibem um alerta `FAIL` e saem com código `1`.
 
 Toda ação exceto `create` abre o banco do projeto a partir do escopo de config `database` dele:
 **[Configurar o banco](/guide/database-migrations/overview/#1-configurar-o-banco)** lista o que o
@@ -77,12 +84,13 @@ Regras práticas:
 | A closure retorna | O que roda |
 |---|---|
 | `null` | nada — a migration é registrada mesmo assim (no `up`) ou removida (no `down`) |
-| uma `Query`, que todo método do `$Schema` retorna | essa instrução, com os parâmetros dela |
+| uma `Query`, que todo método do `$Schema` retorna | essa instrução — e quaisquer instruções de continuação em `$Query->Followers`, como índices declarados dentro do `create()` — em ordem, com os parâmetros dela |
 | uma string SQL | essa instrução como está escrita, sem parâmetros |
 | um `Builder` | a instrução que ele compila |
 | um array desses, inclusive arrays aninhados | cada um em ordem; um `null` dentro dele é pulado |
 
-Uma tabela e o índice dela, por exemplo, vão em uma lista:
+Uma tabela e seus índices podem ser declarados direto dentro do `create()` — o runner expande
+quaisquer instruções `CREATE INDEX` de continuação em ordem:
 
 ```php
 use Bootgly\ADI\Databases\SQL\Schema\Auxiliaries\Keys;
@@ -92,24 +100,23 @@ use Bootgly\ADI\Databases\SQL\Schema\Migrating;
 use Bootgly\ADI\Databases\SQL\Schema\Migration;
 
 return new Migration(
-   Up: fn (Migrating $Schema) => [
-      $Schema->create('posts', function (Blueprint $Table): void {
-         $Table->add('id', Types::BigInteger)->generate()->constrain(Keys::Primary);
-         $Table->add('slug', Types::String)->limit(120);
-      }),
-      $Schema->index('posts', 'slug', unique: true),
-   ],
+   Up: fn (Migrating $Schema) => $Schema->create('posts', function (Blueprint $Table): void {
+      $Table->add('id', Types::BigInteger)->generate()->constrain(Keys::Primary);
+      $Table->add('slug', Types::String)->limit(120);
+      $Table->index('slug', unique: true);
+   }),
 
    // Dropping the table drops its index with it
    Down: fn (Migrating $Schema) => $Schema->drop('posts')
 );
 ```
 
-- Um índice precisa do `$Schema->index()` na lista, como acima. Por enquanto, um
-  `$Table->index()` dentro de uma closure de `create()` ou `alter()` é descartado: a instrução
-  compila sem o índice, e um `alter()` sem mais nada lança
-  `ALTER TABLE requires at least one schema action.` (veja
-  **[Blueprint](/manual/ADI/Databases/SQL/Schema/Blueprint/overview/)**).
+- `$Table->index()` dentro de `create()` ou `alter()` compila inline no MySQL e como instruções
+  `CREATE [UNIQUE] INDEX` de continuação no PostgreSQL e no SQLite, que os runners de migrations e
+  seeders executam em ordem (veja
+  **[Blueprint](/manual/ADI/Databases/SQL/Schema/Blueprint/overview/)**). Fora de um runner,
+  percorra `$Query->split()` em vez de passar uma `Query` com múltiplas instruções ao
+  `$Database->query()`.
 - Uma string carrega uma instrução. Com duas, o PostgreSQL roda as duas, o MySQL recusa a string
   com `1064` e o SQLite roda só a primeira (veja
   **[Uma instrução por query](/manual/ADI/Databases/SQL/Drivers/overview/#uma-instrução-por-query)**):
@@ -127,9 +134,9 @@ tabela de histórico guarda esse nome.
 
 - O `create` monta o resto do nome a partir do seu texto: minúsculas, toda sequência de
   caracteres fora de `a-z` e `0-9` vira `_`, e um resultado vazio vira `migration`. Letras fora do
-  ASCII contam como outros caracteres (`"São Paulo"` → `s_o_paulo`), e por enquanto o texto `0`
-  também vira `migration`. Duas chamadas de `create` que chegam ao mesmo nome no mesmo segundo
-  escrevem o mesmo arquivo: a segunda substitui a primeira.
+  ASCII contam como outros caracteres (`"São Paulo"` → `s_o_paulo`). Duas chamadas de `create` que
+  chegam ao mesmo slug no mesmo segundo recusam sobrescrever o arquivo existente e lançam
+  `InvalidArgumentException` (`Migration already exists: <filename>.`).
 - **Mantenha o nome em até 191 caracteres**, com o timestamp — o `create` escreve 15 antes do seu
   texto. Esse é o tamanho da coluna `migration` da tabela de histórico no PostgreSQL e no MySQL, e
   por enquanto nada o checa: um nome maior faz o PostgreSQL falhar com
@@ -563,12 +570,15 @@ tenha um nome. Lança `InvalidArgumentException` com `Migration file must return
 quando o arquivo retorna qualquer outra coisa.
 
 ```php
-create (string $name): string
+create (string $name, null|string $template = null): string
 ```
 
-Escreve o stub em `<YmdHis>_<slug>.php`, criando a pasta quando ela não existe, e retorna o
-caminho do arquivo. O slug segue [O nome da migration](#o-nome-da-migration); um arquivo com o
-mesmo nome é sobrescrito.
+Escreve o stub padrão — ou uma migration de tabela portável quando `$template` é `'queues'` ou
+`'sessions'` — em `<YmdHis>_<slug>.php`, criando a pasta quando ela não existe, e retorna o
+caminho do arquivo. O slug segue [O nome da migration](#o-nome-da-migration). Lança
+`InvalidArgumentException` em template desconhecido ou quando já existe um arquivo com o mesmo
+timestamp e slug (`Migration already exists: <filename>.`), e `RuntimeException` se a escrita
+falhar. `Runner::create(string $name, null|string $template = null)` repassa ambos os argumentos.
 
 ```php
 resolve (string $file): string

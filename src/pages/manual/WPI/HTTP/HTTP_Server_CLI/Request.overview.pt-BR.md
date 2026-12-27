@@ -159,6 +159,39 @@ $Request->cookies; // Array ( [cookie_name] => cookie_value )
 $Request->Body;
 ```
 
+### Corpos de requisição em streaming (`Body->read()`)
+
+Quando uma rota faz opt-in via `Router::route(..., stream: true)`, o HTTP/2 despacha a
+requisição nos `HEADERS` sem bufferizar o corpo antes. Leia os chunks dentro de `Response::defer()`
+com `$Request->Body->read()`, leia `$Request->Body->trailers` após o EOF (`null`), e configure os
+limites dedicados em `Request\Configs(maxStreamBodySize:, maxStreamIdleTime:, maxStreamWallTime:)`:
+
+```php
+return $Response->defer(function (Response $Response, Request $Request): void {
+   $total = 0;
+   while (($chunk = $Request->Body->read()) !== null) {
+      $total += strlen($chunk);
+   }
+
+   $Response->send("received {$total} bytes");
+});
+```
+
+Em HTTP/1.1, `$Request->Body->read()` dentro de `defer()` retorna o corpo bufferizado como um único
+chunk seguido de `null`, mantendo o handler portável entre os protocolos.
+
+Em uma requisição HTTP/2 em streaming (`$Request->Body->streamed === true`):
+
+- Chamar `$Request->Body->read()` fora de uma Fiber `Response::defer()` ativa lança `LogicException`.
+- Ler acessores bufferizados (`$Request->input`, `$Request->fields`, `$Request->files`,
+  `$Request->Body->raw`, `$Request->raw`, `$Request->input()`, `$Request->receive()` e
+  `$Request->download()`) lança `LogicException` em vez de devolver dados vazios silenciosamente.
+- Falhas de integridade, limite, timeout e reset do cliente lançam `Request\Raw\Body\Failure` com
+  um caso de `Request\Raw\Body\Causes`, nunca retornam `null`.
+
+Veja [HTTP/2 — Streaming de corpos de requisição e respostas full-duplex](/manual/WPI/HTTP/HTTP_Server_CLI/HTTP2/overview/#streaming-de-corpos-de-requisição-e-respostas-full-duplex)
+para exemplos full-duplex, controle de fluxo, comportamento dos middlewares e a Referência completa.
+
 ### Entrada
 
 `input`: Os dados brutos do conteúdo de entrada da requisição.
@@ -677,7 +710,7 @@ $Request->Session; // Session object
 
 Leia e escreva nele pela API de instância — `get()`/`set()`, os bulk `put()`/`forget()`, `pull()`, `has()`/`check()`, `list()`, `flush()` e `regenerate()` logo após uma mudança de privilégio. Todas as assinaturas estão na [Referência](#referência) ao final desta página.
 
-O servidor persiste a sessão por você: uma vez no fim do ciclo síncrono, logo antes de a resposta ser codificada, e — quando a rota deferiu a resposta — de novo quando o trabalho deferred termina — no sucesso, no erro, num handoff para SSE (antes de o wire ser montado) e num handoff para um `defer()` aninhado (no próprio handoff). Um deferral cancelado (o cliente saiu enquanto ele estava estacionado) não ganha ponto de gravação próprio — o servidor não o persiste; o destrutor da própria Session é uma rede de segurança, porém, então uma escrita feita antes de o cliente sair ainda pode chegar ao armazenamento depois, quando o coletor de ciclos recuperar a geração abandonada. Dentro do trabalho deferred, alcance a sessão pelo snapshot — o segundo argumento da closure, o mesmo objeto que `$Response->Request` — como `$Request->Session`; uma sessão tocada pela primeira vez depois do primeiro `wait()` ainda emite o `Set-Cookie` na resposta deferred quando o trabalho retorna normalmente, nunca numa resposta de erro.
+O servidor persiste a sessão por você: uma vez no fim do ciclo síncrono, logo antes de a resposta ser codificada, e — quando a rota deferiu a resposta — de novo quando o trabalho deferred termina — no sucesso, no erro, num handoff para SSE (antes de o wire ser montado) e num handoff para um `defer()` aninhado (no próprio handoff). Depois que os cabeçalhos da resposta são comprometidos (`$Response->open()` em streaming deferral ou `$Response->SSE->open()`), não é mais possível enviar `Set-Cookie`: chamar `regenerate()` ou alterar uma sessão nova (não carregada) via `set()`, `put()`, `delete()`, `pull()`, `forget()` ou `flush()` lança `LogicException` sem mutar os dados da sessão nem criar registro órfão; escritas numa sessão já carregada continuam válidas e são persistidas sincronamente quando o trabalho deferred termina (sem emitir `Set-Cookie`). Um deferral cancelado (o cliente saiu enquanto ele estava estacionado) não ganha ponto de gravação próprio — o servidor não o persiste; o destrutor da própria Session é uma rede de segurança, porém, então uma escrita feita antes de o cliente sair ainda pode chegar ao armazenamento depois, quando o coletor de ciclos recuperar a geração abandonada. Dentro do trabalho deferred, alcance a sessão pelo snapshot — o segundo argumento da closure, o mesmo objeto que `$Response->Request` — como `$Request->Session`; uma sessão tocada pela primeira vez depois do primeiro `wait()` ainda emite o `Set-Cookie` na resposta deferred quando o trabalho retorna normalmente (antes de os cabeçalhos serem comprometidos), nunca numa resposta de erro.
 
 Quando a rota tocou a Session antes do `defer()`, o deferral compartilha esse objeto Session com o request vivo. Se outro request apresentando o mesmo cookie escrever enquanto o deferral ainda está estacionado, o save deferred encontra uma revisão obsoleta e é descartado em vez de sobrescrever silenciosamente a escrita mais nova: a resposta deferred ainda responde, a escrita de Session dela simplesmente se perde, e o cliente mantém o cookie e os dados mais novos — mantenha as escritas de uma sessão de um só lado de um deferral estacionado.
 
@@ -702,9 +735,55 @@ Session::$sameSite = 'Lax';            // or 'Strict'
 
 Quando `Session::$name` fica no padrão `'PHPSID'`, `Session::resolve()` acrescenta um sufixo SHA-256 determinístico de 8 caracteres hexadecimais derivado de `Context::identify()` em projetos montados (`PHPSID_<hash8>`) para que projetos irmãos no mesmo host nunca sobrescrevam o cookie de sessão um do outro. Uma sobrescrita explícita de `Session::$name` é preservada intacta, e processos sem projeto montado mantêm `'PHPSID'`. Renomear ou mover um projeto altera `Context::identify()` e, portanto, rotaciona o nome padrão do cookie.
 
-Com o handler Cache, `Session::$lifetime` também é o TTL de cada registro e precisa ser de pelo menos 1 segundo: um valor menor faz todo save e touch lançar `InvalidArgumentException` em vez de gravar uma sessão que nunca expira.
+Com o handler Cache ou Database, `Session::$lifetime` também é o TTL de cada registro e precisa ser de pelo menos 1 segundo: um valor menor faz todo save (`write()` / `commit()`) lançar `InvalidArgumentException` em vez de gravar uma sessão que nunca expira; `touch()` lança `InvalidArgumentException` no `Cache` e retorna `false` sem lançar exceção no `Database`.
 
 Um valor que você atribui vence. O `php.ini` — `session.gc_maxlifetime`, `session.gc_probability`/`session.gc_divisor` e os parâmetros do cookie — preenche só os statics que ainda estão no padrão declarado, então uma política escrita no boot nunca é substituída quando a primeira sessão inicializa; com um `php.ini` intocado isso faz o cookie ser de sessão do navegador e adota a chance de GC do PHP. `$secure`, `$httpOnly` e `$sameSite` nunca são lidos do `php.ini`. Um static atribuído depois da primeira sessão vale no próximo cookie ou purga.
+
+### Sessões em banco de dados
+
+Para compartilhar sessões entre vários hosts usando o banco SQL existente (PostgreSQL, MySQL 5.7/8.4 ou SQLite), gere a migração portável da tabela `bootgly_sessions` e aponte `Session\Handler` para `Handlers\Database` antes de o servidor subir:
+
+```bash :toolbar="true";
+php bootgly project <name> migrate create --template=sessions
+php bootgly project <name> migrate up
+```
+
+Depois configure o handler no boot (antes do fork dos workers):
+
+```php
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Request\Session;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Request\Session\Handler;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Request\Session\Handlers;
+
+Session::$lifetime = 604800;
+Session::$autoUpdateTimestamp = true;
+
+Handler::$class = Handlers::Database->value;
+Handler::$config = [
+   'driver' => 'pgsql',          // 'pgsql', 'mysql', or 'sqlite'
+   'host' => '127.0.0.1',
+   'port' => 5432,
+   'database' => 'app',
+   'username' => 'app',
+   'password' => getenv('DB_PASS'),
+   'table' => 'bootgly_sessions',
+   'timeout' => 3.0,             // short dedicated timeout (seconds)
+   'touchInterval' => 60,        // throttle touch() writes in SQL (0 disables)
+   // Optional authenticated encryption at rest (choose secret OR secret_path):
+   'secret' => getenv('SESSION_SECRET'), // >= 32 bytes
+];
+```
+
+Você pode passar um array de configuração de banco ou uma instância de `Bootgly\ADI\Databases\SQL\Config` (por exemplo `'config' => $SQLConfig`), nunca a facade `SQL` da aplicação:
+
+- **Conexão primária isolada:** o handler sempre força `replicas: []` e `pool: ['min' => 0, 'max' => 1]`, abrindo sua própria conexão sob demanda no primeiro uso dentro de cada worker (nunca antes do `pcntl_fork()`). Mesmo que todas as conexões do pool `SQL` da aplicação estejam ocupadas em transações abertas, as sessões continuam carregando e salvando normalmente.
+- **IDs em hash, revisões atômicas e selagem opcional:** IDs de sessão brutos nunca são gravados no banco (`id` guarda `hash('sha256', $sessionId)`). Toda atualização e revogação verifica uma `revision` aleatória de 256 bits e a expiração de forma atômica na mesma instrução SQL (`WHERE id = ? AND revision = ? AND expires_at > ?`), garantindo que dois workers salvando o mesmo snapshot tenham exatamente um vencedor e que sessões revogadas ou expiradas nunca voltem à vida. Os payloads são codificados em base64 por padrão (compatíveis com tabelas `latin1` do MySQL 5.7 e bytes binários arbitrários) ou selados com AES-256-GCM vinculado ao ID da sessão e ao contexto do projeto quando `secret` ou `secret_path` é informado.
+- **Expiração deslizante com throttle e contenção de falhas:** `touch()` atualiza `expires_at` apenas quando `updated_at <= now - touchInterval`, sem alterar `revision`. Tanto `touch()` quanto `purge()` capturam erros do banco e retornam `false` em vez de lançar exceção.
+- **Round trip bloqueante:** cada chamada de sessão no banco bloqueia o event loop do worker por um round trip curto contra o banco primário (limitado por `timeout`, padrão `3.0` s). Uma variante assíncrona/awaiting do handler de sessão está planejada para um release minor futuro.
+
+### Regras de payload
+
+Payloads de sessão aceitam apenas escalares (`int`, `float`, `string`, `bool`), `null` e arrays — até profundidade `64` e `10 000` nós, sem ciclos ou referências compartilhadas. `save()` valida o payload antes de gravar e lança `InvalidArgumentException` se houver objeto, enum, resource, grafo de referências ou estrutura acima dos limites, preservando o registro persistido anterior intacto. Chaves raiz numéricas em string (como `$Session->set('123', 2)`) fazem round-trip intactas nos handlers File, Cache e Database.
 
 <span id="request-validation"></span>
 
@@ -914,7 +993,7 @@ Armazena um valor e marca a sessão como suja para a próxima gravação.
 public function put (array|string $key, mixed $value = null): void
 ```
 
-Armazenamento em lote. Um `array<string, mixed>` mescla todos os pares numa só chamada; uma chave `string` delega para `set()` com `$value`.
+Armazenamento em lote. Um `array<array-key, mixed>` mescla todos os pares numa só chamada; uma chave `string` delega para `set()` com `$value`.
 
 ```php
 public function pull (string $name, mixed $default = null): mixed
@@ -932,7 +1011,7 @@ Remove uma chave.
 public function forget (array|string $name): void
 ```
 
-Remoção em lote. Um `array<int, string>` apaga todas as chaves listadas numa só chamada; um escalar delega para `delete()`.
+Remoção em lote. Um `array<int, array-key>` apaga todas as chaves listadas numa só chamada; uma chave `string` delega para `delete()`.
 
 ```php
 public function has (string $name): bool
@@ -950,7 +1029,7 @@ public function check (string $name): bool
 public function list (): array
 ```
 
-Devolve todo o payload como um `array<string, mixed>`.
+Devolve todo o payload como um `array<array-key, mixed>`.
 
 ```php
 public function flush (): void
@@ -968,10 +1047,81 @@ Rotaciona o ID da sessão — chame-o imediatamente após autenticar um usuário
 public function save (): void
 ```
 
-Persiste a sessão pelo handler configurado, ou destrói o registro quando `flush()` a esvaziou. O servidor já o chama em todos os pontos de gravação do ciclo do request, então um handler raramente precisa; ele retorna de imediato quando nada mudou ou quando não há handler configurado.
+Persiste a sessão pelo handler configurado, ou destrói o registro quando `flush()` a esvaziou. Valida que o payload contém apenas escalares, `null` e arrays dentro dos limites de profundidade (`64`) e nós (`10 000`) sem referências compartilhadas ou cíclicas, lançando `InvalidArgumentException` antes de gravar caso contrário. O servidor já o chama em todos os pontos de gravação do ciclo do request, então um handler raramente precisa; ele retorna de imediato quando nada mudou ou quando não há handler configurado.
 
 ```php
 public static function resolve (): string
 ```
 
 Resolve o nome ativo do cookie de sessão. Retorna `PHPSID_<hash8>` (os 8 primeiros caracteres hexadecimais de `hash('sha256', Context::identify())`) quando um projeto está montado e `Session::$name` continua sendo `'PHPSID'`, preservando sobrescritas explícitas de `Session::$name` e retornando `'PHPSID'` fora de projeto.
+
+### Handler de sessão em banco de dados
+
+`Bootgly\WPI\Nodes\HTTP_Server_CLI\Request\Session\Handlers\Database` implementa `Bootgly\WPI\Nodes\HTTP_Server_CLI\Request\Session\Committing` e é registrado em `Bootgly\WPI\Nodes\HTTP_Server_CLI\Request\Session\Handlers::Database`.
+
+```php
+public function __construct (array|SQLConfig $config = [])
+```
+
+Aceita um array de configuração de banco ou uma instância de `ADI\Databases\SQL\Config` (nunca uma facade `SQL`). Chaves desconhecidas, drivers não suportados (fora `pgsql`, `mysql` ou `sqlite`), identificadores `[schema.]table` inválidos, timeouts não positivos/não finitos, `touchInterval` negativo ou informar `secret` e `secret_path` juntos lançam `InvalidArgumentException`. Propriedades somente leitura expostas após a construção: `$table`, `$touchInterval`, `$timeout` e `$Clock`.
+
+| Opção | Padrão | Descrição |
+|-------|--------|-----------|
+| `config` | `null` | Instância base de `Bootgly\ADI\Databases\SQL\Config` (chaves explícitas sobrescrevem; `replicas` e `pool` são sempre substituídos) |
+| `driver` | `'pgsql'` | Dialeto primário: `'pgsql'`, `'mysql'` ou `'sqlite'` |
+| `host`, `port`, `database`, `username`, `password`, `secure`, `statements`, `parameters`, `routing`, `migrations`, `datetime` | Padrões do driver | Opções primárias de `SQL\Config` (credenciais mascaradas em dumps de debug e stack traces) |
+| `replicas`, `pool` | Forçado | Aceitos para permitir repassar um array de config existente diretamente, mas sempre forçados para `replicas: []` e `pool: ['min' => 0, 'max' => 1]` |
+| `table` | `'bootgly_sessions'` | Tabela (ou `schema.table`) compatível com o template de migração `sessions` |
+| `timeout` | `3.0` | Timeout dedicado para consultas no primário em segundos (deve ser positivo e finito; quando `config` é informado sem `timeout` explícito, limitado a `min($Base->timeout, 3.0)`) |
+| `touchInterval` | `60` | Intervalo mínimo em segundos entre atualizações de `touch()` no SQL (`0` atualiza em toda chamada) |
+| `secret` | `null` | Segredo explícito de selagem (>= 32 bytes) para AES-256-GCM em repouso; mutuamente exclusivo com `secret_path` |
+| `secret_path` | `null` | Caminho de arquivo de chave exclusivo do dono (`0600`) criado/importado com segurança (symlinks e diretórios ancestrais graváveis por grupo/outros são recusados); mutuamente exclusivo com `secret` |
+| `clock` | `new Clock` | Instância opcional de `Bootgly\ABI\Clock` ou `Closure` para tempo determinístico em testes |
+
+```php
+public function fetch (string $sessionId, null|string &$revision = null): string|false
+```
+
+Lê um registro de sessão não expirado por `hash('sha256', $sessionId)`, decodifica base64 (ou autentica e descriptografa o envelope AES-256-GCM quando a selagem está ativa), atribui a revisão hexadecimal de 64 caracteres a `$revision` em caso de acerto e retorna `false` em ausência, expiração ou corrupção/adulteração.
+
+```php
+public function commit (string $sessionId, string $sessionData, null|string &$revision): bool
+```
+
+Cria atomicamente um registro quando `$revision === null` (somente se ausente ou expirado) ou atualiza um registro vivo cujo `$revision` confere (`WHERE id = ? AND revision = ? AND expires_at > ?`), rotacionando `$revision` para um novo token hexadecimal de 256 bits no sucesso e retornando `false` em conflito, expiração ou revogação.
+
+```php
+public function revoke (string $sessionId, string $revision): bool
+```
+
+Remove atomicamente um registro vivo cujo `id` e `$revision` conferem, retornando `true` somente quando aquele snapshot exato foi revogado.
+
+```php
+public function read (string $sessionId): string|false
+```
+
+Delega para `fetch()` sem retornar a revisão.
+
+```php
+public function write (string $sessionId, string $sessionData): bool
+```
+
+Executa upsert incondicional de um registro de sessão com nova revisão e TTL (`Session::$lifetime >= 1`).
+
+```php
+public function touch (string $sessionId): bool
+```
+
+Estende `expires_at` (e `updated_at`) de um registro vivo quando `updated_at <= now - $touchInterval`, sem alterar `revision` nem reviver registros expirados ou revogados. Captura falhas e retorna `false` em vez de lançar exceção.
+
+```php
+public function destroy (string $sessionId): bool
+```
+
+Remove o registro de sessão pelo ID em hash, retornando `true` mesmo quando ausente.
+
+```php
+public function purge (int $maxLifetime): bool
+```
+
+Remove registros expirados (`expires_at <= now`). Captura falhas e retorna `false` em vez de lançar exceção.

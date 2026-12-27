@@ -308,6 +308,16 @@ public array $Posts = [];
   `'Posts'`, never as `'posts'`. An empty name throws `ORM relation name cannot be empty.`
 - `lazy`: `true` puts a lazy wrapper in the property at hydration, which loads the relation on first
   access (see **[ORM Repository Relations](/manual/ADI/Databases/SQL/Repository/Relations/overview/)**).
+- `order`: an associative array mapping column or target-property names to an `Orders` case (or a
+  `[Orders, Nulls]` pair) to compile an `ORDER BY` clause into the relation's batch query — across
+  eager, deferred, explicit and lazy loads. Target-table-qualified names such as
+  `'posts.publishedAt'` resolve mapped properties in both direct and `BelongsToMany` relations;
+  in `BelongsToMany`, unqualified names are qualified with the target table (avoiding ambiguity
+  with the pivot) while a pivot-qualified name such as `'memberships.position'` orders by a pivot
+  column. Any name that is neither a mapped property/column of the target nor a pivot column throws
+  `ORM property is not mapped: <name>` on every engine. Omitting `order` compiles no `ORDER BY`. An
+  empty column key throws `ORM relation order column must be a non-empty string.`, and any other
+  spec value throws `ORM relation order must map column names to Orders or [Orders, Nulls].`
 
 An empty `local` or `foreign` throws `ORM relation keys cannot be empty.` With the entities at the
 top of the page, the relations load by name:
@@ -465,13 +475,17 @@ __construct (
    null|string $pivotLocal = null,
    null|string $pivotForeign = null,
    null|string $name = null,
-   bool $lazy = false
+   bool $lazy = false,
+   array $order = []
 )
 ```
 
 Maps one relation property. Throws `InvalidArgumentException` with
-`ORM relation keys cannot be empty.` for an empty `$local` or `$foreign`, and with
-`ORM relation name cannot be empty.` for an empty `$name`.
+`ORM relation keys cannot be empty.` for an empty `$local` or `$foreign`, with
+`ORM relation name cannot be empty.` for an empty `$name`, with
+`ORM relation order column must be a non-empty string.` for a blank or non-string `$order` key,
+and with `ORM relation order must map column names to Orders or [Orders, Nulls].` for an invalid
+`$order` entry.
 
 ```php
 public private(set) Relations $Type
@@ -526,6 +540,13 @@ public private(set) bool $lazy
 ```
 
 Whether hydration installs a lazy wrapper instead of leaving the relation to `load()`.
+
+```php
+public private(set) array $order = []
+```
+
+Normalized ordering clauses keyed by column or property name, each shaped as
+`['order' => Orders, 'nulls' => null|Nulls]`, or `[]` when unordered.
 
 ### Relations
 

@@ -347,9 +347,25 @@ Bootgly resolves these classes through a dedicated autoloader anchored on the **
 A project path may **not** start with a reserved platform namespace root — those would shadow the framework and platform namespaces the autoloader owns:
 
 - `Bootgly`, `Console`, `Web` — the framework and current platforms.
-- `Data`, `Graphics`, `Embedded`, `Mobile` — reserved for future platforms.
+- `AI`, `Data`, `Desktop`, `Embedded`, `Graphics`, `Mobile` — reserved for future platforms.
 
 `php bootgly projects create Web` (also `Web/App`, `console`, `MOBILE`, …) is rejected with a clear message — pick a distinct name like `Website` or `MyWeb`.
+
+`AI` and `Desktop` are reserved since v1.6.0. A project that already had one of these names keeps running, and `bootgly projects list` points it out. Creating or importing one under that name is refused, in a deploy script too.
+
+#### Renaming a project
+
+From `Desktop` to `Office`, for example:
+
+1. If you installed it with `startup`, remove the service first, or it starts the project again: `sudo php bootgly project Desktop unstartup`.
+2. Stop it, if it is still running: `php bootgly project Desktop stop`.
+3. If its queues are in Redis, empty each one, since jobs left there stay under the old name: `php bootgly project Desktop queue run <queue> --stop-when-empty`. This leaves delayed jobs that are not due yet: run it again once they are.
+4. Rename the folder `projects/Desktop` to `projects/Office`, and its signature file to `Office.Project.php`. For a nested project such as `Desktop/App`, rename only the first folder.
+5. Replace `Desktop\` with `Office\` in its files: `namespace` and `use` lines, class names written in full, and its `composer.json` if it has one (then run `composer dump-autoload` in the project folder).
+6. Change its key in `projects/Bootgly.projects.php`, then check it with `php bootgly projects list`.
+7. Start it under the new name, or run `startup` again if it was a service.
+
+Keys, cookies and secrets derived from the project change with its name, so users sign in again.
 
 ## Importing projects
 

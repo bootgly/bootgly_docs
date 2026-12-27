@@ -183,8 +183,10 @@ cold start.
   `php -d … bootgly project <name> start`, and those the global `bootgly` command adds for OPcache and
   the JIT. A value set there wins over `php.ini`, so a new one needs a `restart`, which takes the options
   of the command you run it with. The reload that brings v1.5.6 to a server launched by an earlier
-  release still loses them: `restart` that server instead. Where PHP cannot read `/proc` — macOS, or an
-  `open_basedir` that leaves it out —, no reload keeps them; set them in `php.ini` there.
+  release still loses them: `restart` that server instead. Where PHP cannot read `/proc` — macOS,
+  or an `open_basedir` that leaves `/proc` out —, Bootgly falls back once at start to
+  `ps -ww -o args= -p <PID>` as long as no option value holds a space; when `ps` is unavailable or
+  an option holds a space, set those options in `php.ini`.
 - **Production OPcache.** Reload re-executes into a new process, which normally re-reads files
   from disk. If you run OPcache with `opcache.validate_timestamps=0` (common in production),
   the new process may still serve cached bytecode — reset OPcache on deploy, or keep timestamp
@@ -207,6 +209,18 @@ reload
 
 The interactive-mode command (available under `start -i`). Signals the master of the current
 server to reload — identical behavior to `project <name> reload`.
+
+```php
+\Bootgly\WPI\Interfaces\TCP_Server_CLI::$stopTimeout = 5;
+```
+
+Seconds each worker is given to finish its in-flight requests on `SIGTERM` (whether sent to the
+master alone, as `docker stop` does, or to the whole process group, as `systemctl stop` with
+`KillMode=control-group` does). Listeners close at once so new connections are refused immediately;
+idle connections are shed using the same drain as `reload`, and remaining workers are force-stopped
+once the budget expires (leaving headroom below `docker stop`'s 10-second `SIGKILL` limit). A
+second `SIGTERM` or a `SIGINT` cuts the drain short immediately; setting `0` restores an immediate
+stop. Applies to the HTTP, WebSocket and raw TCP servers.
 
 ```php
 \Bootgly\WPI\Interfaces\TCP_Server_CLI::$drainTimeout = 30;

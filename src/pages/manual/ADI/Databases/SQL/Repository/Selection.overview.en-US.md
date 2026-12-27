@@ -247,15 +247,10 @@ array_column($Mapped->entities, 'name'); // ['Linus', 'Alan']
 
 `limit($count, $offset)` sets how many rows to read and how many to skip first; `skip($offset)`
 sets only the offset. Order the rows before you slice them: without `ORDER BY`, the engine returns
-them in any order. A negative count or offset throws
-`SQL limit and offset must be non-negative integers.` from `fetch()`; for now, a negative `skip()`
-without a `limit()` is dropped without an error. `paginate()` replaces both with the slice of the
-page it reads.
-
-> [!WARNING]
-> For now, `limit($count)` also resets the offset to 0, so a `skip()` called before it is lost:
-> `->skip(2)->limit(2)` reads the first two rows, without an error. Call `skip()` after `limit()`,
-> or pass both to `limit(2, 2)`.
+them in any order. A negative number throws `InvalidArgumentException` from `fetch()`:
+`SQL limit and offset must be non-negative integers.` with a `limit()`, and
+`SQL offset must be a non-negative integer.` with a `skip()` alone. `limit($count)` keeps the offset
+of an earlier `skip()`. `paginate()` replaces both with the slice of the page it reads.
 
 ## Lock rows
 
@@ -287,8 +282,8 @@ transaction can change or lock Grace's row, so nobody changes it between the rea
 inside a transaction, as above — outside one, each statement commits on its own and its lock ends
 with it — and put the work in a `try`, as
 **[Commit or roll back](/guide/database-transactions/overview/#commit-or-roll-back)** does. SQLite
-has no row locks and rejects the statement with `Unable to prepare statement: near "FOR": syntax error`,
-so code that also runs there skips `lock()`. See
+has no row locks: `fetch()` throws `InvalidArgumentException` with
+`SQL dialect does not support row locks.` there, so code that also runs on it skips `lock()`. See
 **[Row locks](/manual/ADI/Databases/SQL/Builder/Reading/overview/#row-locks)** and
 **[Inside a transaction](/manual/ADI/Databases/SQL/Repository/overview/#inside-a-transaction)**.
 
@@ -444,11 +439,10 @@ order (Orders $Order, BackedEnum|Stringable $Column, null|Nulls $Nulls = null): 
 Appends one `ORDER BY` term, with `NULL` placed by `$Nulls` when given.
 
 ```php
-limit (int $count, int $offset = 0): static
+limit (int $count, null|int $offset = null): static
 ```
 
-Sets the row count and the offset. For now it always sets the offset, so a one-argument call resets
-an earlier `skip()` to 0.
+Sets the row count, and the offset when you give one; without it, the offset `skip()` set stays.
 
 ```php
 skip (int $offset): static
@@ -458,11 +452,13 @@ Sets the offset only. Without a `limit()`, PostgreSQL writes `OFFSET` alone, and
 the row count each of them reads as "no limit".
 
 ```php
-lock (Locks $Lock): static
+lock (Locks $Lock, null|Waits $Wait = null): static
 ```
 
-Adds `FOR UPDATE` or `FOR SHARE` to the statement. Not checked against the dialect: SQLite rejects
-the statement when it runs.
+Locks the rows as the builder's
+**[`lock()`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#row-locks)** does, waiting for a row
+another transaction holds unless `$Wait` says otherwise. Checked against the dialect when the
+statement compiles.
 
 ```php
 load (string ...$relations): static

@@ -587,7 +587,7 @@ operação, e o `wait()` a relança como uma `RuntimeException`.
 
 | Mensagem | Quando |
 | --- | --- |
-| `Database pool has no capacity for the operation.` | O `wait()` recebeu uma operação estacionada em `pending` |
+| `Database pool has no capacity for the operation.` | O `wait()` ou o `refuse()` recebeu uma operação estacionada em `pending` |
 | `Database operation timed out after <timeout> seconds.` | O prazo da operação passou |
 | `Database operation lost the connection it was pinned to.` | A conexão de uma operação presa a ela sumiu |
 | `Database operation was withdrawn: its caller stopped waiting.` | `withdraw()` numa operação não terminada |
@@ -645,8 +645,31 @@ driver pede, no máximo um segundo por vez e nunca além do deadline da readines
 `RuntimeException` com o `error` da operação quando ela falha, recusa uma operação estacionada em
 `pending` (`Database pool has no capacity for the operation.`), e lança
 `Database operation did not provide readiness.` ou `Database operation readiness wait failed.`
-quando não consegue esperar. Uma espera interrompida por um sinal é repetida. Uma operação que
+quando não consegue esperar. Uma espera interrompida por um sinal é repetida. Atrás da requisição
+escrita pela metade de outra operação (`Driver::$Writer`), em que o socket tem espaço mas não para esta,
+ele olha de novo a cada milissegundo. Uma operação que
 pertence a outro pool é aguardada nele. As fachadas o chamam a partir de `await()`.
+
+```php
+block (array $Operations): void
+```
+
+Executa uma passagem síncrona de espera por prontidão sobre um grupo de operações
+(`array<int|string,Operation>`), podendo abranger o pool primário e réplicas. Coleta o socket de
+leitura/escrita e o menor prazo de cada operação, retorna imediatamente quando alguma operação já
+saiu de `Pending` (ou mudou de pool/tentativa pelo `retry()` de um listener), recusa operações
+estacionadas que não têm irmã ativa no grupo nem vaga remanescente (`vacancy`) voltando antes do
+prazo, e nos demais casos dorme uma vez em `stream_select()` (no máximo um segundo por vez, ou um
+milissegundo atrás de um `Driver::$Writer` escrito pela metade). Desde a 1.6.0.
+
+```php
+refuse (Operation $Operation): Operation
+```
+
+Recusa uma operação estacionada por falta de capacidade sem bloquear: tira-a de `pending`, falha-a
+com `Database pool has no capacity for the operation.` e a entrega ao pool de fallback dela quando
+há um, sem aguardar naquele pool. Delega ao pool dono da operação quando chamado em outro; uma
+operação terminada ou fora de `pending` fica intocada. Desde a 1.6.0.
 
 ```php
 cancel (Operation $Operation): Operation
@@ -734,6 +757,14 @@ public bool $healthy { get; }
 
 `true` a menos que haja uma janela de retry aberta: `retry` é `0.0` ou já ficou no passado. A
 fachada SQL roteia leituras só para réplicas saudáveis.
+
+```php
+public float $vacancy { get; }
+```
+
+Quando volta a próxima vaga segurada por um statement retirado, como um valor de `microtime(true)`, ou
+`0.0` quando nenhuma está segurada (veja [Operações retiradas](#operações-retiradas)). É a única
+capacidade que volta só pelo tempo; toda outra vaga espera pela operação dela. Desde a 1.6.0.
 
 ```php
 public private(set) int $failures

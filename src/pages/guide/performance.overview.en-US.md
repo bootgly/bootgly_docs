@@ -82,7 +82,7 @@ starts and, for the JIT, on the PHP version:
 | How Bootgly starts | OPcache | JIT on PHP 8.5 | JIT on PHP 8.6 or later |
 |---|---|---|---|
 | The global `bootgly` command | on | off | on (`opcache.jit=1054`) |
-| The Docker images, which carry PHP 8.5 | on | off | — |
+| The Docker images, which carry PHP 8.6 since v1.6.0 | on | off | on (`opcache.jit=1054`) |
 | `php bootgly …` | your `php.ini` | your `php.ini` | your `php.ini` |
 
 This is the rule since v1.5.6. The global command is a copy: run `php bootgly setup` again to update
@@ -144,10 +144,10 @@ opcache.jit_buffer_size=128M
 
 128M is the most PHP takes on arm64: past it, the JIT stays off there and every command prints a warning.
 
-The images do not read `BOOTGLY_JIT`. There, mount an ini file that is loaded last:
+The images do not read `BOOTGLY_JIT`. To turn the JIT off there, mount an ini file that is loaded last:
 
 ```bash
-echo 'opcache.jit=1054' > jit.ini
+echo 'opcache.jit=disable' > jit.ini
 docker run --rm -it -v "$PWD/jit.ini:/usr/local/etc/php/conf.d/zzz-jit.ini:ro" bootgly/bootgly.kit:<version>
 ```
 

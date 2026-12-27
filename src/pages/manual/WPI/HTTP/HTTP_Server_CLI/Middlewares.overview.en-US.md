@@ -406,7 +406,7 @@ Requests without `Content-Encoding` pass straight to `$next` at zero inflation c
 
 > **`HEAD`, `identity`, and `maxRatio`.** A `HEAD` request with an empty body and a valid allowed `Content-Encoding` strips `Content-Encoding` and continues (unsupported codings still answer `415`, and non-empty `HEAD` bodies are validated normally). `identity` is always accepted as a pass-through regardless of `$encodings` (counted toward `maxLayers`); passing `encodings: ['identity']` disables all compression codings. `maxRatio` defaults to `null` so legitimate sparse or highly repetitive JSON/CSV payloads are not rejected unexpectedly; set it explicitly when your endpoint wants a ratio ceiling on top of `maxSize`.
 
-**Phase:** Pre-processing — inflates compressed request bodies before downstream middlewares (`BodyParser`, `Validator`) and handlers read `$Request->input()` or `$Request->fields`. Works across HTTP/1.1 (buffered and chunked), HTTP/2, and deferred request snapshots.
+**Phase:** Pre-processing — inflates compressed request bodies before downstream middlewares (`BodyParser`, `Validator`) and handlers read `$Request->input()` or `$Request->fields`. Works across HTTP/1.1 (buffered and chunked), HTTP/2, and deferred request snapshots. On opt-in streamed HTTP/2 requests (`Router::route(..., stream: true)`), `Decompression` throws a `LogicException` naming the middleware instead of silently skipping decompression.
 
 ---
 
@@ -455,7 +455,7 @@ new RateLimit(
 
 Set `trustForwarded: true` **only** when the server sits behind a genuinely trusted proxy and you want per-real-client buckets — it makes the limiter key on `$Request->address` (the proxy-resolved client IP). Combine it with a correctly configured `TrustedProxy` so that address is itself trustworthy.
 
-**IPv6 aggregation.** A single client is routinely allocated a whole `/64`, giving 2⁶⁴ distinct `/128` addresses. Keying on the full address would let such a client mint a fresh bucket per request, so IPv6 keys are masked to `ipv6Prefix` (default `/64`) — every address in the same `/64` shares one counter. IPv4 keys are used in full. Lower the prefix (e.g. `/56`, `/48`) to aggregate even more aggressively.
+**IPv6 aggregation.** A single client is routinely allocated a whole `/64`, giving 2⁶⁴ distinct `/128` addresses. Keying on the full address would let such a client mint a fresh bucket per request, so IPv6 keys are masked to `ipv6Prefix` (default `/64`) — every address in the same `/64` shares one counter. IPv4 keys are used in full, and an IPv4-mapped address (`::ffff:192.0.2.1`) counts as the IPv4 address it is. Lower the prefix (e.g. `/56`, `/48`) to aggregate even more aggressively.
 
 **Algorithm.** `Algorithms::Sliding` (default) is a weighted sliding window: it blends the current and previous windows by how much of the previous window is still in view, so a client cannot send `2 × limit` by bursting across a window boundary. `Algorithms::Fixed` is the cheaper classic counter (one key, resets on TTL) if you do not need boundary smoothing.
 
@@ -502,6 +502,28 @@ new RateLimit(
 );
 ```
 
+**Key from a route parameter.** To limit each tenant, order or document of a route, read the parameter from the Router. It works in the **route's own** `middlewares`: the route is already matched when they run. In a global middleware the route is not matched yet, and the parameter may still be the one of the **previous request**: never use this recipe there, or one tenant pays for another.
+
+```php
+yield $Router->route('/tenants/:tenant/reports', $handler, GET, middlewares: [
+   new RateLimit(
+      limit: 100,
+      window: 60,
+      scope: 'tenant-reports',
+      key: static function (object $Request) use ($Router): null|string {
+         $tenant = (string) $Router->Route->Params->tenant;
+
+         // The value comes from the URL: accept only what a tenant ID can be
+         return preg_match('/^[a-z0-9-]{1,40}$/', $tenant) === 1
+            ? "tenant:{$tenant}"
+            : null;
+      }
+   )
+]);
+```
+
+The parameter is chosen by the client: a limit per tenant protects the tenant, not the server from one client that walks over many tenants. Keep a limit per IP beside it.
+
 **Single-host default vs. multi-host fleets.** Without an explicit `Cache`, `RateLimit` builds a `shared` System V shared-memory cache. That store coordinates **every forked worker on the same host**, but is **single-host only**: behind a load balancer or across multiple servers, each host counts independently — multiplying effective limits by the number of hosts. For multi-host fleets, inject a shared Redis `Cache` with the same explicit `scope` and `prefix`:
 
 ```php
@@ -517,13 +539,13 @@ $Redis = new Cache([
 new RateLimit(limit: 60, window: 60, scope: 'public-api', Cache: $Redis);
 ```
 
-**Per-project isolation & fail-fast startup.** Register and construct `RateLimit` at **server boot** (before forking workers) — never lazily inside per-request worker route closures. When a project is mounted (`Project::mount()`), the default `shared` store automatically derives a distinct SysV segment per project, project-local storage root (`projects/<Name>/storage/`), and effective UID (`Bootgly\ABI\Context::identify()`), and qualifies both its default cache prefix (`<scope>:ratelimit:`) and policy scope hash through `Context::qualify()`. Multiple projects and distinct Linux runtime users in one kit therefore never collide on SysV segments or quota buckets. On construction with the default `shared` store, non-root processes verify the SysV store eagerly via `probe()` so missing extensions (`ext-sysvshm`, `ext-sysvsem`), SysV ownership/permission/attach mismatches, or exhausted segment capacity throw `RuntimeException` at startup instead of surfacing as HTTP `500` on the first live request; for root-launched servers (a root master registering global middlewares before `fork()` and privilege drop), the constructor checks `ext-sysvshm`/`ext-sysvsem` immediately while deferring SysV attach and probing to `RateLimit::verify()`, which `HTTP_Server_CLI` invokes automatically after worker demotion (or directly at startup when `user: null`) before serving live traffic. Call `$RateLimit->probe()` explicitly during startup whenever you inject a custom `shared` store.
+**Per-project isolation & fail-fast startup.** Register and construct `RateLimit` at **server boot** (before forking workers) — never lazily inside per-request worker route closures. When a project is mounted (`Project::mount()`), the default `shared` store automatically derives a distinct SysV segment per project, project-local storage root (`projects/<Name>/storage/`), and effective UID (`Bootgly\ABI\Context::identify()`), and qualifies both its default cache prefix (`<scope>:ratelimit:`) and policy scope hash through `Context::qualify()`. Multiple projects and distinct Linux runtime users in one kit therefore never collide on SysV segments or quota buckets. On construction with the default `shared` store, non-root processes verify the SysV store eagerly via `probe()` so missing extensions (`ext-shmop`, `ext-sysvsem`), SysV ownership/permission/attach mismatches, or exhausted segment capacity throw `RuntimeException` at startup instead of surfacing as HTTP `500` on the first live request; for root-launched servers (a root master registering global middlewares before `fork()` and privilege drop), the constructor checks `ext-shmop`/`ext-sysvsem` immediately while deferring SysV attach and probing to `RateLimit::verify()`, which `HTTP_Server_CLI` invokes automatically after worker demotion (or directly at startup when `user: null`) before serving live traffic. Call `$RateLimit->probe()` explicitly during startup whenever you inject a custom `shared` store.
 
 > [!NOTE]
 > **Namespace migration.** Upgrading from legacy counters without policy scopes starts fresh counters once. During a mixed-version rolling deployment, old and new workers do not share one quota; drain the old workers or otherwise account for that temporary split. After the migration, use explicit scopes wherever quota continuity must survive source movement or rolling releases.
 
 > [!WARNING]
-> **Shared-memory capacity.** The default Shared backend has fixed capacity. Expired records stop counting, but their segment space is not automatically reclaimed until an explicit `$Cache->purge()`; `clear()` or segment removal also reclaims space but resets every live entry sharing that segment. Sliding windows and changing principals create new records over time, and a custom `key` resolver can accelerate growth. Policy-scope hashing does not bound the custom principal key stored beside it. Never return unbounded, unauthenticated attacker-controlled values directly: bound both input length and cardinality and prefer stable authenticated identifiers. Hashing the principal yourself limits each entry's key size, but not the number of entries. For long-lived Shared deployments, manage an injected cache and arrange periodic purge outside the request hot path, or choose a backend whose reclamation and operational trade-offs fit the workload. Capacity exhaustion can surface as HTTP `500` responses. See [Cache](/guide/cache/overview/) for backend behavior.
+> **Shared-memory capacity.** The default Shared backend has fixed capacity. A new counter that does not fit reclaims expired records first; when the segment is full of **live** counters it is refused, and the request fails. Sliding windows and changing principals create new records over time, and a custom `key` resolver can accelerate growth. Policy-scope hashing does not bound the custom principal key stored beside it. Never return unbounded, unauthenticated attacker-controlled values directly: bound both input length and cardinality and prefer stable authenticated identifiers. Hashing the principal yourself limits each entry's key size, but not the number of entries. For long-lived Shared deployments, size an injected cache for the principals you expect in two windows, or choose a backend whose reclamation and operational trade-offs fit the workload. Capacity exhaustion can surface as HTTP `500` responses. See [Cache](/guide/cache/overview/) for backend behavior.
 
 > [!NOTE]
 > **Redis backend.** On a Redis cache each window counter is created together with its expiry in one `EVAL` script, and Redis checks every command inside it against the ACL: the Redis user needs `EVAL` plus `SET`, `INCRBY` and `GET` (and `TTL`), for example `+eval +set +incrby +get +ttl` or `+@scripting +@string`. A denied or renamed `EVAL` surfaces as HTTP `500`, never as a counter that stops expiring. A window key that an earlier version already left without expiry is not repaired by the upgrade: delete the `<prefix>v2:*` keys whose `TTL` is `-1` once.
@@ -567,7 +589,7 @@ new BodyParser(
 );
 ```
 
-The default, `1_048_576` bytes, is 1 MiB. In front of a `Validator` on `Sources::Files`, it caps the whole multipart body, so give it a `maxSize` above the largest file the rules accept, plus room for the boundaries and part headers — see the upload route in [Request Validation](/manual/WPI/HTTP/HTTP_Server_CLI/Request/overview/#end-to-end-example).
+The default, `1_048_576` bytes, is 1 MiB. On opt-in streamed HTTP/2 requests (`Router::route(..., stream: true)`), `BodyParser` checks `Content-Length` immediately and tightens the pull reader's cap via `$Request->Body->limit($this->maxSize)` so oversized bodies fail with `413` as chunks arrive without buffering them. In front of a `Validator` on `Sources::Files`, it caps the whole multipart body, so give it a `maxSize` above the largest file the rules accept, plus room for the boundaries and part headers — see the upload route in [Request Validation](/manual/WPI/HTTP/HTTP_Server_CLI/Request/overview/#end-to-end-example).
 
 **Phase:** Pre-processing — validates the body size before the handler processes it.
 
@@ -612,7 +634,7 @@ $masked = CSRF::mask($Request->Session->get('_csrf_token'));
 
 > An app that renders *its own* secret (an API key, a session value) alongside reflected request input in a compressed response should still avoid compressing that response — masking only covers the framework's CSRF token.
 
-**Phase:** Pre-processing — generates and validates the token before the handler runs.
+**Phase:** Pre-processing — generates and validates the token before the handler runs. On opt-in streamed HTTP/2 requests (`Router::route(..., stream: true)`), `CSRF` throws a `LogicException` naming the middleware because streamed bodies cannot be buffered to read form fields.
 
 ---
 
@@ -652,7 +674,7 @@ Since 1.2.0 a rule key is a path: a dot separates segments (see [Keys with dots]
 
 See the [Request Validation](/manual/WPI/HTTP/HTTP_Server_CLI/Request/overview/#request-validation) section for end-to-end examples. The rules are ADI objects: every built-in rule is on [Validators](/manual/ADI/Validators/overview/), how a set of rules runs — blank values, implicit rules, messages — on [Validation](/manual/ADI/Validation/overview/), and how to write a rule of your own in [Write a custom rule](/manual/ADI/Validation/overview/#write-a-custom-rule).
 
-**Phase:** Pre-processing — validates input before the handler runs.
+**Phase:** Pre-processing — validates input before the handler runs. On opt-in streamed HTTP/2 requests (`Router::route(..., stream: true)`), `Validator` with `Sources::Fields` or `Sources::Files` throws a `LogicException` naming the middleware; `Sources::Headers`, `Sources::Queries`, and `Sources::Cookies` continue to work normally.
 
 ---
 
@@ -682,11 +704,22 @@ Adds security headers to protect against common web vulnerabilities (XSS, clickj
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\SecureHeaders;
 
 new SecureHeaders(
-   contentSecurityPolicy: "default-src 'self'",  // CSP directive (default: "default-src 'self'")
-   hsts: true,                                    // Enable HSTS (default: true)
-   hstsMaxAge: 31536000                           // HSTS max-age in seconds (default: 31536000)
+   contentSecurityPolicy: "default-src 'self'",                       // CSP directive (default: "default-src 'self'")
+   hsts: true,                                                        // Enable HSTS (default: true)
+   hstsMaxAge: 31536000,                                              // HSTS max-age in seconds (default: 31536000)
+   permissionsPolicy: 'camera=(), microphone=(), geolocation=()'      // Permissions-Policy directive (default deny-all)
 );
 ```
+
+When you need to allow a specific browser capability (such as fullscreen or camera on your own origin), pass `permissionsPolicy` explicitly:
+
+```php
+new SecureHeaders(
+   permissionsPolicy: 'camera=(self), microphone=(), geolocation=(), fullscreen=(self)'
+);
+```
+
+Omitting `permissionsPolicy` emits the deny-all default (`camera=(), microphone=(), geolocation=()`). The value must consist of visible ASCII characters (`0x21`–`0x7E`) with optional internal spaces or horizontal tabs and no leading or trailing whitespace; empty, padded, non-ASCII (`obs-text`), CR/LF, NUL, or other control characters are refused at construction with `InvalidArgumentException`.
 
 **Phase:** Post-processing — appends security headers to the response. It implements [`Sealing`](#sealing-deferred-responses), so a deferred answer — the work's, an error boundary's or the Catcher's, including the answers of `Authentication` with `deferred: true` — carries them too.
 
@@ -853,7 +886,7 @@ Canonical deduplicated allowlist of content codings (`['gzip', 'deflate']` by de
 public function __construct (int $limit = 60, int $window = 60, bool $trustForwarded = false, int $ipv6Prefix = 64, int $globalLimit = 0, Algorithms $algorithm = Algorithms::Sliding, null|Closure $key = null, null|Clock|Closure $clock = null, null|Cache $Cache = null, null|string $scope = null, null|string $globalScope = null, null|Closure $Fallback = null)
 ```
 
-Creates a rate-limit policy. `$limit` caps requests per `$window` seconds (`1` to `intdiv(Cache::HORIZON, 2)`). `$trustForwarded` switches the default IP key from `$Request->peer` to `$Request->address`; `$ipv6Prefix` masks IPv6 keys; `$globalLimit` enables an aggregate cross-worker ceiling; `$algorithm` chooses `Algorithms::Sliding` or `Algorithms::Fixed`; `$key` resolves a custom principal string; `$clock` injects a `Clock` (a closure is deprecated); `$Cache` injects the counter store (defaults to the single-host `shared` SysV driver with per-project segment derivation and `Context::qualify('ratelimit:')` prefix); `$scope` and `$globalScope` set the policy namespaces (qualified per project via `Context::qualify()`). `$Fallback` is an optional `Closure(Request, Response): object` invoked on per-principal and global `429` refusals after `X-RateLimit-*` and `Retry-After` are stamped and the status is primed to `429`; returning a response normalizes its status to `429`, and throwing propagates cleanly with those headers intact. When `$Fallback` is `null`, refusals emit `Vary: Accept` and answer `application/problem+json` if `Accept` prefers JSON or `'Too Many Requests'` otherwise. Throws `InvalidArgumentException` on an invalid `$window` or empty/oversized scope, and `RuntimeException` when the default `shared` store lacks `ext-sysvshm`/`ext-sysvsem` or fails its eager `probe()` attach on non-root processes (for root-launched servers, SysV attach is deferred to `RateLimit::verify()`).
+Creates a rate-limit policy. `$limit` caps requests per `$window` seconds (`1` to `intdiv(Cache::HORIZON, 2)`). `$trustForwarded` switches the default IP key from `$Request->peer` to `$Request->address`; `$ipv6Prefix` masks IPv6 keys; `$globalLimit` enables an aggregate cross-worker ceiling; `$algorithm` chooses `Algorithms::Sliding` or `Algorithms::Fixed`; `$key` resolves a custom principal string; `$clock` injects a `Clock` (a closure is deprecated); `$Cache` injects the counter store (defaults to the single-host `shared` SysV driver with per-project segment derivation and `Context::qualify('ratelimit:')` prefix); `$scope` and `$globalScope` set the policy namespaces (qualified per project via `Context::qualify()`). `$Fallback` is an optional `Closure(Request, Response): object` invoked on per-principal and global `429` refusals after `X-RateLimit-*` and `Retry-After` are stamped and the status is primed to `429`; returning a response normalizes its status to `429`, and throwing propagates cleanly with those headers intact. When `$Fallback` is `null`, refusals emit `Vary: Accept` and answer `application/problem+json` if `Accept` prefers JSON or `'Too Many Requests'` otherwise. Throws `InvalidArgumentException` on an invalid `$window` or empty/oversized scope, and `RuntimeException` when the default `shared` store lacks `ext-shmop`/`ext-sysvsem` or fails its eager `probe()` attach on non-root processes (for root-launched servers, SysV attach is deferred to `RateLimit::verify()`).
 
 ```php
 public static function verify (): void
@@ -865,13 +898,57 @@ Probes every default `shared` instance whose SysV attach was deferred while cons
 public function probe (): void
 ```
 
-Eagerly attaches and verifies the counter store before serving live requests. When backed by `Cache\Drivers\Shared`, delegates to `Shared::probe()` — which attaches the segment/semaphore and performs a non-destructive write+remove capacity check in a dedicated probe band (attempting one expired-entry `reclaim()` before throwing `RuntimeException` with `CAPACITY_ERROR`) — so missing extensions, SysV owner/permission/attach errors and exhausted segments surface at startup; no-op for other cache drivers.
+Eagerly attaches and verifies the counter store before serving live requests. When backed by `Cache\Drivers\Shared`, delegates to `Shared::probe()` — which attaches the segment/semaphore and proves that a small record still fits, without creating one (reclaiming expired entries once before throwing `RuntimeException` with `CAPACITY_ERROR`) — so missing extensions, SysV owner/permission/attach errors and exhausted segments surface at startup; no-op for other cache drivers.
 
 ```php
 public private(set) null|Closure $Fallback
 ```
 
 The custom `429` refusal callback `Closure(Request, Response): object`, or `null` for `Accept`-negotiated refusals.
+
+### Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\SecureHeaders
+
+```php
+public function __construct (string $contentSecurityPolicy = "default-src 'self'", bool $hsts = true, int $hstsMaxAge = 31536000, string $permissionsPolicy = 'camera=(), microphone=(), geolocation=()')
+```
+
+Creates the middleware. `$contentSecurityPolicy` sets `Content-Security-Policy`; `$hsts` and `$hstsMaxAge` control `Strict-Transport-Security`; `$permissionsPolicy` sets `Permissions-Policy` (appended last so positional 3-argument callers stay compatible). Throws `InvalidArgumentException` when `$permissionsPolicy` is empty, has leading or trailing whitespace, or contains non-ASCII or disallowed control characters (only visible ASCII `0x21`–`0x7E` with optional internal SP/HTAB is accepted).
+
+```php
+public function process (object $Request, object $Response, Closure $next): object
+```
+
+Invokes `$next($Request, $Response)` and stamps `X-Content-Type-Options`, `X-Frame-Options`, `X-XSS-Protection`, `Referrer-Policy`, `Content-Security-Policy`, `Permissions-Policy`, and (when `$hsts` is `true`) `Strict-Transport-Security` on the returned response.
+
+```php
+public function seal (Request $Request, Response $Response): void
+```
+
+Applies the same security headers to a deferred `Response` at settlement.
+
+```php
+public private(set) string $contentSecurityPolicy
+```
+
+Configured `Content-Security-Policy` value (`"default-src 'self'"` by default).
+
+```php
+public private(set) bool $hsts
+```
+
+Whether `Strict-Transport-Security` is emitted (`true` by default).
+
+```php
+public private(set) int $hstsMaxAge
+```
+
+`Strict-Transport-Security` `max-age` in seconds (`31536000` by default).
+
+```php
+public private(set) string $permissionsPolicy
+```
+
+Configured `Permissions-Policy` value (`'camera=(), microphone=(), geolocation=()'` by default).
 
 ### Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\TrustedProxy
 

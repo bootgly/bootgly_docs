@@ -10,8 +10,9 @@ revisions (`initialize` first) otherwise. The wire is a transport you hand it:
 - **stdio** — `Bootgly\CLI\MCP\Client`, for a server you launch as a child process. See
   **[MCP client over stdio](/manual/CLI/MCP/Client/overview/)**.
 
-The client is minimal on purpose: tools only (list and call), answers read whole, a token hook
-instead of an OAuth flow. **[What it leaves out](#limits)** is listed at the end.
+The client is minimal on purpose: tools only (list and call), streamed SSE answers on HTTP (and
+newline-delimited on stdio), a token hook instead of an OAuth flow. **[What it leaves out](#limits)**
+is listed at the end.
 
 ## Call a tool
 
@@ -103,12 +104,31 @@ Two exceptions, one rule: **a server's JSON-RPC error is a `Rejection`, anything
   `$data`.
 - **`MCP_Client\Failure`** — no MCP answer: branch on `$kind` (`MCP_Client\Failure\Kinds`):
   - `Transport` — no answer: the connection failed or dropped, a `5xx`, a `408` or a `429`, the
-    stdio server exited. Trying again may help.
+    stdio server exited. Trying again may help; on HTTP, when the server sent a `Retry-After`
+    header (delay-seconds or HTTP-date), `$Failure->retryAfter` holds the raw wait hint in
+    non-negative seconds (unclamped, `null` when absent or malformed) — the client never retries
+    automatically.
   - `Timeout` — the deadline passed. The tool **may have run**: retrying blindly may run it twice.
   - `Protocol` — an answer that is not the MCP answer: a redirect, an unexpected status or media
     type, a malformed message, too many `input_required` rounds, a walk past its bounds.
   - `Authentication` — `401`/`403`: `$status` and `$challenge` are set.
   - `Version` — client and server share no protocol revision.
+
+```php
+use Bootgly\API\RPC\MCP_Client\Failure;
+use Bootgly\API\RPC\MCP_Client\Failure\Kinds;
+
+try {
+   $result = $Client->call('render', ['scene' => 42]);
+}
+catch (Failure $Failure) {
+   if ($Failure->kind === Kinds::Transport && $Failure->retryAfter !== null) {
+      // pace your own retry using the server's raw wait hint (seconds)
+      $wait = $Failure->retryAfter;
+   }
+   throw $Failure;
+}
+```
 
 A `Rejection` is deliberately **not** a `JSON\Fault`. Inside a tool of your own Bootgly MCP server,
 an uncaught `Rejection` becomes your server's Internal error (`-32603`): a remote server's code and
@@ -126,19 +146,22 @@ catch (Rejection $Rejection) {
 
 What the client does not do, so you can plan around it:
 
-- **Answers are buffered.** Every answer is read whole before it is decoded; on HTTP an
-  event-stream answer is scanned for the response.
-- **Answers are bounded.** An HTTP answer past the transport's `bytes` (4 MiB) fails
-  (`Transport`); a stdio line past the transport's `line` (4 MiB) fails (`Protocol`); a message
-  with more than `Transport::CONTAINERS` (131,072) arrays and objects fails (`Protocol`) before it
-  is decoded. Decoded, an object costs some 420 bytes and a short string about twelve times its
-  size, so the worst answer under both bounds takes about 25 times its size in memory — some
-  95 MiB at the default 4 MiB: leave that much room in `memory_limit`, or lower the transport's
-  bound.
+- **JSON answers are buffered; HTTP event streams are streamed.** On HTTP, a `text/event-stream`
+  answer is decoded incrementally as chunks arrive and returns as soon as the response to the
+  request arrives (without waiting for the stream to close), while JSON answers and individual
+  events are decoded whole.
+- **Answers are bounded.** An HTTP answer past the transport's `bytes` (4 MiB, across streamed
+  chunks too) fails (`Transport`); a stdio line past the transport's `line` (4 MiB) fails
+  (`Protocol`); a message with more than `Transport::CONTAINERS` (131,072) arrays and objects fails
+  (`Protocol`) before it is decoded. Decoded, an object costs some 420 bytes and a short string
+  about twelve times its size, so the worst answer under both bounds takes about 25 times its size
+  in memory — some 95 MiB at the default 4 MiB: leave that much room in `memory_limit`, or lower
+  the transport's bound.
 - **A timeout is not a "no".** After a `Timeout` the tool may have run; a call with side effects
   needs an idempotency key of yours before you retry it.
-- **No listening.** No `GET` listening stream, no `subscriptions/listen`: notifications outside
-  an answer are never received.
+- **No listening.** No standalone `GET` listening stream, no `subscriptions/listen`: notifications
+  outside an answer are never received (on HTTP, `GET` is used only to resume a broken legacy-era
+  response stream via `Last-Event-ID`).
 - **No sampling, elicitation or roots.** The client declares no capabilities; a server request
   for them is answered Method not found (stdio) or skipped (HTTP).
 - **No OAuth flow.** The HTTP transport's
@@ -239,6 +262,14 @@ $Failure->challenge   // null|string
 ```
 
 The `WWW-Authenticate` challenge of an `Authentication` failure.
+
+```php
+$Failure->retryAfter   // null|int
+```
+
+The server's raw `Retry-After` wait hint in non-negative seconds (parsed from RFC 9110
+delay-seconds or HTTP-date without clamping); `null` when absent or malformed. Also carried on
+`MCP_Client\Reply::$retryAfter` from the transport.
 
 ### MCP_Client\Transport
 

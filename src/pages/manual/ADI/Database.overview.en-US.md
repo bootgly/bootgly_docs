@@ -288,6 +288,16 @@ Builds the core from an ADI-native config array or a `Config`, then the first `C
 registry; each facade passes its own.
 
 ```php
+block (array $Operations): void
+```
+
+Performs one synchronous wait step across a group of operations (`array<int|string,Operation>`),
+delegating to `Pool::block()`: refuses parked operations that have neither an active sibling in the
+group nor a lingering slot returning in time, returns at once when any operation changes state or
+is retried by a listener, and otherwise sleeps in `stream_select()` on the sockets the group
+needs. Used by response resources when waiting synchronously outside `defer()`. Since 1.6.0.
+
+```php
 withdraw (Operation ...$Operations): void
 ```
 

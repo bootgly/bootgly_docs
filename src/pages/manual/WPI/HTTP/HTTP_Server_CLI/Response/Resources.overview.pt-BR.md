@@ -10,8 +10,10 @@ Resources built-in ficam disponíveis de forma lazy em toda resposta:
 - `$Response->JSONP` - envia JSONP pelo sender normal da resposta.
 - `$Response->Plaintext` - envia texto puro e define o media type `text/plain`.
 - `$Response->Pre` - formata saída de debug em HTML preformatado.
-- `$Response->SSE` - abre um `text/event-stream` e envia eventos; o intervalo do `Tick` aceita
-  frações de segundo. Veja o [guia de SSE](/guide/sse/overview/).
+- `$Response->SSE` - abre um `text/event-stream` e envia eventos; suporta tanto `open()`
+  guiado por timer quanto `stream()` dentro de Fiber deferida. Veja o [guia de SSE](/guide/sse/overview/).
+- `$Response->Stream` - transmite payloads chunked ou JSON delimitado por nova linha
+  (`application/x-ndjson`) dentro de `Response::defer()` com backpressure e trailers opcionais.
 - `$Response->View` - renderiza views do projeto.
 
 Resources de projeto são registrados uma vez — por um `Response\Configs` entregue ao
@@ -46,6 +48,148 @@ return $Response->View->render('welcome', [
 > ainda prevalece quando presente.
 
 > **Nomes de view** são restritos a `[A-Za-z0-9_/-]` — um segmento `..` ou `.`, uma `/` inicial ou um byte nulo são rejeitados com `403`. Use um nome simples (opcionalmente com `/` para subdiretórios), sem o sufixo `.template.php`.
+
+## Respostas em stream (`$Response->Stream`)
+
+Use `$Response->Stream` dentro de `$Response->defer()` para enviar corpos chunked ou feeds
+NDJSON de forma incremental sobre HTTP/1.1 (`Transfer-Encoding: chunked`) e HTTP/2 (frames
+`DATA` + `HEADERS` finais opcionais) enquanto aguarda I/O upstream na mesma Fiber.
+
+### Transmita chunks brutos com trailers
+
+```php
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Request;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Response;
+
+$Router->route('/export', function (Request $Request, Response $Response): Response {
+   return $Response->defer(static function (Response $Response): void {
+      $Stream = $Response->Stream->open(
+         type: 'text/plain; charset=utf-8',
+         headers: ['Trailer' => 'X-Row-Count'],
+         idleTimeout: 30,
+      );
+
+      // Respostas HEAD comitam os headers e fecham imediatamente
+      if ($Stream->closed) {
+         return;
+      }
+
+      $rows = 0;
+      foreach (['alpha', 'beta', 'gamma'] as $row) {
+         if ($Stream->write("{$row}\n") === false) {
+            return;
+         }
+         $rows++;
+         $Response->sleep(0.05);
+      }
+
+      $Stream->close(['x-row-count' => (string) $rows]);
+   });
+}, [GET, HEAD]);
+```
+
+### Transmita NDJSON (`emit()`)
+
+`emit()` codifica cada registro em JSON de uma única linha terminada em `\n` (removendo
+`JSON_PRETTY_PRINT` e `JSON_PARTIAL_OUTPUT_ON_ERROR`) e abre automaticamente o stream como
+`application/x-ndjson` (`Stream::NDJSON`) no primeiro registro — codificando *antes* de
+abrir para que uma `JsonException` no registro 1 ainda falhe antes de comitar `200 OK`:
+
+```php
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Response;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Response\Resources\Stream;
+
+$Router->route('/feed', function ($Request, Response $Response): Response {
+   return $Response->defer(static function (Response $Response): void {
+      $Stream = $Response->Stream->open(Stream::NDJSON);
+      if ($Stream->closed) {
+         return;
+      }
+
+      $Stream->emit(['id' => 1, 'status' => 'started']);
+      $Response->sleep(0.1);
+      $Stream->emit(['id' => 2, 'status' => 'done']);
+      // Retornar sem chamar close() fecha o stream automaticamente uma vez
+   });
+}, GET);
+```
+
+- **Garantia de cabeçalho único.** Depois que `open()` (ou o primeiro `emit()`) comita o
+  head, chamar `$Response->send()`, `$Response->code()`, `$Response->defer()`,
+  `$Response->View->render()`, `$Response->Stream->open()` ou `$Response->SSE->stream()`
+  lança `LogicException`. Se uma exceção escapar no meio do stream, o servidor aborta de
+  forma limpa (`RST_STREAM` em HTTP/2, fechamento sem `0\r\n\r\n` em HTTP/1.1) e nunca
+  anexa uma resposta `500` dentro do corpo.
+- **Backpressure e fechamento sob pressão.** `write()` e `emit()` estacionam a Fiber em
+  `$watermark` bytes até o peer drenar. Sob alta utilização de conexões do worker com
+  `SO_MEMINFO` ativo no kernel, streams chunked HTTP/1.1 anunciam `Connection: close` no
+  head e encerram após o chunk final sem despachar requisições pipelined atrás deles.
+
+### Referência de `Stream`
+
+```php
+public const string NDJSON = 'application/x-ndjson';
+```
+
+Media type canônico usado por `emit()` ao abrir automaticamente uma resposta sem `Content-Type`.
+
+```php
+public function open (
+   null|string $type = null,
+   null|int $code = null,
+   array $headers = [],
+   null|int|float $idleTimeout = null,
+   int $watermark = 65_536
+): static
+```
+
+Comita o head de resposta em stream dentro de uma Fiber `Response::defer()` viva sem
+encerrar a geração. `$type` `null` preserva um `Content-Type` já definido ou adota
+`application/octet-stream`; valores vazios, só com espaços ou com caracteres de controle
+lançam `InvalidArgumentException`. `$code` `null` preserva `$Response->code` (o status deve
+ser `>= 200`, excluindo `204` e `304`). Lança `LogicException` fora de um deferral vivo ou
+após o head comitado, e `Decoders\Bodies\Refusal` (`503`) antes de alterar headers quando o
+teto de streams do worker (`Response\Configs(maxStreams:)`) ou a margem de `memory_limit` é
+atingida.
+
+```php
+public function write (string $chunk): bool
+```
+
+Escreve um chunk bruto, estacionando a Fiber deferida quando a saída pendente alcança
+`$watermark`. Retorna `false` após fechamento, abort ou stall; lança `LogicException` antes
+de `open()` ou fora da Fiber dona do stream.
+
+```php
+public function emit (mixed $record, int $flags = 0): bool
+```
+
+Codifica `$record` em JSON como uma linha NDJSON (`JSON_THROW_ON_ERROR` sempre aplicado;
+`JSON_PRETTY_PRINT` e `JSON_PARTIAL_OUTPUT_ON_ERROR` limpos), abrindo automaticamente com
+`Stream::NDJSON` quando necessário, e escreve com backpressure.
+
+```php
+public function close (array $trailers = []): void
+```
+
+Fecha o stream graciosamente, emitindo trailers opcionais validados pela RFC (`END_STREAM`
+em HTTP/2 ou bloco de trailers chunked em HTTP/1.1). Idempotente após o fechamento.
+
+```php
+public function abort (Errors $Error = Errors::Cancel): void
+```
+
+Aborta um stream aberto sem enviar terminador limpo (`RST_STREAM($Error)` em HTTP/2, onde
+`$Error` é `Bootgly\WPI\Modules\HTTP2\Errors`; fechamento TCP sem `0\r\n\r\n` em HTTP/1.1).
+
+```php
+public private(set) bool $opened;
+public private(set) bool $closed;
+public private(set) int $written;
+```
+
+Estado ao vivo do stream (`$closed` reflete desconexões de transporte e idle timeouts
+imediatamente) e total acumulado de bytes de payload escritos.
 
 ## Registrar resources de projeto
 
@@ -192,6 +336,123 @@ locks dentro de `transact()`, cuja conexão é reservada. Variáveis de sessão 
 retirado espera por ele; se expirar, o que ela já enviou ainda pode rodar no servidor, então o
 resultado dela é desconhecido.
 
+## Aguardar fora do defer()
+
+`Database` e `KV` aguardam em dois modos, e o lugar onde o código roda escolhe um deles.
+
+**Assíncrono** — dentro do trabalho que o `defer()` iniciou, na `Response` que esse trabalho recebe. O
+Fiber fica estacionado no socket e o worker atende outras requisições até a resposta chegar:
+
+```php
+return $Response->defer(function (Response $Response): void {
+   $users = $Response->Database->fetch('SELECT name FROM users')->rows;
+
+   $Response->JSON->send($users);
+});
+```
+
+**Síncrono** — em qualquer outro lugar: uma rota que aguarda sem `defer()`, uma `Response` capturada de
+fora do trabalho, um trabalho que já passou a conexão para o SSE ou para um `defer()` aninhado. As
+mesmas chamadas retornam os mesmos resultados. O worker dorme no socket até a resposta chegar, e não
+atende nenhuma outra requisição enquanto isso:
+
+```php
+$users = $Response->Database->fetch('SELECT name FROM users')->rows;
+
+return $Response->JSON->send($users);
+```
+
+No modo síncrono uma operação falha na hora com
+`Database pool has no capacity for the operation.` quando todas as conexões do pool estão reservadas
+por outras requisições, pelas transações delas por exemplo: elas só continuam depois que esta rota
+retorna, então nenhuma seria liberada durante a espera. Um `transact()` precisa de uma conexão só dele,
+então ali ele também falha quando todas as conexões estão apenas em uso, por um statement comum de outra
+requisição. Uma vaga que o pool segura por um statement retirado volta no prazo desse statement, e é
+aguardada.
+
+### Depois que o cliente saiu
+
+O que acontece quando um cliente desconecta enquanto `Database` ou `KV` aguarda depende de o despejo
+(`Eviction`) estar habilitado (`Response\Configs(deferredEviction: true)` ou `defer(..., evict: true)`):
+
+**Padrão na 1.x (`deferredEviction: false`).** A Fiber do trabalho é destruída: nenhum `catch` roda,
+só os blocos `finally` pendentes (veja
+[Quando o cliente vai embora](/manual/WPI/HTTP/HTTP_Server_CLI/overview/#quando-o-cliente-vai-embora)).
+O que um bloco desses aguarda por `Database` ou `KV` roda no modo síncrono — uma linha de auditoria,
+por exemplo:
+
+```php
+return $Response->defer(function (Response $Response): void {
+   $done = false;
+
+   try {
+      $report = $Response->Database->fetch('SELECT build_report() AS report')->rows;
+      $done = true;
+      $Response->JSON->send($report);
+   }
+   finally {
+      if ($done === false) {
+         $Response->Database->fetch('INSERT INTO audits (event) VALUES ($1)', ['not delivered']);
+      }
+   }
+});
+```
+
+- A operação que o trabalho aguardava é retirada. Um statement já enviado ainda pode rodar no servidor,
+  então o resultado dele é desconhecido.
+- O worker não atende nenhuma outra requisição durante essa espera síncrona, então mantenha-a curta. O pool
+  pode emprestar ao bloco a própria sessão que ainda responde o statement retirado: a espera então inclui
+  o resto dele.
+- Quando o cliente saiu durante um statement do `transact()` (ou durante uma pausa dentro dele), essa
+  transação só pode ser desfeita: o `commit()` é recusado mesmo que o trabalho capture um erro da própria
+  limpeza. Um statement pedido a ela enquanto o que ficou em voo ainda está ativo falha na hora com
+  `SQL transaction operation is still active.`; grave a linha de auditoria fora do `transact()`. Um laço
+  que tenta de novo termina: depois de 1.000 dessas recusas, cada nova espera um milissegundo pelo
+  statement em voo, e o laço segue quando esse statement acaba.
+
+**Eviction opt-in (`deferredEviction: true` / `evict: true`).** A espera estacionada de `Database`,
+`KV`, `HTTP` ou `S3` lança uma única `Bootgly\WPI\Nodes\HTTP_Server_CLI\Response\Eviction`
+(`extends Error`) em vez de destruir a Fiber na hora, e dá aos blocos `finally` `Evictions::$grace`
+(10 segundos por padrão) para concluir as esperas de forma **assíncrona** enquanto o worker continua
+atendendo outras requisições:
+
+```php
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Response;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Response\Eviction;
+
+return $Response->defer(function (Response $Response): void {
+   $done = false;
+
+   try {
+      $report = $Response->Database->fetch('SELECT build_report() AS report')->rows;
+      $done = true;
+      $Response->JSON->send($report);
+   }
+   catch (Eviction $Eviction) {
+      // Sempre relance Eviction antes de qualquer catch (Throwable) amplo
+      throw $Eviction;
+   }
+   finally {
+      if ($done === false) {
+         // Aguarda assincronamente na janela de graça — outros clientes seguem atendidos
+         $Response->Database->fetch('INSERT INTO audits (event) VALUES ($1)', ['not delivered']);
+      }
+   }
+}, evict: true);
+```
+
+- **Laços de retry param na hora.** Como `Eviction` estende `Error`, um laço de retry com
+  `catch (RuntimeException)` em volta de `transact()` encerra imediatamente — inclusive quando o
+  cliente sai enquanto o `ROLLBACK` de uma tentativa falha está em voo (`Eviction::getPrevious()`
+  preserva a falha original, e o adotante conclui o rollback).
+- **Listeners que aguardam.** Se um listener de `Executed`, `Failed` ou `Connected` está aguardando
+  na Fiber do trabalho quando o cliente sai, o listener termina primeiro e a `Eviction` adiada é
+  entregue antes que a próxima operação de resource comece (na entrada de `transact()` antes do
+  `BEGIN`, em `query()`, `await()`, `drain()`, ou antes que `HTTP` / `S3` despache I/O de saída),
+  além do próximo `Response::wait()` ou `Response::sleep()`.
+- **HTTP e S3 em `finally`.** Diferente do modo padrão, `HTTP` e `S3` continuam utilizáveis de forma
+  assíncrona dentro do `finally` durante a janela de graça.
+
 ## Métodos do Database
 
 ```php
@@ -233,7 +494,8 @@ drain (array $Operations): array
 ```
 
 Aguarda uma operação ou um grupo de operações criadas em outro lugar, por exemplo pela
-instância `SQL` encapsulada.
+instância `SQL` encapsulada. Fora do `defer()` a espera é síncrona (veja
+[Aguardar fora do `defer()`](#aguardar-fora-do-defer)).
 
 ```php
 transact (callable $work): mixed
@@ -274,20 +536,22 @@ sucesso ainda é descartada se a externa falhar.
 Uma transação é uma superfície **serial**: ela carrega uma operação por vez. Emita a próxima
 query depois de aguardar a anterior, e reserve o `drain()` para grupos criados no pool.
 
-Se o Fiber da requisição é destruído no meio da transação — o cliente foi embora, ou a requisição
-foi despejada — nenhum callback retorna e nada é lançado, então o `transact()` mais externo não
-corta a transação: ele a entrega a um adotante, um Fiber destacado agendado no reactor do worker
+Se a Fiber da requisição é destruída ou recebe uma `Response\Eviction` no meio da transação — o
+cliente foi embora, ou a requisição foi despejada — o `transact()` mais externo nunca commita uma
+unidade de trabalho pela metade (mesmo que o callback tenha capturado um erro da própria limpeza) e
+entrega a transação a um adotante, um Fiber destacado agendado no reactor do worker
 do mesmo jeito que as respostas deferred. O adotante conduz até o fim o que a requisição deixou em
 voo na conexão fixada — o `BEGIN`, um statement, um savepoint ou o `COMMIT` final, com os
 resultados descartados — e então, se a transação ainda estiver aberta, executa o `ROLLBACK` de nível
 superior do `Transaction::abort()` na mesma sessão. A sessão sobrevive e mantém a vaga, e a reserva
 da conexão só é liberada quando esse teardown responde, então a conexão nunca é emprestada com a
 transação aberta — e a liberação que encerra a reserva é a que escreve o reset de sessão descrito
-acima, já que a adoção marca a sessão para ele. O mesmo vale quando o Fiber é destruído durante o
-`COMMIT` final ou durante o rollback de um trabalho que falhou, e quando o próprio unwinding do
-trabalho lança enquanto ele é destruído. A adoção é limitada pelo deadline de cada operação: uma
-expirada falha, o que a encerra — o pool derruba essa sessão e o servidor desfaz o que ela ainda
-segurava.
+acima, já que a adoção marca a sessão para ele. O mesmo vale quando a Fiber é destruída ou despejada
+durante o `COMMIT` final ou durante o rollback de um trabalho que falhou (no modo opt-in o rollback
+lança `Eviction` com a falha original em `getPrevious()` para que laços de retry parem na hora), e
+quando o próprio unwinding do trabalho lança enquanto ela é destruída. A adoção é limitada pelo
+deadline de cada operação: uma expirada falha, o que a encerra — o pool derruba essa sessão e o
+servidor desfaz o que ela ainda segurava.
 
 Quando nada pode adotar a transação — sem reactor de worker (uso síncrono), um `BEGIN` que nunca
 chegou ao servidor, ou um adotante ou uma espera de readiness que o reactor recusa — vale o
@@ -451,10 +715,10 @@ return $Response->defer(function (Response $Response): void {
 Contra um Redis local, 8 leituras com `drain()` levaram cerca de um terço do tempo de 8 `fetch()`
 sequenciais, porque os round-trips se sobrepõem em vez de rodar um de cada vez.
 
-Aguarde só dentro do `defer()`. No caminho síncrono da rota não há Fiber para estacionar, então
-cada espera volta na hora e `fetch()`, `await()` e `drain()` seguem consultando a conexão até a
-resposta chegar: com um `BLPOP` de 1 segundo aguardado ali, outra requisição ao mesmo worker
-esperou 0,9 s; com a mesma espera dentro do `defer()`, ela foi respondida na hora.
+Dentro do `defer()` essas esperas são assíncronas: o worker atende outras requisições durante um
+`BLPOP` de 1 segundo. No caminho síncrono da rota, `fetch()`, `await()` e `drain()` retornam as mesmas
+respostas, e o worker não atende nenhuma outra requisição durante esse segundo. Veja
+[Aguardar fora do `defer()`](#aguardar-fora-do-defer).
 
 Um comando que falha faz o `fetch()` lançar uma `RuntimeException` com o `error` dele, seja qual
 for a causa: uma resposta de erro do Redis (`ERR value is not an integer or out of range`), o
@@ -592,7 +856,8 @@ dele, um transporte perdido ou uma retirada.
 await (Operation $Operation): Operation
 ```
 
-Estaciona o Fiber da resposta na prontidão da operação até ela terminar, e a retorna. Um comando
+Estaciona o Fiber da resposta na prontidão da operação até ela terminar, e a retorna; fora do
+`defer()`, a espera é síncrona (veja [Aguardar fora do `defer()`](#aguardar-fora-do-defer)). Um comando
 que falhou não lança exceção: leia `$Operation->error`. Lança `RuntimeException`
 (`KV response resource is not bound.`) quando a instância nunca foi anexada a uma resposta e
 precisa esperar.
@@ -780,10 +1045,12 @@ return $Response->defer(function (Response $Response): void {
 ```
 
 Falhas não lançam exceção — elas chegam como um `Response` concluído com `code` `0` e um `status`
-nomeado: `Timeout`, `Connection Failed`, `Connection Lost`, `Connection Closed`,
+nomeado: `Timeout`, `Cancelled`, `Connection Failed`, `Connection Lost`, `Connection Closed`,
 `Truncated Response`, `Response Too Large`, `Response Header Fields Too Large`,
 `Invalid Response`, `Redirect Failed`, `Redirect Refused`, `Too Many Redirects`, `Insecure Redirect` ou `Invalid Chunked Encoding`. Uma rota que lê só o `code` já trata todas elas como "sem resposta";
 leia o `status` quando o motivo importar.
+
+Você também pode fazer streaming de respostas e requisições upstream dentro de `defer()` usando `on(Request\Events::Receive|Send, ..., null|string $key)` / `forget()`, passando um `Generator` diretamente em `$body` e configurando `idleTimeout:` no construtor (ou `$Upstream->Client->idleTimeout`) — os callbacks rodam estritamente na Fiber deferida chamadora, nunca dentro de um callback do reactor (veja [Streaming de Bodies, Trailers e Cancelamento por Chamada](/manual/WPI/HTTP/HTTP_Client_CLI/overview/#streaming-de-bodies-trailers-e-cancelamento-por-chamada)). Para fazer outra chamada HTTP de saída de dentro de um callback de streaming, use um segundo resource `HTTP` registrado — reentrar no mesmo resource lança `LogicException` antes do despacho. Use `cancel($Upstream)` para cancelar uma chamada ativa sem afetar pernas irmãs em batch.
 
 Redirects ficam no upstream. O client do resource já vem preso ao esquema, ao host e à porta com
 que você o construiu: um redirect para a mesma origem é seguido, e um salto para qualquer outro
@@ -823,7 +1090,7 @@ ser cancelada.
 
 ## Posse e ciclo de vida do HTTP
 
-O primeiro `request()`, `batch()` ou `drain()` reivindica o contexto deferido em execução — o
+O primeiro `on()`, `forget()`, `request()`, `cancel()`, `batch()` ou `drain()` reivindica o contexto deferido em execução — o
 Fiber criado pelo `$Response->defer()` — e o resource é daquele contexto até o deferral encerrar.
 Todos os outros casos são recusados com `LogicException`, antes de tocar no client: sem discagem,
 sem fila, sem timer.
@@ -837,13 +1104,17 @@ sem fila, sem timer.
   carregada e puxada entre contextos:
   `HTTP response resource was attached to another response while owned — a carried instance cannot serve interleaved deferred contexts; register it as a Response\Configs(Resources:) factory instead.`
 
-A liberação roda quando a geração do deferral encerra, e as duas formas de encerrar a executam: a
-conclusão normal e o peer indo embora no meio da espera (cancelamento, cujo Fiber nunca é
-retomado). O resource então libera o client — o `abort()` abandona toda requisição enfileirada, em
-voo ou em retry e fecha todas as conexões, incluindo as keep-alive do pool, e o `unpark()` aposenta
-um episódio de drain estacionado cujo Fiber nunca vai retomar. A consequência é deliberada:
-**nenhuma conexão com o upstream é reutilizada entre deferrals**. Cada deferral disca do zero, e
-paga uma discagem estacionada por isso.
+A liberação roda quando a geração do deferral encerra, e toda forma de encerrar a executa: a
+conclusão normal e o peer indo embora no meio da espera. No modo padrão (`deferredEviction: false`),
+o cancelamento destrói a Fiber sem retomá-la; o resource libera o client na hora — o `abort()`
+abandona toda requisição enfileirada, em voo ou em retry e fecha todas as conexões, incluindo as
+keep-alive do pool, e o `unpark()` aposenta um episódio de drain estacionado cujo Fiber não vai
+retomar. Com eviction opt-in (`deferredEviction: true` / `evict: true`), o `Eviction` aborta
+qualquer chamada em voo no client antes de desenrolar para que o `finally` encontre o client limpo
+e possa reivindicar o `HTTP` novamente na geração de graça; a liberação roda então quando essa
+geração de graça termina ou vence. A consequência é deliberada: **nenhuma conexão com o upstream é
+reutilizada entre deferrals**. Cada deferral disca do zero, e paga uma discagem estacionada por
+isso.
 
 O `Client` é a superfície de knobs, não um caminho de requisição. Todo knob que o construtor não
 cobre é definido nele, antes da primeira chamada:
@@ -859,7 +1130,7 @@ return $Response->defer(function (Response $Response): void {
 });
 ```
 
-Nunca envie pelo `Client`: só `request()`, `batch()` e `drain()` reivindicam o contexto deferido, e
+Nunca envie pelo `Client`: só `on()`, `forget()`, `request()`, `cancel()`, `batch()` e `drain()` reivindicam o contexto deferido, e
 só essa reivindicação libera o client quando o deferral encerra.
 
 Uma instância também pode ser carregada à mão — `$Response->mount(new HTTP(host: 'api.example.com', secure: []))`,
@@ -872,7 +1143,7 @@ com definição é reconstruído a cada deferral e nunca atravessa contextos.
 ## Métodos do HTTP
 
 ```php
-__construct (string $host, null|int $port = null, null|array $secure = null, null|array $pool = null, int|float $timeout = 30, int|float $connectTimeout = 30, int $maxRedirects = 10, int $maxRetries = 0, null|bool $enableHTTP2 = null, null|int $maxResponseBytes = null)
+__construct (string $host, null|int $port = null, null|array $secure = null, null|array $pool = null, int|float $timeout = 30, int|float $connectTimeout = 30, int $maxRedirects = 10, int $maxRetries = 0, null|bool $enableHTTP2 = null, null|int $maxResponseBytes = null, int|float $idleTimeout = 0)
 ```
 
 Constrói o resource e o `HTTP_Client_CLI` novo que ele embarca no reactor do worker. `$host` é o
@@ -883,19 +1154,51 @@ segundos (`0` = sem timeout); `$connectTimeout` é o timeout de conexão por ten
 sozinho limita o lookup do nome, a discagem **e** o handshake TLS (`0` = sem timeout); `$maxRedirects` limita o
 seguimento de redirects, que fica dentro da origem do upstream (`0` = desabilitado); `$maxRetries` limita as retentativas em falha de
 conexão/timeout (`0` = desabilitado); `$enableHTTP2` escolhe a negociação HTTP/2 (`null` = ALPN
-quando secure; `true` = também h2c; `false` = nunca); e `$maxResponseBytes` limita os bytes raw de
-cada resposta do upstream (`null` = o default do client, 16 MiB; `0` = ilimitado). Lança `RuntimeException` quando construído
+quando secure; `true` = também h2c; `false` = nunca); `$maxResponseBytes` limita os bytes raw de
+cada resposta do upstream (`null` = o default do client, 16 MiB; `0` = ilimitado); e `$idleTimeout` limita o silêncio do peer em segundos (`0` = desabilitado). Lança `RuntimeException` quando construído
 fora do reactor do servidor HTTP.
 
 ```php
-request (string $method = 'GET', string $URI = '/', array $headers = [], mixed $body = null): Response
+on (Event & BackedEnum $Event, Closure $Callback, null|string $key = null): static
+```
+
+Registra um callback de streaming `HTTP_Client_CLI\Request\Events::Receive` ou `Request\Events::Send`
+(one-shot quando `$key` é `null`, reutilizável sob uma `$key` não vazia) no client embarcado.
+Lança `LogicException` quando chamado fora de um contexto deferido vivo, de forma reentrante de
+dentro de um callback de streaming, ou enquanto outro contexto é dono deste resource.
+
+```php
+forget (null|(Event & BackedEnum) $Event = null, null|string $key = null): static
+```
+
+Remove callbacks de streaming `Request\Events` registrados: quando `$key` é `null`, limpa apenas os
+handlers one-shot pendentes (todos quando `$Event` é `null`, ou apenas aquele `$Event` one-shot);
+passe `key: $key` para remover handlers com chave (todos os eventos sob `$key`, ou um `$Event` sob
+`$key`). Lança `LogicException` quando chamado fora de um contexto deferido vivo, de forma reentrante
+de dentro de um callback de streaming, ou enquanto outro contexto é dono deste resource.
+
+```php
+request (string $method = 'GET', string $URI = '/', array $headers = [], mixed $body = null, null|string $key = null): Response
 ```
 
 Envia uma requisição HTTP pelo client embarcado e retorna a resposta do upstream (o
 `Request\Response` do client). Fora do `batch()` o Fiber deferido estaciona até a resposta
-completar; dentro dele, o `Response` retornado é preenchido depois, pelo `drain()`. Lança
-`LogicException` quando chamado fora de um contexto deferido vivo, ou enquanto outro é dono deste
-resource.
+completar; dentro dele, o `Response` retornado é preenchido depois, pelo `drain()`. Passar um
+`Generator` em `$body` faz streaming do corpo da requisição; registrar `Request\Events::Receive` /
+`Send` via `on()` (one-shot ou pareado via `$key`) faz streaming na Fiber deferida
+(`$Response->Body->raw` fica `''`). Lança `LogicException` quando chamado fora de um contexto
+deferido vivo, reentrando de um callback de streaming ou `Generator`, ou enquanto outro contexto é
+dono deste resource.
+
+```php
+cancel (Response $Response): bool
+```
+
+Cancela uma única chamada upstream ativa sem afetar chamadas irmãs (`RST_STREAM(CANCEL)` no HTTP/2
+mantendo a conexão e sua janela de conexão intactas; fecha apenas a conexão dela no HTTP/1.1).
+Retorna `true` quando a chamada estava ativa e foi cancelada, ou `false` se já concluiu ou é
+desconhecida. Lança `LogicException` quando chamado fora de um contexto deferido vivo, ou enquanto
+outro é dono deste resource.
 
 ```php
 batch (): static
@@ -1077,20 +1380,25 @@ correspondência: as conclusões perdidas dele terminam com o desfecho desconhec
 **Uma escrita que termina antes.** Uma fonte stream precisa bloquear: uma leitura vazia antes do
 fim (um socket não bloqueante ainda sem dados) falha a escrita como `source stream read error` —
 nunca um objeto truncado. Uma parte ou uma conclusão que falha aborta o upload antes de `write()`
-retornar. Um `Timeout` de deferral lançado numa escrita em espera aborta o upload antes de o throw
-sair da escrita — e `$Failure` diz então o que o throw deixou do objeto, para um handler que o captura: `null`
-só quando o objeto está gravado. O orçamento da escrita, e os corpos das partes que ela segurava, são devolvidos na hora. Um throw durante a conclusão — ou durante o abort que
-segue uma conclusão julgada não feita —, quando o store pode já ter formado o objeto, pergunta ao
-store mais uma vez (`HeadObject`, com os limites do abort): o objeto que essas partes formam, com o
-tamanho e os headers escritos, na chave quer dizer que ele está gravado — o `503` só cortou a
-resposta do store; senão a falha diz que nada foi gravado (o store abortou o upload e não mostra tal
-objeto) ou que o desfecho é desconhecido (o store não o abortou, ou não mostra o objeto). Um throw
-antes da conclusão — também enquanto a chamada aborta uploads deixados abertos — quer dizer que nada
-foi gravado; um throw durante um `PUT` único deixa o desfecho desconhecido. Uma `LogicException` lançada antes de a chamada rodar (o resource é de outro contexto deferido, ou chamado fora de um) deixa `$Failure` como estava. Um abort espera no máximo
-3 s para conectar e 3 s pela resposta; um upload que ele não conseguiu abortar, como o upload
-aberto de um request destruído enquanto espera — o client dele foi embora, o orçamento devolvido na
-hora —, fica para o próximo deferral que usar um resource do mesmo disco naquele worker, que aborta
-no máximo dois deles antes da própria chamada. Um cujo abort falha de novo fica para os próximos,
+retornar. Um `Timeout` de deferral ou `Response\Eviction` opt-in lançado numa escrita em espera aborta o
+upload antes de o throw sair da escrita (sob `Eviction`, `write()` aborta a requisição interrompida
+no client, reivindica a geração de graça via `own()` e aborta o upload multipart antes de relançar
+`Eviction`) — e `$Failure` diz então o que o throw deixou do objeto, para um handler que o captura:
+`null` só quando o objeto está gravado. O orçamento da escrita, e os corpos das partes que ela
+segurava, são devolvidos na hora. Um throw durante a conclusão — ou durante o abort que segue uma
+conclusão julgada não feita —, quando o store pode já ter formado o objeto, pergunta ao store mais
+uma vez (`HeadObject`, com os limites do abort): o objeto que essas partes formam, com o tamanho e
+os headers escritos, na chave quer dizer que ele está gravado — o `503` só cortou a resposta do
+store; senão a falha diz que nada foi gravado (o store abortou o upload e não mostra tal objeto) ou
+que o desfecho é desconhecido (o store não o abortou, ou não mostra o objeto). Um throw antes da
+conclusão — também enquanto a chamada aborta uploads deixados abertos — quer dizer que nada foi
+gravado; um throw durante um `PUT` único deixa o desfecho desconhecido. Uma `LogicException`
+lançada antes de a chamada rodar (o resource é de outro contexto deferido, ou chamado fora de um)
+deixa `$Failure` como estava. Um abort espera no máximo 3 s para conectar e 3 s pela resposta; um
+upload que ele não conseguiu abortar — como um deixado aberto quando a Fiber é destruída
+imediatamente (modo padrão ou teto de memória cheio) ou quando `Evictions::$grace` vence durante o
+abort, com o orçamento devolvido na hora — fica para o próximo deferral que usar um resource do
+mesmo disco naquele worker, que aborta no máximo dois deles antes da própria chamada. Um cujo abort falha de novo fica para os próximos,
 três tentativas no total — o abort da própria escrita conta; um cujo abort o store recusa de vez
 (`AccessDenied`, `InvalidAccessKeyId`, `NoSuchBucket`, `SignatureDoesNotMatch`) é esquecido na hora,
 enquanto uma recusa que pode passar (`RequestTimeTooSkewed`, um throttle) é tentada de novo. Configure também uma regra de lifecycle
@@ -1253,5 +1561,6 @@ Resources não substituem `Response`. Mantenha status codes, headers e entrega d
 `Response`, e use resources apenas para capacidades focadas de resposta.
 
 `Database`, `KV`, `HTTP` e `S3` são as pontes async desse conjunto: elas estacionam o Fiber deferido
-na prontidão (readiness) em vez de bloquear o worker, então o lugar delas é dentro do
-`defer()` — nunca no caminho síncrono da rota.
+na prontidão (readiness), e o worker atende outras requisições enquanto isso. No caminho síncrono da
+rota, `Database` e `KV` aguardam de forma síncrona (veja
+[Aguardar fora do `defer()`](#aguardar-fora-do-defer)), e `HTTP` e `S3` lançam exceção.

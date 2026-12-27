@@ -109,9 +109,10 @@ $Query = $Database
 $Query->SQL; // SELECT "id", NOW() FROM "public"."users"
 ```
 
-The dialect quotes an `Identifier`, segment by segment; it never quotes or binds an `Expression`.
-Values are the other way round: what you pass as a value to `filter()`, `having()`, `match()` or
-`set()` is sent as a parameter. The identifier rules, and where an `Expression` is accepted, are in
+The dialect quotes an `Identifier`, segment by segment; it never quotes an `Expression`, and binds
+only the values you give it apart from its text. Values are the other way round: what you pass as a
+value to `filter()`, `having()`, `match()` or `set()`, and the offset of `skip()` and
+`limit()`, are sent as parameters. The identifier rules, and where an `Expression` is accepted, are in
 **[Composing queries](/manual/ADI/Databases/SQL/Builder/Composing/overview/)**.
 
 ## Compile and run
@@ -122,10 +123,12 @@ statements on one variable build the same query. `compile()` turns the builder i
 - `SQL` — the statement, written in the builder's dialect;
 - `parameters` — the bound values, in the order of their placeholders in the text, so a
   subquery's values sit where the subquery does;
-- `reading` — `true` for a `SELECT` without `lock()`, the statements `query()` may send to a read
-  replica (see **[Routing rules](/guide/database-read-replicas/overview/#routing-rules)**).
+- `reading` — `true` for a `SELECT` that only reads, the statements `query()` may send to a read
+  replica: not one with `lock()`, a CTE that writes, a locking subquery or an `Expression` that
+  locks (see **[Routing rules](/guide/database-read-replicas/overview/#routing-rules)**).
 
-`compile()` is memoized: it returns the same `Query` object until the next fluent call.
+`compile()` is memoized: it returns the same `Query` object until the next fluent call — unless
+another builder is embedded in this one, which is compiled again every time.
 `query()` and `Transaction::query()` compile the builder you pass, through that memo, and the
 operation keeps the compiled statement, so a later change to the builder does not reach an
 operation already created. Each `query()` of one builder creates a new operation that runs the
@@ -159,12 +162,9 @@ fluent call; a dialect of the builder's own class compiles like `compile()`. The
 refuses throws from `compile()` — `output()` replayed into MySQL or SQLite, for one (see
 [Errors](#errors)).
 
-For now, the memo follows only the builder's own calls. A builder embedded in it — a subquery, a
-derived table, a CTE — that you change after the outer builder compiled is not seen: the outer
-builder keeps returning its earlier SQL and parameters. Compile a `DELETE` to preview it, change
-its subquery builder, and the `DELETE` that runs still removes the rows the old subquery selected.
-Finish the inner builder before you compile or run the outer one, or build the outer statement
-again.
+A builder embedded in another — a subquery, a derived table, a CTE — stays live: refine it after the
+outer builder compiled, and the next `compile()` or `query()` of the outer one writes the refined
+statement. A compiled `Query` in its place never changes.
 
 ### Reuse a builder
 
@@ -186,6 +186,38 @@ $Ada->compile()->SQL;    // SELECT "id", "name" FROM "users" WHERE "active" IS T
 $Latest->compile()->SQL; // SELECT "id", "name" FROM "users" WHERE "active" IS TRUE ORDER BY "id" DESC LIMIT 10
 ```
 
+### Reuse a compiled query
+
+The offset is a parameter, so every page of a list is one SQL text, which the driver prepares once.
+`Query::slice()` returns a copy of a compiled query with another offset, another row count or both,
+and compiles nothing:
+
+```php
+$Page = $Database
+   ->table(Tables::Users)
+   ->select(Columns::Id, Columns::Name)
+   ->order(Orders::Asc, Columns::Id)
+   ->limit(10, 0)
+   ->compile();
+
+$Page->SQL;        // SELECT "id", "name" FROM "users" ORDER BY "id" ASC LIMIT 10 OFFSET $1
+$Page->parameters; // [0]
+
+$Third = $Page->slice(offset: 20);
+
+$Third->SQL === $Page->SQL; // true
+$Third->parameters;         // [20]
+```
+
+Give the first page its offset, `0` included: a query compiled without one has no place for it, and
+`slice(offset: 20)` on it throws.
+
+The row count is a parameter too on MySQL. PostgreSQL and SQLite have it in the text: without the
+number, the plan PostgreSQL keeps for a statement that runs often can read a whole index to return a
+few rows, and SQLite compiles the statement again on each run. There, `slice(count: 50)` writes
+`LIMIT 50` in the copy, which is another text to prepare. It needs a `limit()` in every dialect: a
+query compiled with `skip()` alone takes another offset only.
+
 ## Modes
 
 A builder is in one of four modes and compiles the statement of its mode. The mode is
@@ -195,7 +227,7 @@ call that sets one wins:
 | Mode | Set by | Compiles | Built from |
 | --- | --- | --- | --- |
 | `Modes::Select` (the default) | `select()`, `distinct()`, `count()`, `aggregate()` | `SELECT` | columns, joins, filters, `group()`, `having()`, `order()`, `limit()`, `skip()`, `lock()` |
-| `Modes::Insert` | `insert()`, `upsert()` | `INSERT` | `set()` values, `upsert()` conflict columns, `output()` |
+| `Modes::Insert` | `insert()`, `upsert()`, `reconcile()` | `INSERT` | `set()` values, the conflict handling of `upsert()` or `reconcile()`, `output()` |
 | `Modes::Update` | `update()` | `UPDATE` | `set()` values, filters, `output()` |
 | `Modes::Delete` | `delete()` | `DELETE` | filters, `output()` |
 
@@ -216,10 +248,11 @@ $Builder->Mode === Modes::Insert; // true
 $Builder->compile()->SQL;         // INSERT INTO "users" ("name") VALUES ($1)
 ```
 
-A call of another mode keeps everything recorded before it, and each statement takes only what
-the table lists for it; the rest is left out without an error. `insert()->set(...)->count()`
-compiles `SELECT COUNT(*) FROM "users"`, and `limit()`, `order()` or `join()` on an `update()` do
-not reach the `UPDATE`. A CTE from `define()` goes before the statement in every mode.
+A call of another mode keeps everything recorded before it. `insert()->set(...)->count()` compiles
+`SELECT COUNT(*) FROM "users"`, and leaves the values out. An `UPDATE` or a `DELETE` never leaves a
+clause out: `join()`, `group()`, `having()`, `order()`, `limit()`, `skip()` or `lock()` on one makes
+`compile()` throw, since without it the statement would change more rows than the chain says. A CTE
+from `define()` goes before the statement in every mode.
 
 ## Errors
 
@@ -252,7 +285,12 @@ Thrown by `compile()`:
 | `SQL insert/update requires at least one set value.` | `insert()`, `upsert()` or `update()` without `set()` |
 | `SQL update/delete requires at least one filter.` | `update()` or `delete()` without `filter()`, `match()` or `nest()` |
 | `SQL insert set columns must have the same value count.` | `set()` calls with different value counts, made before `upsert()` switched the builder to `INSERT`; after `insert()`, `set()` throws it at once |
-| `SQL subquery placeholders could not be rewritten.` | PHP's regular-expression engine failed while renumbering the `$n` or `?n` placeholders of an embedded subquery — not expected in practice |
+| `SQL insert/update/delete table cannot be an expression with bound values.` | `table()` with such an `Expression`, on a statement that writes |
+| `SQL update/delete does not take limit().` | A reading clause on an `update()` or a `delete()`; the message names it: `join()`, `group()`, `having()`, `order()`, `limit()`, `skip()` or `lock()` |
+| `SQL expression marks 1 value(s) with ?, 2 given.` | An `Expression` whose `?` marks and values do not match in number |
+| `SQL expression marks have no number: write ? instead of ?1.` | A numbered mark in an `Expression` with values |
+| `SQL dialect reads every bare ? as a placeholder: ?? cannot write one.` | `??` in an `Expression` with values, on MySQL or SQLite |
+| `SQL placeholders could not be rewritten.` | PHP's regular-expression engine failed while numbering the placeholders of an embedded statement or an `Expression` — not expected in practice |
 
 `compile($Dialect)` also re-runs every call through that dialect, so a call it refuses throws from
 `compile()` with the call's own message.
@@ -267,22 +305,47 @@ Thrown by the call:
 | `SQL expression alias conflicts with an existing column alias.` | `alias()` | An `Expression` whose text already has a column alias |
 | `SQL column alias conflicts with an existing expression alias.` | `alias()` | A column whose quoted name already has an `Expression` alias |
 | `SQL aggregate cannot take *: use count() for COUNT(*).` | `aggregate()` | `*` as the column |
-| `SQL BETWEEN filter requires exactly two values.` | `filter()`, `having()` | `Operators::Between` without an array of two values |
-| `SQL IN filter requires a non-empty array value.` | `filter()`, `having()` | `Operators::In` with neither a non-empty array nor a builder or compiled query |
+| `SQL filter requires an operator: only an Expression can be a whole condition.` | `filter()`, `having()` | A column without an operator |
+| `SQL whole condition takes no value: bind it in the Expression.` | `filter()`, `having()` | A value with an `Expression` and no operator |
+| `SQL BETWEEN filter requires exactly two values.` | `filter()`, `having()` | `Operators::Between` or `NotBetween` without an array of two values; the message names the operator |
+| `SQL IN filter requires a non-empty array value.` | `filter()`, `having()` | `Operators::In` or `NotIn` with neither a non-empty array nor a builder or compiled query; the message names the operator |
+| `SQL NOT IN filter cannot hold null: no row would ever match.` | `filter()`, `having()` | A `null` in the array of `Operators::NotIn` |
+| `SQL subquery requires Operators::In or Operators::NotIn.` | `filter()`, `having()` | A builder or a compiled query as the value of another operator |
+| `SQL IN filter cannot hold a subquery in its list.` | `filter()`, `having()` | A builder or a compiled query inside an array; the message names the operator |
+| `SQL set value cannot be a subquery.` | `set()` | A builder or a compiled query as a value |
 | `SQL literal filters do not accept values.` | `filter()`, `having()` | A value with `Operators::IsNull`, `IsNotNull`, `IsTrue` or `IsFalse` |
-| `SQL nested filter requires at least one filter.` | `nest()` | The closure added no `filter()`, `match()` or `nest()` |
+| `SQL nested filter requires at least one filter.` | `nest()`, `join()` | The closure added no `filter()`, `match()` or `nest()` |
+| `SQL group accepts only filter(), match() and nest(), not order().` | `nest()`, `join()` | The closure called anything else; the message names it |
+| `SQL dialect does not support FULL JOIN.` | `join()` | `Joins::Full` on a MySQL builder |
+| `SQL join cannot compare two columns with IN: use a closure.` | `join()` | An operator that does not compare two columns; the message names it |
+| `SQL join requires an operator and a right side, or a closure.` | `join()` | One column without the operator or the other column |
+| `SQL join group takes no operator and no right side.` | `join()` | A closure with an operator or a column after it |
 | `SQL text match value must be a string.` | `match()` | A value that is not a `string` — an `Expression` included |
 | `SQL order requires a column identifier.` | `order()` | A `Nulls` case as the column: `order(Orders::Asc, Nulls::Last)` instead of `order(Orders::Asc, $Column, Nulls::Last)` |
-| `SQL limit and offset must be non-negative integers.` | `limit()` | A negative count or offset |
+| `SQL limit and offset must be non-negative integers.` | `limit()`, `Query::slice()` | A negative count or offset |
+| `SQL query was compiled with no bound offset: call skip() on the builder, zero included.` | `Query::slice()` | An offset for a query compiled without one; `SQL query was compiled with no row count: call limit() on the builder.` is the one of a row count |
 | `SQL offset must be a non-negative integer.` | `skip()` | A negative offset |
 | `SQL dialect does not support RETURNING output.` | `output()` | A MySQL or SQLite builder |
 | `SQL dialect does not support upsert handling.` | `upsert()` | A dialect whose `check(Capabilities::Upsert)` is `false` — none of the three shipped ones |
 | `SQL upsert requires at least one conflict column.` | `upsert()` | No column |
+| `SQL dialect has no conflict target: pass null to answer any unique key.` | `reconcile()` | `$Targets` on a MySQL builder |
+| `SQL dialect requires a conflict target to update.` | `reconcile()` | Updates without `$Targets` on a PostgreSQL builder |
+| `SQL conflict target cannot be empty: pass null to answer any unique key.` | `reconcile()` | `[]` as `$Targets` |
+| `SQL conflict predicate requires a conflict target.` | `reconcile()` | `$Predicate` without `$Targets` |
+| `SQL conflict predicate cannot have bound values: write them in its text.` | `reconcile()` | A `$Predicate` with values |
+| `SQL insert already has upsert() handling.` | `reconcile()` | Both on one builder; `upsert()` after `reconcile()` throws the mirror of it |
+| `SQL dialect does not support row locks.` | `lock()` | A SQLite builder |
+| `SQL dialect does not support FOR NO KEY UPDATE.` | `lock()` | `Locks::NoKeyUpdate` or `Locks::KeyShare` on a MySQL builder; the message names it |
 | `SQL identifier cannot be empty.` | `new Identifier()` | An empty name |
 | `SQL identifier segment cannot be empty.` | The call that receives the name | A dotted name with an empty part, such as `'public.'` or `'a..b'` |
 | `SQL enum identifiers must be non-empty strings.` | The call that receives the case | A case of an int-backed enum, or a string-backed case whose value is `''` |
 | `SQL object identifiers must render to non-empty strings.` | The call that receives the object | A `Stringable` whose string is `''` |
+| `SQL identifier cannot be a compiled query.` | The call that receives the name | A `Query` where a column or a table goes |
+| `SQL identifier cannot hold a NUL byte.` | The call that receives the name | A name or an `Expression` with a NUL byte |
+| `SQL name cannot be an expression with bound values.` | `set()`, `alias()`, `upsert()`, `reconcile()`, `define()`, `lock()` | An `Expression` with values where only a name fits |
 | `SQL expression cannot be empty.` | `new Expression()` | An empty fragment |
+| `SQL expression values must be scalar, null or DateTimeInterface.` | `new Expression()` | A value no driver binds |
+| `SQL expression with bound values cannot be rendered as text.` | A cast to `string` | An `Expression` with values, outside the builder |
 | `SQL builder dialect is not registered: mariadb` | `new SQL()`, `Dialects::fetch()` | A `driver` with no dialect |
 
 A plain `string`, or a case of an enum without values, where a name goes fails PHP's own type check
@@ -362,7 +425,8 @@ public private(set) array $joins = []
 ```
 
 One entry per `join()`: its quoted `table`, `left` and `right` names, its `operator` (an
-`Operators` case) and its `join` (a `Joins` case).
+`Operators` case), its `join` (a `Joins` case) and its `filters`. A join with a closure has its
+predicates in `filters`, a `null` operator and empty names.
 
 ```php
 public private(set) array $groups = []
@@ -387,7 +451,7 @@ The row count `limit()` set, or `null` without one.
 public private(set) int $offset = 0
 ```
 
-The offset the last `limit()` or `skip()` call set; `0` means none.
+The offset the last `limit($count, $offset)` or `skip()` call set; `0` when none did.
 
 ```php
 public private(set) null|Locks $Lock = null
@@ -395,6 +459,12 @@ public private(set) null|Locks $Lock = null
 
 The `Locks` case `lock()` set, or `null`. A builder with one compiles a `Query` whose `reading` is
 `false`.
+
+```php
+public private(set) null|Waits $Wait = null
+```
+
+The `Waits` case the last `lock()` was given, or `null`.
 
 ```php
 public private(set) array $assignments = []
@@ -423,20 +493,45 @@ join, and it is dropped.
 ### Query
 
 ```php
-__construct (string $sql, array $parameters = [], bool $reading = false)
+__construct (
+   string $sql,
+   array $parameters = [],
+   bool $reading = false,
+   null|int $limit = null,
+   null|int $offset = null,
+   null|int $place = null,
+   array $raws = [],
+   array $Followers = []
+)
 ```
 
 A compiled statement: `compile()` builds one, and you can build one around raw SQL for `query()`.
 `$parameters` are the bound values, in placeholder order. `$reading` decides
 **[read replica](/guide/database-read-replicas/overview/)** routing and only matters when replicas
 are configured: `true` lets `query()` send the statement to a replica, while the default `false`
-keeps it on the primary and counts it as a write for read-after-write.
+keeps it on the primary and counts it as a write for read-after-write. `$limit` and `$offset` are the
+positions in `$parameters`, from `0`, of the row count and the offset `slice()` may replace; `$place`
+is the position in `$sql` of a row count written in the text, and `$raws` the texts inside `$sql` that
+can still make a `true` false: the raw ones a builder embeds. Pass `Followers:` by name to carry
+follow-up statements that must run after this one in order (for example, `CREATE INDEX` statements
+emitted beside `CREATE TABLE` by `Schema::create()` on PostgreSQL and SQLite); nested followers are
+flattened, and any writing follower sets `$reading` to `false`.
+
+```php
+slice (null|int $count = null, null|int $offset = null): static
+```
+
+Returns a copy with another row count, another offset or both. The SQL text is the same, except for
+another row count on PostgreSQL and SQLite. What you leave out stays. Throws `InvalidArgumentException` for a negative number, and for a number the statement
+was not compiled with — see [Reuse a compiled query](#reuse-a-compiled-query).
 
 ```php
 public private(set) string $SQL
 ```
 
-The statement text. `__toString()` returns it.
+The statement text. `__toString()` returns it for a single statement, and throws
+`InvalidArgumentException` when `$Followers` is not empty (iterate `$Query->split()` instead so
+follow-up statements are never dropped in silence).
 
 ```php
 public private(set) array $parameters
@@ -445,11 +540,31 @@ public private(set) array $parameters
 The bound values, in the order of their placeholders.
 
 ```php
-public private(set) bool $reading
+public bool $reading
 ```
 
-Whether the statement only reads. `compile()` sets it for a `SELECT` without `lock()`, and
-`query()` reads it to route the statement.
+Whether the statement only reads: a `SELECT` that neither locks nor writes. The expressions and the
+queries a builder embeds are classified the first time you read it, not when you compile; `query()`
+reads it to route the statement, only when replicas are configured.
+
+```php
+public private(set) array $Followers = []
+```
+
+Follow-up `Query` statements to run in order after this one. Migration and seed runners expand and
+execute them automatically; `$Database->query()`, `$Transaction->query()` and embedded subqueries
+refuse a `Query` with followers (`InvalidArgumentException`) so follow-up statements are never
+silently dropped.
+
+```php
+split (): array
+```
+
+Returns every statement carried by this `Query` as a flat list of single-statement `Query` objects,
+in execution order, each with an empty `$Followers`. Outside a migration or seeder, iterate
+`$Query->split()` and pass each statement to `$Database->query()` — wrap the loop in
+`$Database->transact()` on PostgreSQL or SQLite so a failing follow-up statement rolls back the
+head statement.
 
 ### Enums on this page
 
@@ -460,9 +575,11 @@ the SQL it compiles to, is in
 | Enum | Cases used here |
 | --- | --- |
 | `Capabilities` | `Output`, `Upsert` |
+| `Joins` | `Full` |
+| `Locks` | `KeyShare`, `NoKeyUpdate` |
 | `Modes` | `Delete`, `Insert`, `Select`, `Update` |
 | `Nulls` | `Last` |
-| `Operators` | `Between`, `Equal`, `In`, `IsFalse`, `IsNotNull`, `IsNull`, `IsTrue` |
+| `Operators` | `Between`, `Equal`, `In`, `IsFalse`, `IsNotNull`, `IsNull`, `IsTrue`, `NotBetween`, `NotIn` |
 | `Orders` | `Asc`, `Desc` |
 
 Next: **[Reading rows](/manual/ADI/Databases/SQL/Builder/Reading/overview/)**,

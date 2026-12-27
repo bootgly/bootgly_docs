@@ -96,23 +96,60 @@ $Table->add('settings', Types::Json)->default = new Expression("('{}')");  // DE
   MySQL `1067`, and SQLite leaves the default out.
 - An insert may still give the id itself. On PostgreSQL that leaves the identity behind — see
   **[Explicit keys and identity sequences](/manual/ADI/Databases/SQL/Schema/Dialects/overview/#explicit-keys-and-identity-sequences)**.
-- `constrain()` marks this one column: `Keys::Primary` on two columns gives two `PRIMARY KEY`
-  clauses, and every engine refuses the table. A composite primary key needs a raw statement.
+  Pass `generate(always: true)` on PostgreSQL for `GENERATED ALWAYS AS IDENTITY`, which refuses
+  explicit key inserts (omit the id in seeders on such tables; MySQL and SQLite refuse
+  `always: true` with `schema dialect lacks capability: GeneratedAlways.`).
+- For composite primary or unique keys, call `$Table->constrain()` at the table level:
 
-> [!WARNING]
-> For now, SQLite ignores `generate()` on a column that is not the primary key: the column is
-> created as a plain `NOT NULL` integer with nothing to fill it, so every insert that leaves it out
-> fails with `NOT NULL constraint failed`. On SQLite, generate the primary key only.
+```php
+$Schema->create('members', function (Blueprint $Table): void {
+   $Table->add('tenant_id', Types::BigInteger);
+   $Table->add('id', Types::BigInteger);
+   $Table->add('email', Types::String)->limit(190);
+
+   $Table->constrain(Keys::Primary, ['tenant_id', 'id']);
+   $Table->constrain(Keys::Unique, ['tenant_id', 'email'], name: 'members_email');
+});
+```
+
+- Declaring `Keys::Primary` on two columns, on both a column and the table, or twice at the table
+  level throws `InvalidArgumentException` at compile time, as does marking any table-level primary
+  key column `nullable = true`.
+- MySQL ignores primary key constraint names (every primary key is named `PRIMARY`), so passing
+  `name:` with `Keys::Primary` is refused on MySQL — omit `name:` and drop it in `alter()` with
+  `$Table->unconstrain('PRIMARY')`.
+- MySQL allows at most one `AUTO_INCREMENT` column per table and requires it to be the first column
+  of a key, foreign key or index — otherwise the MySQL server rejects the statement with `1075`
+  leaving nothing behind (in a composite primary key where the generated column is not first, add
+  `$Table->index('id')` or put it first in the key).
+- SQLite accepts `generate()` on a single-column primary key — whether marked inline or via
+  `$Table->constrain(Keys::Primary, 'id')` — and refuses it on any non-primary column or
+  multi-column primary key (`InvalidArgumentException: SQLite schema dialect lacks capability:
+  GeneratedColumn.`).
 
 ### Checks
 
 ```php
+// Inline column check
 $Table->add('age', Types::Integer)->check('age >= 0');  // "age" INTEGER NOT NULL CHECK (age >= 0)
+
+// Named table-level check (can span columns and be dropped/replaced later)
+$Table->check('amount > 0', name: 'orders_amount_ck');
+// CONSTRAINT "orders_amount_ck" CHECK (amount > 0)
+
+// Drop and widen a named check in a single alter() (PostgreSQL & MySQL 8.0.19+)
+$Schema->alter('orders', function (Blueprint $Table): void {
+   $Table->unconstrain('orders_amount_ck');
+   $Table->check('amount >= 0', name: 'orders_amount_ck');
+});
 ```
 
-`check()` adds `CHECK (…)` to the column; call it again for another one. The expression is raw SQL
-written into the statement as is — a string or an `Expression` alike — so never build it from user
-input. PostgreSQL, MySQL and SQLite all enforce it.
+`Column::check()` adds `CHECK (…)` to a column; `$Table->check()` adds a table-level `CHECK` (with
+an optional `name:`). Pass `name:` when a later migration may drop and replace the check in one
+`$Schema->alter()` via `$Table->unconstrain()` + `$Table->check()` (PostgreSQL and MySQL 8.0.19+;
+SQLite refuses `DropConstraint` and `AddConstraint`). Expressions are trusted raw SQL — never build
+them from user input, and bound `Expression` objects are refused. PostgreSQL, SQLite and MySQL
+8.0.16+ enforce them (MySQL 5.7 parses `CHECK` constraints and silently ignores them).
 
 ### Linking to another table (foreign key)
 
@@ -131,6 +168,21 @@ $Schema->create('members', function (Blueprint $Table): void {
       ->update(References::Cascade);   // change the team's id → follow it
 });
 // … CONSTRAINT "members_team_id_teams_fk" FOREIGN KEY ("team_id") REFERENCES "teams" ("id") ON DELETE SET NULL ON UPDATE CASCADE
+```
+
+For a composite foreign key (referencing a composite primary or unique key on the parent table),
+pass matching arrays of source and referenced columns:
+
+```php
+$Schema->create('orders', function (Blueprint $Table): void {
+   $Table->add('id', Types::BigInteger)->constrain(Keys::Primary);
+   $Table->add('tenant_id', Types::BigInteger);
+   $Table->add('member_id', Types::BigInteger);
+
+   $Table->reference(['tenant_id', 'member_id'], 'members', ['tenant_id', 'id'])
+      ->delete(References::Cascade);
+});
+// … CONSTRAINT "orders_tenant_id_member_id_members_fk" FOREIGN KEY ("tenant_id", "member_id") REFERENCES "members" ("tenant_id", "id") ON DELETE CASCADE
 ```
 
 The constraint is named `<table>_<column>_<referenced table>_fk` — shortened past 63 bytes, see
@@ -152,25 +204,31 @@ What happens to the rows that point at a deleted row, or at a row whose key chan
 A column can also carry its foreign key inline:
 
 ```php
-$Table->add('team_id', Types::BigInteger)->reference('teams');  // "team_id" BIGINT NOT NULL REFERENCES "teams" ("id")
+// Unnamed inline: engine names it on PostgreSQL (members_team_id_fkey) and SQLite
+$Table->add('team_id', Types::BigInteger)->reference('teams');
+// PostgreSQL / SQLite: "team_id" BIGINT NOT NULL REFERENCES "teams" ("id")
+
+// Named inline: writes CONSTRAINT <name> on all three engines
+$Table->add('team_id', Types::BigInteger)->reference('teams', 'id', 'members_team_fk');
+// PostgreSQL / SQLite: "team_id" BIGINT NOT NULL CONSTRAINT "members_team_fk" REFERENCES "teams" ("id")
 ```
 
-The inline form takes no `delete()`/`update()` rule. PostgreSQL and SQLite keep it on the column,
-and the engine names the constraint itself — `members_team_id_fkey` on PostgreSQL. MySQL ignores a
-`REFERENCES` inside a column definition, so there Bootgly compiles the key as a table-level
-constraint, after the columns in `create()` and right after the `ADD COLUMN` in `alter()`:
+The inline form takes no `delete()`/`update()` rule. On PostgreSQL and SQLite, omitting `name:`
+keeps the engine's default name (`members_team_id_fkey` on PostgreSQL, preserving v1.5 migration
+replay), while passing `name:` writes `CONSTRAINT <name> REFERENCES …`. MySQL ignores `REFERENCES`
+inside a column definition, so there Bootgly compiles the key as a table-level constraint, after
+the columns in `create()` and right after the `ADD COLUMN` in `alter()`:
 
 ```sql
 CONSTRAINT `members_team_id_teams_fk` FOREIGN KEY (`team_id`) REFERENCES `teams` (`id`)
 ```
 
-The inline `name:` is written on MySQL only. When a later migration may have to drop the key, use
-`$Table->reference()`: on every engine it takes the rules and writes the name.
-
-Declare each foreign key once, inline or with `$Table->reference()`. For now, a key declared both
-ways becomes two constraints on PostgreSQL and SQLite. MySQL keeps one when both point at the same
-column under the same name and the inline one adds no rule; any other pair sharing the generated
-name fails with `1826: Duplicate foreign key constraint name '…'`.
+Declaring an unnamed inline `->reference()` alongside a table-level `$Table->reference()` to the
+same column and target folds into a single constraint whose table-level name and rules apply on
+every engine (even when the table-level key carries a custom `name:`, provided both spell the
+target table identically — on SQLite, matching schema prefixes are normalized). An explicitly named
+inline reference folds only when the table-level reference has the same name; otherwise both
+constraints are kept.
 
 On MySQL the key holds its column and its index, which a `Down` may have to work around:
 
@@ -195,18 +253,44 @@ On MySQL the key holds its column and its index, which a `Down` may have to work
 
 ### Adding an index
 
-Create an index with `$Schema->index()`, beside the table rather than inside its blueprint — see
-**[Create a table with its indexes](/manual/ADI/Databases/SQL/Schema/overview/#create-a-table-with-its-indexes)**.
+Declare indexes directly inside `create()` or `alter()` with `$Table->index()` — or beside the
+table with `$Schema->index()`:
 
-For now, `$Table->index()` inside a `create()`/`alter()` closure has no effect: the index never
-reaches the DDL, and an `alter()` with only an index throws
-`InvalidArgumentException: ALTER TABLE requires at least one schema action.`
+```php
+$Schema->create('members', function (Blueprint $Table): void {
+   $Table->add('tenant_id', Types::BigInteger);
+   $Table->add('slug', Types::String)->limit(80);
+   $Table->add('deleted_at', Types::Timestamp)->nullable = true;
+
+   $Table->index(['tenant_id', 'slug'], unique: true, where: 'deleted_at IS NULL');
+});
+```
+
+- On **MySQL**, `$Table->index()` compiles inline inside `CREATE TABLE` (and `ADD [UNIQUE] INDEX`
+  in `alter()`). Passing `where:` is refused (`MySQL schema dialect lacks capability: PartialIndex.`).
+- On **PostgreSQL** and **SQLite**, `$Table->index()` compiles follow-up `CREATE [UNIQUE] INDEX`
+  statements attached to `$Query->Followers` (with `IF NOT EXISTS` when `create(..., exists: true)`
+  is used). Migration and seed runners execute them in order; outside a runner, iterate
+  `$Query->split()`.
+- Like `check()`, `where:` is **trusted raw SQL** written into the DDL verbatim — never build it
+  from user input, and bound `Expression` objects are refused.
+- Under `create(..., exists: true)`, duplicate follow-up index names that `IF NOT EXISTS` would
+  silently skip — on PostgreSQL, colliding after the 63-byte UTF-8 boundary or against same-table
+  `pg_class` relations (table, primary key, named keys, inline `UNIQUE`, `generate()` sequences);
+  on SQLite, ASCII case-insensitive or schema-resolved duplicates — are refused at compile time;
+  pass a distinct `name:`.
+- On PostgreSQL, a self-referencing foreign key inside the same `create()` cannot target columns
+  made unique only by `$Table->index(..., unique: true)` (because the index runs as a follow-up
+  statement); use `$Table->constrain(Keys::Unique, …)` instead. On SQLite, a double-quoted unknown
+  column name in `CREATE INDEX` is read as a string literal rather than rejected — verify column
+  names in `index()` (especially after a `rename()`).
 
 ### Picking a column type
 
 | You want… | Use |
 |-----------|-----|
-| Whole number id / counter | `Types::BigInteger`, `Types::Integer` |
+| Whole number id / counter | `Types::BigInteger`, `Types::Integer`, `Types::SmallInteger` |
+| Fixed-length code (country, currency) | `Types::Char` + `->limit(n)` |
 | Short text (names, emails) | `Types::String` + `->limit(n)` |
 | Long text | `Types::Text` |
 | True / false | `Types::Boolean` |
@@ -217,8 +301,9 @@ reaches the DDL, and an `alter()` with only an index throws
 | JSON document | `Types::Json`, `Types::JsonB` |
 | UUID | `Types::Uuid` |
 
-If you don't pass a type, you get `Types::Text`. A `String` without `limit()` is `VARCHAR(255)`.
-The SQL each type compiles to, per engine, is in
+If you don't pass a type, you get `Types::Text`. A `String` without `limit()` is `VARCHAR(255)`;
+`Char` requires an explicit positive `->limit(n)` on all three dialects. The SQL each type compiles
+to, per engine, is in
 **[Column types per engine](/manual/ADI/Databases/SQL/Schema/Dialects/overview/#column-types-per-engine)**.
 Two of them behave differently from one engine to the next:
 
@@ -361,14 +446,16 @@ These shapes are refused before anything is sent:
 | changes the type of a `Text`, `Json` or `JsonB` column and gives it a literal default | `MySQL cannot give the column "<name>" a literal default: BLOB, TEXT and JSON columns take one only as an expression, as in DEFAULT (JSON_OBJECT()).` |
 | calls `generate()` and sets a default | `MySQL cannot give the generated column "<name>" a default: an AUTO_INCREMENT column supplies its own values.` |
 | calls `generate()` with `nullable = true` | `MySQL cannot make the column "<name>" both AUTO_INCREMENT and nullable: a generated column is always NOT NULL.` |
-| calls `generate()` on a type other than `Integer`, `BigInteger` or `Boolean` | `MySQL cannot make the column "<name>" AUTO_INCREMENT as a <Type>: only the integer types carry one.` |
+| calls `generate()` on a type other than `SmallInteger`, `Integer`, `BigInteger` or `Boolean` | `MySQL cannot make the column "<name>" AUTO_INCREMENT as a <Type>: only the integer types carry one.` |
+| calls `generate(always: true)` | `MySQL schema dialect lacks capability: GeneratedAlways.` |
 | sets `nullable = false` and `default = null` | `MySQL cannot make the column "<name>" NOT NULL while it defaults to NULL.` |
 
 Each is an `InvalidArgumentException`. For now, the `Text`, `Json` and `JsonB` check runs on a
 type change only: a change that sets only a default —
 `$Table->change('bio', Types::Text)->default = 'hi'` — compiles to `ALTER COLUMN … SET DEFAULT`,
-and the server refuses it with `1101`. Nor do these checks cover `add()`: the same definitions
-written with it — in `create()` or `alter()` — compile, and the server rejects them when they run
+and the server refuses it with `1101`. Of these checks, `add()` has only the one of
+`generate(always: true)`: the other definitions written with it — in `create()` or `alter()` —
+compile, and the server rejects them when they run
 (`1067`, `1063`, `1101`). A default the type cannot hold, such as a string on an `Integer` column,
 compiles on every path, `change()` included, and fails on the server too.
 
@@ -427,6 +514,30 @@ public private(set) array $drops = []
 The names given to `remove()`.
 
 ```php
+public private(set) array $unconstrains = []
+```
+
+The constraint names given to `unconstrain()`.
+
+```php
+public private(set) array $Checks = []
+```
+
+The `Check` of each table-level `check()`.
+
+```php
+public private(set) array $Indexes = []
+```
+
+The `Index` of each `index()`, in call order.
+
+```php
+public private(set) array $Keys = []
+```
+
+The `Key` of each table-level `constrain()`.
+
+```php
 public private(set) array $references = []
 ```
 
@@ -448,35 +559,62 @@ Adds a column — `ADD COLUMN` in `alter()` — and returns it to modify.
 remove (BackedEnum|Stringable|string $Column): self
 ```
 
-`alter()` only — drops a column (`DROP COLUMN`). Returns the blueprint.
+`alter()` only — drops a column (`DROP COLUMN`). Refused in `create()`. Returns the blueprint.
 
 ```php
 change (BackedEnum|Stringable|string $Column, Types $Type): Change
 ```
 
-`alter()` only — changes a column that exists, and returns the `Change`. See
-[What a change changes](#what-a-change-changes).
+`alter()` only — changes a column that exists, and returns the `Change`. Refused in `create()`.
+See [What a change changes](#what-a-change-changes).
 
 ```php
 rename (BackedEnum|Stringable|string $From, BackedEnum|Stringable|string $To): self
 ```
 
-`alter()` only — renames a column (`RENAME COLUMN`). On PostgreSQL it must be the only action of
-its `alter()`. Returns the blueprint.
+`alter()` only — renames a column (`RENAME COLUMN`). Refused in `create()`. On PostgreSQL it must
+be the only table action of its `alter()`. Returns the blueprint.
 
 ```php
-index (BackedEnum|Stringable|string|array $Columns, null|string $name = null, bool $unique = false): Index
+constrain (Keys $Key, BackedEnum|Stringable|string|array $Columns, null|string $name = null): Key
 ```
 
-Builds the `Index` value that `$Schema->index()` compiles. **Inside a `create()`/`alter()`
-closure it currently has no effect** — see [Adding an index](#adding-an-index).
+Adds a table-level `PRIMARY KEY` or `UNIQUE` constraint over one or more columns and returns the
+`Key`. In `alter()`, requires `Capabilities::AddConstraint` (PostgreSQL and MySQL; refused on
+SQLite).
 
 ```php
-reference (BackedEnum|Stringable|string $Column, BackedEnum|Stringable|string $Table, BackedEnum|Stringable|string $Reference = 'id', null|string $name = null): Reference
+check (string|Expression $expression, null|string $name = null): Check
 ```
 
-Adds a table-level foreign key from `$Column` to `$Table`.`$Reference` and returns it, for
-`delete()`/`update()`. Without `$name`, the name is generated.
+Adds a table-level `CHECK` constraint (optionally named with `$name`) and returns the `Check`.
+Refuses empty expressions, blank names and bound `Expression` objects. In `alter()`, requires
+`Capabilities::AddConstraint`.
+
+```php
+unconstrain (BackedEnum|Stringable|string $Name): self
+```
+
+`alter()` only — drops a named `CHECK`, `UNIQUE`, `PRIMARY` or `FOREIGN KEY` constraint
+(`DROP CONSTRAINT`) on PostgreSQL and MySQL 8.0.19+, before any column drop or constraint addition
+in the same `alter()`. Refused in `create()` and on SQLite (`DropConstraint`). Returns the
+blueprint.
+
+```php
+index (BackedEnum|Stringable|string|array $Columns, null|string $name = null, bool $unique = false, null|string|Expression $where = null): Index
+```
+
+Records an `Index` on the blueprint and returns it. Compiled inline on MySQL and as follow-up
+`CREATE [UNIQUE] INDEX` statements in `$Query->Followers` on PostgreSQL and SQLite. Passing
+`$where` (trusted raw SQL — never from user input) creates a partial index (requires
+`Capabilities::PartialIndex`).
+
+```php
+reference (BackedEnum|Stringable|string|array $Column, BackedEnum|Stringable|string $Table, BackedEnum|Stringable|string|array $Reference = 'id', null|string $name = null): Reference
+```
+
+Adds a single-column or composite table-level foreign key from `$Column` to `$Table`.`$Reference`
+and returns it, for `delete()`/`update()`. Without `$name`, the name is generated.
 
 ### Column
 
@@ -532,6 +670,18 @@ public private(set) bool $generated = false
 Whether `generate()` was called.
 
 ```php
+public private(set) bool $always = false
+```
+
+Whether `generate(always: true)` was called (`GENERATED ALWAYS AS IDENTITY` on PostgreSQL).
+
+```php
+public private(set) bool $limited = false
+```
+
+Whether `limit()` was called explicitly (used to validate `Types::Char`).
+
+```php
 public private(set) bool $primary = false
 ```
 
@@ -547,7 +697,7 @@ Whether `constrain(Keys::Unique)` was called.
 public private(set) int $length = 255
 ```
 
-The `String` length `limit()` sets.
+The `String` or `Char` length `limit()` sets.
 
 ```php
 public private(set) int $precision = 0
@@ -577,7 +727,8 @@ The `check()` expressions, strings or `Expression`s, in call order.
 limit (int $length): self
 ```
 
-Sets the length of a `String` column: `VARCHAR($length)`. Other types, and SQLite, do not use it.
+Sets the length of a `String` (`VARCHAR($length)`) or `Char` (`CHAR($length)`, required across all
+three dialects) column. Other types, and SQLite's emitted SQL, do not use it.
 
 ```php
 size (int $precision, int $scale = 0): self
@@ -591,10 +742,12 @@ exact decimal precision (validating precision and scale without emitting them in
 Other types do not use them.
 
 ```php
-generate (): self
+generate (bool $always = false): self
 ```
 
-Makes the engine generate the values — see [Primary keys and generated ids](#primary-keys-and-generated-ids).
+Makes the engine generate the values; pass `always: true` for PostgreSQL `GENERATED ALWAYS AS
+IDENTITY` (refused by `Capabilities::GeneratedAlways` on MySQL and SQLite) — see
+[Primary keys and generated ids](#primary-keys-and-generated-ids).
 
 ```php
 constrain (Keys $Key): self
@@ -613,8 +766,10 @@ Adds `CHECK ($expression)`, written as is.
 reference (BackedEnum|Stringable|string $Table, BackedEnum|Stringable|string $Column = 'id', null|string $name = null): self
 ```
 
-Adds an inline `REFERENCES $Table ($Column)` to the column. MySQL compiles it as a table-level
-constraint and is the only engine that writes `$name` — see
+Adds an inline `REFERENCES $Table ($Column)` to the column. Passing `$name` writes
+`CONSTRAINT <name>` on all three engines; omitting `$name` keeps the engine's default name on
+PostgreSQL (`<table>_<column>_fkey`) and SQLite, while MySQL always compiles it as a named
+table-level constraint — see
 [Linking to another table](#linking-to-another-table-foreign-key).
 
 ### Change
@@ -676,6 +831,18 @@ public private(set) bool $generated = false
 Whether `generate()` was called.
 
 ```php
+public private(set) bool $always = false
+```
+
+Whether `generate(always: true)` was called.
+
+```php
+public private(set) bool $limited = false
+```
+
+Whether `limit()` was called explicitly.
+
+```php
 public private(set) bool $typed = true
 ```
 
@@ -691,7 +858,7 @@ The `USING` expression `cast()` sets.
 public private(set) int $length = 255
 ```
 
-The `String` length `limit()` sets.
+The `String` or `Char` length `limit()` sets.
 
 ```php
 public private(set) int $precision = 0
@@ -709,7 +876,8 @@ The `Decimal` scale `size()` sets.
 limit (int $length): self
 ```
 
-Sets the `String` length and keeps the type change.
+Sets the `String` or `Char` length and keeps the type change. Required when changing a column to
+`Types::Char`.
 
 ```php
 size (int $precision, int $scale = 0): self
@@ -720,11 +888,12 @@ when changing a column's type to `Types::Decimal` (`$precision <= 0`, `$scale < 
 `$scale > $precision` throws `InvalidArgumentException`).
 
 ```php
-generate (): self
+generate (bool $always = false): self
 ```
 
 States that the column generates its values, and keeps the type change. MySQL restates
-`AUTO_INCREMENT`; PostgreSQL keeps the identity anyway.
+`AUTO_INCREMENT`; PostgreSQL keeps the identity anyway. Passing `always: true` is refused on
+MySQL (`GeneratedAlways`), SQLite (`GeneratedAlways`) and PostgreSQL `ALTER COLUMN`.
 
 ```php
 cast (string|Expression $expression): self
@@ -733,13 +902,67 @@ cast (string|Expression $expression): self
 Sets PostgreSQL's `USING` expression, raw SQL written as is, and keeps the type change. MySQL and
 SQLite refuse it.
 
+### Key
+
+```php
+__construct (string $table, Keys $Type, array $columns, null|string $name = null)
+```
+
+A table-level `PRIMARY KEY` or `UNIQUE` constraint over `$columns`. `Blueprint::constrain()`
+creates it.
+
+```php
+public private(set) string $table
+```
+
+The table the key belongs to.
+
+```php
+public private(set) Keys $Type
+```
+
+`Keys::Primary` or `Keys::Unique`.
+
+```php
+public private(set) array $columns
+```
+
+The key columns, in order.
+
+```php
+public private(set) null|string $name
+```
+
+The constraint name: the one passed, `<table>_<columns>_unique` (dots turned into `_`, shortened
+past 63 bytes) for an unnamed `Keys::Unique`, or `null` for an unnamed `Keys::Primary`.
+
+### Check
+
+```php
+__construct (string|Expression $expression, null|string $name = null)
+```
+
+A table-level `CHECK` constraint. `Blueprint::check()` creates it.
+
+```php
+public private(set) string|Expression $expression
+```
+
+The raw SQL predicate.
+
+```php
+public private(set) null|string $name
+```
+
+The optional constraint name, or `null`.
+
 ### Reference (foreign key)
 
 ```php
-__construct (string $origin, string $source, string $table, string $column = 'id', null|string $name = null)
+__construct (string $origin, string|array $source, string $table, string|array $column = 'id', null|string $name = null)
 ```
 
-A foreign key from `$origin`.`$source` to `$table`.`$column`. `Blueprint::reference()` and
+A single-column or composite foreign key from `$origin` to `$table`. `Blueprint::reference()` and
 `Column::reference()` create it.
 
 ```php
@@ -752,7 +975,13 @@ The table that holds the key.
 public private(set) string $source
 ```
 
-The column that holds the key.
+The first source column (kept for single-column compatibility; read `$sources` for composite keys).
+
+```php
+public private(set) array $sources = []
+```
+
+The normalized list of source columns, in order.
 
 ```php
 public private(set) string $table
@@ -764,14 +993,28 @@ The referenced table.
 public private(set) string $column
 ```
 
-The referenced column.
+The first referenced column (kept for single-column compatibility; read `$columns` for composite
+keys).
+
+```php
+public private(set) array $columns = []
+```
+
+The normalized list of referenced columns, in order.
 
 ```php
 public private(set) string $name
 ```
 
-The constraint name: the one passed, or `<origin>_<source>_<table>_fk`, dots turned into `_` and
+The constraint name: the one passed, or `<origin>_<sources>_<table>_fk`, dots turned into `_` and
 shortened past 63 bytes.
+
+```php
+public private(set) bool $named = false
+```
+
+Whether an explicit `$name` was passed (controls whether an inline reference writes `CONSTRAINT
+<name>` on PostgreSQL and SQLite).
 
 ```php
 public private(set) null|References $Delete = null
@@ -800,10 +1043,10 @@ Sets the `ON UPDATE` rule.
 ### Index
 
 ```php
-__construct (string $table, array $columns, null|string $name = null, bool $unique = false)
+__construct (string $table, array $columns, null|string $name = null, bool $unique = false, null|string|Expression $where = null)
 ```
 
-An index over `$columns`. `Blueprint::index()` creates it, for `$Schema->index()`.
+An index over `$columns`, optionally partial with `$where`. `Blueprint::index()` creates it.
 
 ```php
 public private(set) string $table
@@ -821,13 +1064,20 @@ The indexed columns, in order.
 public private(set) string $name
 ```
 
-The index name: the one passed, or `<table>_<columns>_<index|unique>`, shortened past 63 bytes.
+The index name: the one passed, or `<table>_<columns>_<index|unique>`, dots turned into `_` and
+shortened past 63 bytes.
 
 ```php
 public private(set) bool $unique
 ```
 
 Whether it is a unique index.
+
+```php
+public private(set) null|string|Expression $where = null
+```
+
+The optional partial-index predicate, or `null`.
 
 ### Rename
 
@@ -858,6 +1108,13 @@ public const int LIMIT = 63
 The longest generated name, in bytes.
 
 ```php
+static compose (array $parts): string
+```
+
+Joins `$parts` with `_`, replaces every `.` with `_`, and passes the result through `limit()`.
+`Index`, `Key` and `Reference` build their conventional names with it.
+
+```php
 static limit (string $name): string
 ```
 
@@ -870,8 +1127,9 @@ Namespace `Bootgly\ADI\Databases\SQL\Schema\Auxiliaries`.
 
 | Enum | Case | Means |
 |------|------|-------|
-| `Types` | `BigInteger`, `Integer` | whole numbers, 64 and 32 bits |
+| `Types` | `BigInteger`, `Integer`, `SmallInteger` | whole numbers, 64, 32 and 16 bits |
 | | `Boolean` | true / false |
+| | `Char` | fixed-length text, requires positive `limit()` |
 | | `Decimal` | exact decimal, shaped by `size()` |
 | | `Float` | double-precision floating point |
 | | `String` | text up to `limit()` characters |
@@ -885,7 +1143,7 @@ Namespace `Bootgly\ADI\Databases\SQL\Schema\Auxiliaries`.
 | `References` | `Cascade`, `NoAction`, `Restrict`, `SetDefault`, `SetNull` | the rules in [Linking to another table](#linking-to-another-table-foreign-key) |
 | `Defaults` | `None` | no default: clears a default, or drops one in a `change()` |
 | `Directions` | `Up`, `Down` | the direction the migration Runner applies a migration in; no public method takes it |
-| `Capabilities` | `AddConstraint`, `AlterColumnDefault`, `AlterColumnNullability`, `AlterColumnType`, `AlterColumnUsing`, `DropColumn`, `DropConstraint`, `MultiActionAlter`, `RenameColumn` | what a dialect can compile — see **[What each engine can do](/manual/ADI/Databases/SQL/Schema/Dialects/overview/#what-each-engine-can-do)** |
+| `Capabilities` | `AddConstraint`, `AlterColumnDefault`, `AlterColumnNullability`, `AlterColumnType`, `AlterColumnUsing`, `DropColumn`, `DropConstraint`, `GeneratedAlways`, `GeneratedColumn`, `MultiActionAlter`, `PartialIndex`, `RenameColumn` | what a dialect can compile — see **[What each engine can do](/manual/ADI/Databases/SQL/Schema/Dialects/overview/#what-each-engine-can-do)** |
 
 The SQL each `Types` case compiles to, per engine, is in
 **[Column types per engine](/manual/ADI/Databases/SQL/Schema/Dialects/overview/#column-types-per-engine)**.

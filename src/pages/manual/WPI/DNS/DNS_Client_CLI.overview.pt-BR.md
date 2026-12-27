@@ -230,20 +230,22 @@ public function configure (Configuring ...$Configs): self
 Aplica uma `DNS_Client_CLI\Configs` (`Configuring` é a interface `Bootgly\ABI\Configs`). Retorna o nó.
 
 ```php
-public function resolve (string $host, null|Closure $Wait = null, null|int $deadline = null, null|(Events & Loops & Scheduler) $Reactor = null): array
+public function resolve (string $host, null|Closure $Wait = null, null|int $deadline = null, null|(Events & Loops & Scheduler) $Reactor = null, null|int $port = null): array
 ```
 
 Resolve `$host` — um nome (um ponto final pula a lista de busca) ou um literal IP (IPv6 puro ou
-entre colchetes) — para os endereços canônicos que um discador deve tentar, em ordem, no máximo 32
-por família. Com `$Wait` — a ponte de espera de quem chama, `fn ($value = null) =>
-$Response->wait($value)` — dentro de uma Fiber num worker do servidor, a busca estaciona em vez de
-bloquear. `$deadline` (monotônico, nanossegundos de `hrtime(true)`) encerra a busca sem resolver
-quando passa, mesmo antes do timeout do próprio resolvedor; um deadline já vencido não pergunta
-nada. `$Reactor` é o loop em que quem chama roda: quem chama de outro loop que não o do worker vai
-ao resolvedor do sistema em vez de estacionar num driver que ninguém rodaria. Fora de um worker, um
-nome não resolvido é perguntado de novo na próxima chamada. Retorna `[]` quando o nome não resolve
-ou é recusado. Esta é a forma do seam de discagem `TCP_Client_CLI::$Resolution`, que os clientes
-HTTP e WebSocket definem como este método.
+entre colchetes, incluindo IPv4 mapeado em IPv6 entre colchetes) — para os endereços canônicos que
+um discador deve tentar, em ordem, no máximo 32 por família. Com `$Wait` — a ponte de espera de
+quem chama, `fn ($value = null) => $Response->wait($value)` — dentro de uma Fiber num worker do
+servidor, a busca estaciona em vez de bloquear. `$deadline` (monotônico, nanossegundos de
+`hrtime(true)`) encerra a busca sem resolver quando passa, mesmo antes do timeout do próprio
+resolvedor; um deadline já vencido não pergunta nada. `$Reactor` é o loop em que quem chama roda:
+quem chama de outro loop que não o do worker vai ao resolvedor do sistema em vez de estacionar num
+driver que ninguém rodaria. `$port` é a porta de destino opcional encaminhada por
+`TCP_Client_CLI::$Resolution` (não usada pelo DNS). Fora de um worker, um nome não resolvido é
+perguntado de novo na próxima chamada. Retorna `[]` quando o nome não resolve ou é recusado. Esta
+é a forma do seam de discagem `TCP_Client_CLI::$Resolution`, que os clientes HTTP e WebSocket
+definem como este método.
 
 ```php
 public function query (string $name, int $type, null|Closure $Wait = null): Answer

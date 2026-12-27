@@ -194,10 +194,10 @@ $Second->next;                         // null: the walk is over
 On PostgreSQL, the second `paginate()` sends:
 
 ```sql
-SELECT "id", "name", "active", "city" FROM "users" WHERE ("id" < $1 OR "id" > $2) AND (("id" > $3)) ORDER BY "id" ASC LIMIT 3
+SELECT "id", "name", "active", "city" FROM "users" WHERE ("id" < $1 OR "id" > $2) AND (("id" > $3)) ORDER BY "id" ASC LIMIT 3 OFFSET $4
 ```
 
-The `OR` stays in parentheses and the keyset of the page — the rows after id 2 — is ANDed after it; `LIMIT 3` is the page plus the probe row.
+The `OR` stays in parentheses and the keyset of the page — the rows after id 2 — is ANDed after it; `LIMIT 3` is the page plus the probe row, and the offset is bound as `0`.
 
 In page mode the `COUNT(*)` must be finished when `hydrate()` runs: with an asynchronous driver (PostgreSQL, MySQL) the repository needs an await bridge (`Awaiting: $Database`, a transaction, or the HTTP database resource), otherwise `hydrate()` throws `ORM pagination count requires an await bridge.` SQLite runs each statement inside the call and never needs one. On a pooled facade, `paginate()` sends the `COUNT(*)` right behind the items query, pipelined. A transaction is a serial surface — it refuses a second statement while one is running —, so there `paginate()` sends only the items query and `hydrate()` sends the `COUNT(*)` and awaits it through the transaction; on SQLite the items query has already run by then, so `paginate()` sends both. Page pagination works inside `Transaction::map()` either way.
 

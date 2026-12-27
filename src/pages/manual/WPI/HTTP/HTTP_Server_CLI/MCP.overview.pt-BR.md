@@ -131,11 +131,10 @@ $MCP = new MCP(
 );
 ```
 
-O segmento de memória compartilhada tem tamanho fixo (1 MiB, cerca de 3.500 sessões), e
+O segmento de memória compartilhada tem tamanho fixo (1 MiB, cerca de 5.000 sessões), e
 `initialize` é o único request que dispensa sessão. Quando o armazenamento não comporta mais
 uma sessão, o `initialize` é respondido com `503`. Varrer as sessões expiradas de um
-armazenamento cheio segura o lock dele — e trava todo worker que o lê nesse meio-tempo —, então
-um armazenamento é varrido por um worker de cada vez, no máximo uma vez a cada 4 a 5 segundos, e
+armazenamento cheio visita todas as sessões, então um armazenamento é varrido por um worker de cada vez, no máximo uma vez a cada 4 a 5 segundos, e
 o `initialize` volta a ser atendido assim que uma varredura libera espaço. Os streams abertos
 ficam dentro dos registros de sessão e nunca acrescentam uma entrada ao armazenamento. Um cliente que continua enviando `initialize`
 sem usá-los consegue manter o armazenamento cheio, e as sessões novas recusadas, enquanto
@@ -144,8 +143,7 @@ continuar: num endpoint aberto a clientes não confiáveis, coloque um guard de 
 cliente com direito a 60 requests por minuto mantém no máximo cerca de 60 sessões que nunca usa,
 então cerca de 60 clientes assim lotam o armazenamento. Uma sessão usada vive o `TTL` inteiro,
 então dimensione o `TTL` pelo tempo que seus clientes realmente ficam ociosos. Para mais
-sessões, dê ao transporte um Cache Redis em vez de um segmento compartilhado maior: o custo da
-varredura cresce com o quadrado do tamanho do segmento. Um segmento mantém o tamanho com que foi
+sessões, dê ao transporte um Cache Redis, ou um `shared` injetado com um `size` maior. Um segmento mantém o tamanho com que foi
 criado até ser removido (`ipcrm`) ou o host reiniciar.
 
 ## Sem sessão: a revisão stateless
@@ -248,9 +246,15 @@ o transporte nunca lê headers `Mcp-Param-*`. Clientes com sessão continuam ven
 **Cancelamento.** Um cliente que fecha a conexão antes de a chamada começar — enquanto um
 middleware na frente da rota ainda espera, por exemplo — nunca tem a chamada executada. Uma
 chamada em execução que aguarda I/O (uma consulta ao banco, uma requisição HTTP) é abandonada nesse
-ponto de espera: ela nunca é retomada, e só os blocos `finally` dela rodam. Uma chamada que nunca
-aguarda não pode ser parada (o PHP não consegue interromper uma closure em execução) e termina o
-trabalho dela. Nos dois casos, nada é escrito depois que o cliente saiu.
+ponto de espera: por padrão na 1.x (`deferredEviction: false`), a Fiber nunca é retomada e só os
+blocos `finally` dela rodam; com `Response\Configs(deferredEviction: true)`, a espera lança
+`Response\Eviction` para que limpezas em `finally` aguardem de forma assíncrona sem prender o
+worker (qualquer `catch (Throwable)` numa tool precisa relançar `Eviction`). Como `Eviction`
+implementa `Bootgly\ACI\Events\Abandonment`, o despachante JSON-RPC a deixa passar direto sem
+capturá-la como `-32603` nem chamar o `Reporter` — assim, num batch (`2025-03-26` ou `2024-11-05`),
+as chamadas restantes que ainda não começaram nunca rodam. Uma chamada que nunca aguarda não pode
+ser parada (o PHP não consegue interromper uma closure em execução) e termina o trabalho dela. Nos
+dois casos, nada é escrito depois que o cliente saiu.
 
 **Extensões e Agent Skills.** Os métodos das
 **[extensões do protocolo](/manual/API/RPC/MCP/overview/#extensões-do-protocolo)** do servidor — a

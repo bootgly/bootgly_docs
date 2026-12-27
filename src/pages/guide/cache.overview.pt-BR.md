@@ -111,7 +111,7 @@ geração lida antes do cálculo (é o que o `RBAC` faz).
 | Memory | `memory` | Por processo, na heap | O mais rápido; caches de processo único, testes, uma camada L1 na frente de um backend compartilhado (sem extensão; não é compartilhado entre workers) |
 | File | `file` (padrão) | Por host, em disco | Sempre disponível; padrão seguro |
 | APCu | `apcu` | Por processo | Dados quentes de worker único (precisa `ext-apcu`) |
-| Shared-memory | `shared` | Por host, **cross-worker** | Estado compartilhado multi-worker, rate limiting (precisa `ext-sysvshm` + `ext-sysvsem`) |
+| Shared-memory | `shared` | Por host, **cross-worker** | Estado compartilhado multi-worker, rate limiting (precisa `ext-shmop` + `ext-sysvsem`) |
 | Redis | `redis` | Rede, multi-host | Cache distribuído; RESP nativo, `ext-redis` opcional |
 
 ```php
@@ -127,7 +127,19 @@ ou uma camada L1 na frente de um backend compartilhado mais lento.
 
 O driver **Shared-memory** é o backend cross-worker canônico: mantém os dados em um segmento de
 memória compartilhada System V protegido por um semáforo System V, então todo worker forkado no
-host enxerga as mesmas entradas e `increment()` é atômico entre processos.
+host enxerga as mesmas entradas e `increment()` é atômico entre processos. O segmento tem tamanho
+fixo: uma escrita que não cabe lança `RuntimeException` e mantém o que já estava lá; só o
+`increment()` recupera antes os registros expirados. Um segmento que já existe é usado com o
+tamanho que tem — `size` vale para um novo.
+
+`clear()` e `invalidate()` ficam dentro do `prefix` do próprio cache, então dois caches com prefixos
+diferentes podem dividir um segmento. Um cache de prefixo vazio esvazia o segmento inteiro no
+`clear()`.
+
+Não há índice de tags: `invalidate()` lê todo registro sob o prefixo (com prefixo vazio, todo registro
+do segmento), mesmo quando nenhum tem a tag. São alguns décimos de milissegundo com 1.000 registros, e
+cresce com eles. Num caminho que roda a cada requisição, ponha uma versão na chave e troque-a, ou use
+`redis`.
 
 O driver **Redis** é nativo por padrão — um socket bloqueante falando RESP via o codec
 compartilhado `Bootgly\ABI\Data\RESP`, sem dependência Composer. Quando `ext-redis` está
@@ -191,8 +203,8 @@ Passe um array (ou um `Cache\Config` pronto) ao construtor:
 | `prefix` | `''` (ou `<scope>:` quando um projeto está montado) | todos | Namespace prefixado em toda chave |
 | `TTL` | `0` | todos | TTL padrão (segundos; `0` = para sempre) |
 | `path` | o diretório de cache próprio do processo — `projects/<Name>/storage/cache[-<uid>]` quando montado (ignorando `BOOTGLY_STORAGE_DIR`; `storage/cache[-<uid>]` fora de projeto) ou um diretório temporário privado (veja `Config::locate()`) | file | Diretório base |
-| `segment` | `0` | shared | Chave System V (`0` deriva uma isolada por projeto montado via `Context::identify()`) |
-| `size` | `16 MiB` | shared | Tamanho do segmento em bytes |
+| `segment` | `0` | shared | Chave System V, de 32 bits (`0` deriva uma isolada por projeto montado via `Context::identify()`) |
+| `size` | `16 MiB` | shared | Tamanho em bytes do segmento que ele cria (no mínimo 4096); um que já existe mantém o seu |
 | `host` / `port` | `127.0.0.1` / `6379` | redis | Endpoint do servidor |
 | `password` / `database` | `''` / `0` | redis | AUTH / SELECT |
 | `timeout` | `5.0` | redis | Segundos de conexão/leitura |
@@ -261,14 +273,11 @@ incrementos posteriores não estendem a janela. Ambos emitem `X-RateLimit-Limit`
 
 > [!WARNING]
 > A migração para namespaces de política v2 inicia contadores novos no primeiro deploy, portanto
-> quotas v1 ativas reiniciam uma vez. Registros v1 antigos podem coexistir com registros v2; depois
-> que seus TTLs expiram, eles deixam de contar, mas o driver Shared-memory de capacidade fixa retém
-> seu espaço no segmento até um purge explícito. O mesmo requisito de recuperação se aplica à
-> expiração normal de contadores v2. Reserve folga no segmento, retenha a instância de Cache injetada
-> e execute `purge()` periodicamente (e depois da migração, de preferência fora do
-> tráfego quente) para recuperar registros expirados; caso contrário, armazenamento obsoleto pode
-> esgotar o
-> segmento mesmo que esses contadores já não afetem requisições.
+> quotas v1 ativas reiniciam uma vez. Registros expirados deixam de contar, e um contador que não
+> cabe recupera o espaço deles no segmento Shared-memory. O segmento continua com tamanho fixo:
+> quando está cheio de contadores **vivos**, um novo lança exceção. Reserve folga para os principals
+> que você espera numa janela, ou execute `purge()` periodicamente fora do tráfego quente para
+> poupar as requisições dessa recuperação.
 
 ## Redis assíncrono no event loop
 
@@ -303,12 +312,12 @@ toda conexão com um handshake TLS que um Redis plaintext nunca responde.
 
 O store do cache é uma **fronteira de confiança**: só a sua aplicação deveria conseguir gravar
 em `projects/<Name>/storage/cache/` (`storage/cache/` fora de projeto), no segmento SysV, no pool do APCu ou na instância Redis — proteja todos
-com permissões de filesystem e de rede. Como defesa em profundidade, os drivers `file` e
-`redis` entregam todo registro gravado a uma **allow-list `allowed_classes` fail-closed** antes
+com permissões de filesystem e de rede. Como defesa em profundidade, os drivers `file`, `redis` e
+`shared` entregam todo registro gravado a uma **allow-list `allowed_classes` fail-closed** antes
 de reconstruir qualquer coisa, então um registro adulterado nunca executa um gadget de object
 injection (`__wakeup`/`__destruct`) enquanto está sendo lido. Rejeitar o valor depois não é
-defesa — a essa altura o gadget já rodou. `shared` e `apcu` decodificam sob a mesma lista, mas
-só *depois* de a extensão do PHP ter reconstruído o registro — veja a ressalva abaixo.
+defesa — a essa altura o gadget já rodou. O `apcu` decodifica sob a mesma lista, mas só *depois*
+de a extensão do PHP ter reconstruído o registro — veja a ressalva abaixo.
 
 Por padrão nada é reconstruído além do próprio wrapper de registro `Cache\Item` do driver File.
 Cachear um objeto significa declarar a classe dele:
@@ -324,7 +333,10 @@ $Cache = new Cache([
 > Isso mudou nesta release. Um objeto cacheado **sem** ser declarado volta como um **miss** —
 > `fetch()` retorna `null` e `check()` retorna `false` — ele nunca é entregue pela metade.
 > Declare toda classe que você cacheia, inclusive classes aninhadas dentro de um array
-> cacheado. Valores feitos só de escalares e arrays não precisam de configuração nenhuma.
+> cacheado ou guardadas por outro objeto, também numa propriedade privada ou num
+> `SplObjectStorage`. Valores feitos só de escalares e arrays não precisam de configuração nenhuma.
+> Uma classe que só tem a forma antiga `Serializable` grava um corpo que o Bootgly não sabe ler: tudo que
+> nele parecer nome de classe também precisa ser declarado. Dê a ela `__serialize()` e `__unserialize()`.
 
 Os registros são decodificados com um limite de aninhamento de 256, o que deixa espaço para
 cerca de **250 níveis** de aninhamento no seu próprio valor — muito além de qualquer estrutura
@@ -332,35 +344,35 @@ cacheada real, e existe para limitar a recursão que um registro adulterado pode
 valor mais profundo que isso, assim como um registro cujos bytes não batem mais com os tipos
 declarados das propriedades, volta como um **miss** em vez de levantar erro.
 
-Enums são a única exceção: o PHP os restaura fora do `allowed_classes`, então um enum cacheado
-volta sem precisar ser declarado. Um enum não pode ter destructor, então nenhum deles é um
-gadget.
+Declare também os enums que você cacheia: o PHP resolve um enum fora do `allowed_classes`, então o
+Bootgly lê antes os nomes nos bytes e nunca entrega ao autoloader um que você não declarou. No
+`shared`, um enum não declarado é um **miss**. Nos outros drivers ele ainda volta quando a classe já
+está carregada, e é um miss quando não está.
 
-`file` e `redis` aplicam a lista **antes** de qualquer reconstrução: protegem uma chamada a
-`unserialize()` diretamente. `shared` e `apcu` guardam os registros do Bootgly como strings
-opacas e as decodificam em PHP sob a mesma allow-list — mas `shm_get_var()` e `apcu_fetch()`
-não aceitam opção nenhuma e reconstroem o que quer que o store guarde **antes** de qualquer
-código do driver rodar. Nesses dois drivers a lista barra, portanto, um *registro* adulterado,
-não um *objeto* plantado: um processo que consiga gravar no segmento SysV ou no pool do APCu
-faz o leitor disparar um `__wakeup`/`__destruct` à escolha dele. É uma limitação conhecida das
-duas extensões, não algo que o driver consiga recusar; a única contenção é a própria fronteira
-— as permissões `0600` do segmento e quem consegue executar no pool do APCu — e é por isso que
-o handler de Session usa `file` por padrão. O `memory` não precisa de lista: guarda valores
-vivos no heap do processo e nunca serializa.
+```php
+$Cache = new Cache([
+   'driver' => 'shared',
+   'classes' => [Status::class],   // enum Status: string { … }
+]);
+```
 
-Como `shared` e `apcu` agora gravam strings opacas, as escritas do *próprio* Bootgly também
-nunca carregam um grafo de objetos. O primeiro processo que anexa um segmento escrito por um
-Bootgly anterior descarta o segmento, então um deploy zera contadores de rate limit e derruba
-sessões compartilhadas exatamente uma vez, e as leituras do `shared` custam cerca de 9-13% a
-mais.
+`file`, `redis` e `shared` aplicam a lista **antes** de qualquer reconstrução: protegem uma chamada a
+`unserialize()` diretamente. Os bytes de um segmento `shared` também têm os limites conferidos, e um
+segmento corrompido é esvaziado em vez de seguido. Um processo do mesmo usuário ainda consegue
+alterar ou remover os *valores* ali, então mantenha `permissions` em `0600` e não abra o segmento
+para o grupo.
+
+O `apcu` guarda os registros do Bootgly como strings opacas e as decodifica sob a mesma lista — mas
+`apcu_fetch()` não aceita opção nenhuma e reconstrói o que quer que o store guarde **antes** de
+qualquer código do driver rodar. Ali a lista barra um *registro* adulterado, não um *objeto*
+plantado. A memória do APCu pertence a um SAPI: só código que já roda naquele mesmo pool PHP
+consegue gravar nela. Não divida um pool com código em que você não confia; a `ext-apcu` não oferece
+uma leitura com que o driver pudesse recusar esse objeto. O `memory` não precisa de lista: guarda
+valores vivos no heap do processo e nunca serializa.
 
 > [!NOTE]
-> Trate o segmento SysV e o store do APCu como qualquer outro recurso compartilhado: mantenha
-> `permissions` em `0600`, não abra o segmento para o grupo, e lembre que a memória do APCu é
-> compartilhada por toda aplicação no mesmo pool PHP. Uma aplicação que não pode compartilhar
-> identidade de cache com vizinhas ainda deve preferir `file` ou `redis` — assim como qualquer
-> host em que código que você não controla roda como o mesmo usuário, já que esse usuário
-> consegue gravar nos dois stores.
+> Uma aplicação que não pode compartilhar identidade de cache com vizinhas deve preferir `file` ou
+> `redis` — assim como qualquer host em que código em que você não confia roda como o mesmo usuário.
 
 Um dump de debug do cache, da sua config ou do driver Redis mascara a senha do Redis, e o
 comando `AUTH` nunca aparece como argumento de stack trace. Veja [Redação](/manual/Bootgly/essential/debugging/overview/#redação).
@@ -382,8 +394,9 @@ comando `AUTH` nunca aparece como argumento de stack trace. Veja [Redação](/ma
   em um array PHP por processo (sem serialização, sem locks; o mais rápido, mas não compartilhado
   entre workers e limpo ao encerrar o processo); File grava um arquivo por chave
   com sharding por hash (temp + rename atômico por `File->replace()`, sem sincronizar com o
-  disco — um registro pode ser refeito —, `flock` para contadores); Shared usa um segmento
-  System V + semáforo com um índice de chaves vivas para `clear`/`purge`; Redis mapeia o
+  disco — um registro pode ser refeito —, `flock` para contadores); Shared guarda
+  bytes crus num segmento System V — um índice hash sobre blocos de 64 bytes — protegido por um
+  semáforo, e `clear` (sob um prefixo), `invalidate` e `purge` o percorrem algumas centenas de registros por lock; Redis mapeia o
   contrato para `SET`/`GET`/`INCRBY`/`EXPIRE`/`TTL`/`SADD`/`SMEMBERS`/`SCAN`. Um contador com
   `TTL` e `swap`/`evict`/`renew` rodam como um script `EVAL` cada, e o Redis confere cada
   comando dentro de um script contra a ACL também: contadores precisam de `EVAL` mais `SET`,
@@ -444,13 +457,12 @@ Bootgly\ABI\Resources\Cache\Drivers\Shared::probe (): void
 ```
 
 Anexa e valida antecipadamente o segmento de memória compartilhada, o semáforo System V e a
-capacidade de escrita (verificando `ext-sysvshm`, `ext-sysvsem`, posse e permissões do segmento) em
-vez de adiar o anexo para a primeira leitura/escrita. Sob o semáforo, `probe()` executa uma
-verificação não-destrutiva de escrita+remoção de um payload de 64 bytes em uma banda reservada
-dedicada acima de todas as bandas de hash, índice, tag e formato; em falha de capacidade, tenta um
-`reclaim()` de entradas expiradas antes de lançar `RuntimeException` com código
+capacidade de escrita (verificando `ext-shmop`, `ext-sysvsem`, posse e permissões do segmento) em
+vez de adiar o anexo para a primeira leitura/escrita. Sob o semáforo, `probe()` grava
+alguns bytes em memória livre e os lê de volta, sem criar registro; em falha de capacidade, recupera
+uma vez as entradas expiradas antes de lançar `RuntimeException` com código
 `Shared::CAPACITY_ERROR`. Quando `$segment` é `0`, o `Shared` deriva a chave SysV a partir de
-`Context::identify()` e do UID efetivo para que projetos montados distintos nunca compartilhem um
+`Context::identify()`, do UID efetivo e da versão do formato, para que projetos montados distintos nunca compartilhem um
 segmento. Lança `RuntimeException` em extensões ausentes, erros de permissão, falha ao anexar ou
 segmento esgotado.
 

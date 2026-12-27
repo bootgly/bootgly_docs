@@ -7,15 +7,17 @@ this page is for when it matters.
 ## The short version
 
 - **PostgreSQL** — lacks none of the capabilities below. A column rename goes in an `alter()` of
-  its own, and an index on a schema-qualified table needs a `name:` (see
-  **[Generated names](/manual/ADI/Databases/SQL/Schema/overview/#generated-names)**).
-- **MySQL** — works, with differences: no `USING` cast; nullability changes only together with a
-  type change, which restates the whole column (`MODIFY COLUMN`); an inline foreign key becomes a
-  named table-level constraint; `unindex()` and `unconstrain()` ignore `exists`.
-- **SQLite** — great for tests and local dev, but its `ALTER TABLE` is limited: one action per
-  `alter()`, no `change()` of any kind (type, default or nullability), no table-level
-  `reference()` in `alter()` — an inline one on a column you `add()` works —, no `unconstrain()`.
-  Adding, renaming and dropping columns work.
+  its own (follow-up indexes may still accompany it).
+- **MySQL** — works, with differences: no `USING` cast, no `GENERATED ALWAYS` identity and no
+  partial index (`where:`); `CHECK` constraints are enforced from MySQL 8.0.16+ (MySQL 5.7 parses
+  and ignores them); nullability changes only together with a type change, which restates
+  the whole column (`MODIFY COLUMN`); an inline foreign key becomes a named table-level constraint;
+  indexes inside `create()` compile inline; `unindex()` and `unconstrain()` ignore `exists`.
+- **SQLite** — great for tests and local dev, with limits: one table action per `alter()` (indexes
+  can still follow), no `change()` of any kind (type, default or nullability), no table-level
+  constraint addition (`constrain()`, `check()`, `reference()`) in `alter()` — an inline reference
+  on a column you `add()` works —, no `unconstrain()`, no non-primary generated column and no
+  `GENERATED ALWAYS`. Partial indexes (`where:`) work. Adding, renaming and dropping columns work.
 
 If you write a migration that an engine can't perform, compiling it **stops with a clear error**
 before anything is sent — for example
@@ -70,9 +72,12 @@ for the engine in use (see [Reference](#reference)):
 | `AlterColumnUsing` | convert the values with `cast()` (`USING`) | ✅ | ❌ | ❌ |
 | `AlterColumnDefault` | set or drop a column's default | ✅ | ✅ | ❌ |
 | `AlterColumnNullability` | change only a column's nullability | ✅ | ❌ only inside a type change | ❌ |
-| `AddConstraint` | add a foreign key with the table-level `reference()` in `alter()` | ✅ | ✅ | ❌ |
-| `DropConstraint` | drop a constraint with `unconstrain()` | ✅ | ✅ foreign keys only | ❌ |
-| `MultiActionAlter` | put several actions in one `alter()` | ✅ except a rename | ✅ | ❌ |
+| `AddConstraint` | add a table-level key, check or foreign key in `alter()` | ✅ | ✅ | ❌ |
+| `DropConstraint` | drop a constraint with `Schema::unconstrain()` or `$Table->unconstrain()` | ✅ | ✅ `DROP FOREIGN KEY` (5.7+) / `DROP CONSTRAINT` in `alter()` (8.0.19+) | ❌ |
+| `GeneratedAlways` | declare `GENERATED ALWAYS AS IDENTITY` via `generate(always: true)` | ✅ | ❌ | ❌ |
+| `GeneratedColumn` | generate values on a non-primary column via `generate()` | ✅ | ✅ | ❌ |
+| `MultiActionAlter` | put several table actions in one `alter()` | ✅ except a rename | ✅ | ❌ |
+| `PartialIndex` | declare a partial index with `where:` | ✅ | ❌ | ✅ |
 | `RenameColumn` | rename a column | ✅ in its own `alter()` | ✅ | ✅ |
 | `DropColumn` | drop a column | ✅ | ✅ | ✅ |
 
@@ -93,12 +98,14 @@ foreign keys with the table.
 |--------------|------------|-------|--------|
 | `BigInteger` | `BIGINT` | `BIGINT` | `INTEGER` |
 | `Boolean` | `BOOLEAN` | `BOOLEAN` (stored as `tinyint(1)`) | `INTEGER` |
+| `Char` | `CHAR(n)` (`limit()` required) | `CHAR(n)` (`limit()` required) | `TEXT` (`limit()` required) |
 | `Date` | `DATE` | `DATE` | `TEXT` |
 | `Decimal` | `NUMERIC(p, s)` (`size()` required) | `DECIMAL(p, s)` (`size()` required) | `TEXT` (`size()` required) |
 | `Float` | `DOUBLE PRECISION` | `DOUBLE` | `REAL` |
 | `Integer` | `INTEGER` | `INT` | `INTEGER` |
 | `Json` | `JSON` | `JSON` | `TEXT` |
 | `JsonB` | `JSONB` | `JSON` | `TEXT` |
+| `SmallInteger` | `SMALLINT` | `SMALLINT` | `INTEGER` |
 | `String` | `VARCHAR(n)` | `VARCHAR(n)` | `TEXT` |
 | `Text` | `TEXT` | `LONGTEXT` | `TEXT` |
 | `Time` | `TIME` | `TIME` | `TEXT` |
@@ -108,6 +115,9 @@ foreign keys with the table.
 
 - **`String`** takes its `n` from `limit()`, `255` without it. SQLite ignores the length: a longer
   value is stored whole.
+- **`Char`** takes its fixed length `n` from `limit()` and **requires** a positive `->limit(n)`
+  uniformly across PostgreSQL, MySQL and SQLite (preventing accidental 255-character space-padded
+  columns). SQLite validates the length and compiles `Char` to `TEXT`.
 - **`Decimal`** takes `p` and `s` from `size()` and **requires** it uniformly across PostgreSQL,
   MySQL, and SQLite (for `create()`, `add()`, and `change()`): omitting `size()`
   (`precision <= 0`) or passing `scale < 0` or `scale > precision` throws `InvalidArgumentException`
@@ -196,13 +206,19 @@ return new Config(scope: 'database')
 
 | Declaration | PostgreSQL | MySQL | SQLite |
 |-------------|------------|-------|--------|
-| `add('team_id', Types::BigInteger)->reference('teams')` | `"team_id" BIGINT NOT NULL REFERENCES "teams" ("id")`, named `members_team_id_fkey` by the engine | ``CONSTRAINT `members_team_id_teams_fk` FOREIGN KEY (`team_id`) REFERENCES `teams` (`id`)``, after the columns | `"team_id" INTEGER NOT NULL REFERENCES "teams" ("id")`, unnamed |
+| `add('team_id', Types::BigInteger)->reference('teams')` | `"team_id" BIGINT NOT NULL REFERENCES "teams" ("id")` (named `members_team_id_fkey` by PG) | ``CONSTRAINT `members_team_id_teams_fk` FOREIGN KEY (`team_id`) REFERENCES `teams` (`id`)``, after the columns | `"team_id" INTEGER NOT NULL REFERENCES "teams" ("id")` (unnamed) |
+| `add('team_id', Types::BigInteger)->reference('teams', 'id', 'members_team_fk')` | `"team_id" BIGINT NOT NULL CONSTRAINT "members_team_fk" REFERENCES "teams" ("id")` | ``CONSTRAINT `members_team_fk` FOREIGN KEY (`team_id`) REFERENCES `teams` (`id`)`` | `"team_id" INTEGER NOT NULL CONSTRAINT "members_team_fk" REFERENCES "teams" ("id")` |
 | `reference('team_id', 'teams')` | `CONSTRAINT "members_team_id_teams_fk" FOREIGN KEY ("team_id") REFERENCES "teams" ("id")` | ``CONSTRAINT `members_team_id_teams_fk` FOREIGN KEY (`team_id`) REFERENCES `teams` (`id`)`` | `CONSTRAINT "members_team_id_teams_fk" FOREIGN KEY ("team_id") REFERENCES "teams" ("id")` |
 
 - In `alter()`, MySQL puts an `ADD CONSTRAINT` for the same key right after the `ADD COLUMN` of an
   inline reference. SQLite takes the inline form there, but refuses the table-level one (`AddConstraint`).
-- The `name:` of an inline `reference()` is written on MySQL only. Use the table-level
-  `reference()` for a key a later migration may drop: its name is the same on every engine.
+- An unnamed inline reference keeps the engine's default name on PostgreSQL (`<table>_<col>_fkey`)
+  and SQLite, preserving v1.5 migration replay, and folds into any table-level `reference()` to the
+  same target (even when the table-level key carries a custom `name:`). Passing `name:` inline
+  writes `CONSTRAINT <name>` on all three engines.
+- On SQLite, a foreign key to a table qualified with the same schema (`aux.children` → `aux.parents`
+  or `children` → `main.parents`) strips the schema in `REFERENCES`; a cross-schema foreign key is
+  refused at compile time.
 - On MySQL a foreign key blocks `remove()` of its column (`1828`) and `unindex()` of the index
   that enforces it (`1553`), and needs both columns of the same type (`3780`) — see
   **[Linking to another table](/manual/ADI/Databases/SQL/Schema/Blueprint/overview/#linking-to-another-table-foreign-key)**.
@@ -214,16 +230,23 @@ return new Config(scope: 'database')
 | `drop('users')` | `DROP TABLE IF EXISTS "users"` | ``DROP TABLE IF EXISTS `users` `` | `DROP TABLE IF EXISTS "users"` |
 | `unindex('users', 'users_email_index')` | `DROP INDEX IF EXISTS "users_email_index"` | ``DROP INDEX `users_email_index` ON `users` `` | `DROP INDEX IF EXISTS "users_email_index"` |
 | `unconstrain('users', 'users_team_id_teams_fk')` | `ALTER TABLE "users" DROP CONSTRAINT IF EXISTS "users_team_id_teams_fk"` | ``ALTER TABLE `users` DROP FOREIGN KEY `users_team_id_teams_fk` `` | throws (`DropConstraint`) |
+| `alter('orders', fn ($T) => $T->unconstrain('orders_amount_ck'))` | `ALTER TABLE "orders" DROP CONSTRAINT "orders_amount_ck"` | ``ALTER TABLE `orders` DROP CONSTRAINT `orders_amount_ck` `` (MySQL 8.0.19+) | throws (`DropConstraint`) |
 
 - `exists: false` takes `IF EXISTS` out of every statement that has it.
-- For now, MySQL ignores `exists` in `unindex()` and `unconstrain()`: dropping an index or a foreign
-  key that is already gone fails with `1091: Can't DROP '…'; check that column/key exists` — see
+- For now, MySQL ignores `exists` in `unindex()` and `Schema::unconstrain()`: dropping a missing
+  index or foreign key fails with `1091: Can't DROP '…'; check that column/key exists`, and
+  dropping a missing constraint with `$Table->unconstrain()` fails with
+  `3940: Constraint '…' does not exist.` — see
   **[Drop and re-run](/manual/ADI/Databases/SQL/Schema/overview/#drop-and-re-run)**.
-- MySQL's `unconstrain()` drops foreign keys only. A `UNIQUE` constraint is an index there, which
-  `unindex()` drops; a `CHECK` needs a raw statement.
-- PostgreSQL qualifies the index with the schema of a schema-qualified table:
-  `unindex('audit.users', 'users_email_index')` compiles
-  `DROP INDEX IF EXISTS "audit"."users_email_index"`. SQLite does not use the table.
+- `Schema::unconstrain()` on MySQL keeps `DROP FOREIGN KEY` so it works on MySQL 5.7+ and 8.x and
+  avoids `3939` when a foreign key shares its name with a `UNIQUE` index. Use
+  `$Table->unconstrain()` inside `alter()` on MySQL 8.0.19+ (and PostgreSQL) to drop named `CHECK`,
+  `UNIQUE`, `PRIMARY` or foreign key constraints — and combine it with a new `check()` or
+  `constrain()` of the same name in a single `alter()` (replacing a foreign key under the same name
+  works in one `alter()` on PostgreSQL, and takes two statements on MySQL to avoid `1826`).
+- PostgreSQL and SQLite qualify the index with the schema of a schema-qualified table:
+  `unindex('audit.users', 'audit_users_email_index')` compiles
+  `DROP INDEX IF EXISTS "audit"."audit_users_email_index"`.
 
 ## Adding columns on SQLite
 
@@ -268,6 +291,11 @@ On PostgreSQL the role that runs the statement needs `USAGE` (or `SELECT`) and `
 sequence — the owner of the table has them. Without those privileges it fails with
 `permission denied for sequence …`.
 
+Columns declared `generate(always: true)` (`GENERATED ALWAYS AS IDENTITY`) refuse explicit key
+inserts altogether on PostgreSQL unless raw SQL adds `OVERRIDING SYSTEM VALUE`: omit the id in
+seeders for `GENERATED ALWAYS` tables, or keep `generate()` (`GENERATED BY DEFAULT AS IDENTITY`)
+when seeders write explicit keys.
+
 The statement never lowers a sequence that is already ahead when it runs. Its limits: a key
 above an identity's own `MAXVALUE` fails with `setval: value … is out of bounds`; a key at the
 column type's maximum leaves no ids for generated rows; and an insert into the same table while
@@ -295,12 +323,13 @@ is in **[Locking](/manual/ADI/Databases/SQL/Schema/Migrations/overview/#locking)
 
 A schema dialect extends `Bootgly\ADI\Databases\SQL\Schema\Dialect`. It implements the seven
 compile methods and overrides `check()`, `lock()`/`unlock()`, `resync()` and `$transactions` where
-its engine differs. It reads the `Blueprint`, `Column`, `Change`, `Reference`, `Rename` and `Index`
-the builder fills — their properties are in the
-**[Defining tables](/manual/ADI/Databases/SQL/Schema/Blueprint/overview/#reference)** Reference — and
-can use the protected helpers of the base class: `guard()` and `fail()` throw the capability error,
-`quote()` quotes an identifier through the Query Builder dialect, `escape()` writes a default
-literal and `refer()` writes a referential action.
+its engine differs. It reads the `Blueprint`, `Column`, `Change`, `Key`, `Check`, `Reference`,
+`Rename`, `Index` and `$Blueprint->unconstrains` the builder fills — their properties are in the
+**[Defining tables](/manual/ADI/Databases/SQL/Schema/Blueprint/overview/#reference)** Reference —
+and can use the protected helpers of the base class: `guard()` and `fail()` throw the capability
+error, `quote()` quotes an identifier through the Query Builder dialect, `escape()` writes a
+default literal and `refer()` writes a referential action. Extending `PostgreSQL` or `SQLite` and
+overriding `index()` also applies to follow-up indexes compiled from `create()` and `alter()`.
 
 The registry behind `new Schema()` and `SQL::structure()` maps the three built-in Query Builder
 dialects to their schema dialects and refuses any other. A dialect of your own therefore reaches a
@@ -429,6 +458,11 @@ public private(set) bool $datetime
 
 Whether `Types::Timestamp` compiles to `DATETIME` (`true`) or `TIMESTAMP` (`false`). Read-only
 after construction.
+
+`MySQL` also overrides `escape()` for string and `Stringable` column defaults (while keeping raw
+`Expression` instances untouched): it rejects NUL bytes (`\0`) with `InvalidArgumentException` and
+doubles backslashes (`\` → `\\`) before doubling single quotes (`'` → `''`), so MySQL's default
+backslash-escape mode cannot break out of a DDL default string literal.
 
 ### Dialects
 

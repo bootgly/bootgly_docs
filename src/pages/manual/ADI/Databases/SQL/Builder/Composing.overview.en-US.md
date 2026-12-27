@@ -95,7 +95,7 @@ Identifier::configure();
 ## Trusted expressions
 
 `Expression` is the raw SQL escape hatch. The builder writes its text where you put it — never
-quoted, never bound, never rewritten for the dialect:
+quoted, never rewritten for the dialect:
 
 ```php
 use Bootgly\ADI\Databases\SQL\Builder\Expression;
@@ -118,10 +118,12 @@ PostgreSQL:
 SELECT "id", NOW() AS "current" FROM "users" WHERE LOWER("name") = $1 AND "updated" > "created"
 ```
 
-`$Query->parameters` is `['ada']`: an expression adds no parameter. An `Expression` is accepted:
+`$Query->parameters` is `['ada']`: a text without values adds no parameter. An `Expression` is accepted:
 
 - wherever a name goes — a selected column, the column of `filter()`, `having()`, `group()`,
   `order()` or `aggregate()`, the target of `alias()`;
+- alone in `filter()` or `having()`, as a whole condition — see
+  **[Filters](/manual/ADI/Databases/SQL/Builder/Reading/overview/#filters)**;
 - as the value of `filter()` or `having()`, and as each value of an `In` array or a `Between` pair:
   its text takes the placeholder's place, which is how you compare two columns, as above;
 - as a `set()` value: `set(Columns::Name, new Expression('LOWER("name")'))` compiles
@@ -132,14 +134,60 @@ SELECT "id", NOW() AS "current" FROM "users" WHERE LOWER("name") = $1 AND "updat
 
 Write the text for your engine, since the builder does not translate it: `NOW()` does not exist on
 SQLite, and MySQL, by default, reads `"created"` as the string `'created'`, not as a column (it
-writes `` `created` ``). Never build an `Expression` from user input — a value goes through
-`filter()` or `set()`, which bind it. An empty text throws `SQL expression cannot be empty.`
+writes `` `created` ``). Never build the text from user input: give its values apart, as below. An
+empty text throws `SQL expression cannot be empty.`
 
-An `Expression` you `alias()` is written as its alias in `GROUP BY`, `HAVING` and `ORDER BY` as
-well. For now that includes `HAVING`, where PostgreSQL refuses an output alias: an expression
-aliased `total` fails there with `column "total" does not exist`. To filter on an aggregate, give
-its alias through `aggregate()` and pass `having()` an expression you did not alias, as in
-**[Reading rows](/manual/ADI/Databases/SQL/Builder/Reading/overview/)**.
+### Bind the values of an expression
+
+The second argument of `Expression` is a list of values, and each `?` in the text takes the next one:
+
+```php
+$Query = $Database
+   ->table(Tables::Users)
+   ->select(Columns::Id)
+   ->filter(Columns::Active, Operators::Equal, true)
+   ->filter(new Expression('LENGTH(name) BETWEEN ? AND ?', [3, 20]))
+   ->compile();
+
+$Query->parameters; // [true, 3, 20]
+```
+
+PostgreSQL:
+
+```sql
+SELECT "id" FROM "users" WHERE "active" = $1 AND (LENGTH(name) BETWEEN $2 AND $3)
+```
+
+You write `?` on every engine, and the dialect writes its own placeholder, numbered with the rest of
+the statement.
+
+- A `?` inside a string literal, a quoted name or a comment is text. In an expression without values,
+  every `?` is.
+- PostgreSQL's operators with a `?`, such as those of `jsonb`, are written `??` when the expression
+  has values: `new Expression('tags ?? ?', ['php'])` compiles `tags ? $1`. MySQL and SQLite have no
+  such operator and refuse `??`.
+- The number of `?` and of values must match; `compile()` throws otherwise. A value is a scalar,
+  `null` or a `DateTimeInterface` — bound as any other parameter, so each driver's rules in
+  **[Type mapping](/manual/ADI/Databases/SQL/Drivers/Types/overview/)** hold.
+- Two expressions with the same text and the same values are the same expression. That is how one you
+  select, group, filter in `having()` and order by stays one to PostgreSQL, which sees the same
+  placeholder numbers in the four places, and how an alias finds it. In `WHERE`, `ON`, `set()` and
+  `output()` the values are bound again.
+- On MySQL, `alias()` an expression with values that you select and also group or order by. Its
+  placeholders have no numbers, so the server cannot tell that two of them are equal: without the
+  alias it answers error 1055 for the `GROUP BY`, and 3065 for the `ORDER BY` of a `distinct()`.
+- The marks are found by the default rules of each engine for literals: `standard_conforming_strings`
+  on in PostgreSQL, and neither `NO_BACKSLASH_ESCAPES` nor `ANSI_QUOTES` in MySQL's `sql_mode`. With
+  another setting, keep backslashes out of the literals of an expression with values.
+- Where the text leaves the type of a placeholder open, give it one: PostgreSQL fails `SELECT ?` with
+  `could not determine data type of parameter $1`, and takes `?::text`.
+- An expression with values is for the builder. A cast to `string`, or a place in the
+  **[schema builder](/manual/ADI/Databases/SQL/Schema/overview/)**, which writes text only, throws
+  `SQL expression with bound values cannot be rendered as text.`
+
+An `Expression` you select and `alias()` is written as its alias in `GROUP BY` and `ORDER BY`, and as
+itself in `WHERE` and, except on MySQL, in `HAVING` — see
+**[Aliases](/manual/ADI/Databases/SQL/Builder/Reading/overview/#aliases)**.
 
 ## Nested filters
 
@@ -197,18 +245,17 @@ Every statement embedded in another — an `IN` subquery, a [derived table](#der
 - A compiled `Query` is written as it is, except that its placeholders in the outer dialect's style
   — `$n` on PostgreSQL, `?n` on SQLite — are renumbered after the parameters before it. Number them
   from 1 (`$1`, `?1`), as `compile()` does.
-- For now nothing checks a compiled `Query`'s dialect: one compiled by `new Builder` (PostgreSQL)
-  inside a MySQL statement fails on the server with a syntax error, so compile it with the outer
-  builder's dialect, as `$Database->table()` does. The renumbering also rewrites text that only
-  looks like a placeholder, such as a `$1` inside a string literal of the `Query`, which silently
-  changes the literal: bind such a value as a parameter instead.
-- Finish an embedded builder before you compile or run the outer statement: a change made after the
-  outer builder compiled does not reach its memo (see
-  **[Compile and run](/manual/ADI/Databases/SQL/Builder/overview/#compile-and-run)**).
+- Nothing checks a compiled `Query`'s dialect: one compiled by `new Builder` (PostgreSQL) inside a
+  MySQL statement fails on the server with a syntax error, so compile it with the outer builder's
+  dialect, as `$Database->table()` does. Text that only looks like a placeholder — a `$1` inside a
+  string literal, a quoted name or a comment — stays as it is.
+- An embedded builder stays live: a change made after the outer builder compiled reaches its next
+  `compile()` or `query()`. A compiled `Query` does not change.
 
-Only `Operators::In` takes a subquery. To any other operator a builder is a value that does not
-fit, and it fails as **[Filters](/manual/ADI/Databases/SQL/Builder/Reading/overview/#filters)**
-describes.
+Only `Operators::In` and `Operators::NotIn` take a subquery: any other operator, a list and `set()`
+throw at the call, as
+**[Filters](/manual/ADI/Databases/SQL/Builder/Reading/overview/#filters)** describes. To compare with
+a subquery, write the whole condition as an `Expression`.
 
 ## Derived tables
 
@@ -296,10 +343,12 @@ It returns three rows, with `n` at `1`, `2` and `3`. One recursive CTE makes the
 The `WITH` clause goes before the statement in every mode. MySQL accepts it only before `SELECT`,
 `UPDATE` and `DELETE`: a CTE on an `insert()` is a syntax error there.
 
-For now, a CTE that writes — an `INSERT`, `UPDATE` or `DELETE` inside `WITH`, which PostgreSQL
-allows — does not make the statement a write: a `SELECT` over it is still marked `reading`. With
-read replicas configured, `query()` sends it to a replica and opens no read-after-write window. Run
-such a statement as raw SQL: `query()` keeps a raw `WITH` that contains a write on the primary.
+A CTE that writes — an `INSERT`, `UPDATE` or `DELETE` inside `WITH`, which PostgreSQL allows — makes
+the statement a write: with read replicas configured, a `SELECT` over it runs on the primary and
+opens the read-after-write window. The builder
+knows which builder in `define()` writes, and looks for those words in the text of a compiled `Query`,
+where a column named `update` has the same effect. The `reading` of an embedded `Query` is not read:
+only its text decides.
 
 ## Reference
 
@@ -343,17 +392,24 @@ PostgreSQL. Builders do not read it.
 `Bootgly\ADI\Databases\SQL\Builder\Expression` implements `Stringable`.
 
 ```php
-__construct (string $sql)
+__construct (string $sql, array $values = [])
 ```
 
-Wraps a trusted SQL fragment the builder writes as it is, without quoting or binding. Throws
-`InvalidArgumentException` with `SQL expression cannot be empty.` for `''`.
+Wraps a trusted SQL fragment, which the builder writes as it is, and the values its `?` marks bind.
+Throws `InvalidArgumentException` with `SQL expression cannot be empty.` for `''`, and
+`SQL expression values must be scalar, null or DateTimeInterface.` for any other value.
 
 ```php
 public private(set) string $SQL
 ```
 
-The fragment. `__toString()` returns it.
+The fragment. `__toString()` returns it, and throws when the expression has values.
+
+```php
+public private(set) array $values
+```
+
+The values, in the order of their marks.
 
 ### Builder
 
@@ -380,4 +436,4 @@ the SQL it compiles to, is in
 
 | Enum | Cases used here |
 | --- | --- |
-| `Operators` | `Between`, `Equal`, `Greater`, `In` |
+| `Operators` | `Between`, `Equal`, `Greater`, `In`, `NotIn` |

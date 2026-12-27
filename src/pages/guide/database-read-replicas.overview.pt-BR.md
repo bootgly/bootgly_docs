@@ -123,26 +123,37 @@ ambiente do processo ou de defaults literais.
 ## Regras de roteamento
 
 Queries do builder são o caminho mais preciso. `Builder::compile()` marca uma query como leitura
-somente quando ela é um `SELECT` simples sem lock. `SELECT ... FOR UPDATE` e outras leituras com
-lock vão para o primário.
+somente quando ela é um `SELECT` sem lock. `SELECT ... FOR UPDATE` e outras leituras com lock vão para
+o primário, e também um `SELECT` cuja CTE, subquery ou `Expression` escreve ou trava.
 
 SQL raw usa um classificador conservador, que lê a primeira palavra-chave da instrução:
 
 - `SELECT`, `SHOW` e `EXPLAIN` sem análise podem usar réplicas.
-- CTEs read-only `WITH ... SELECT` podem usar réplicas. Uma instrução `WITH` que contém `ALTER`,
-  `CREATE`, `DELETE`, `DROP`, `INSERT`, `MERGE`, `TRUNCATE` ou `UPDATE` em qualquer ponto — até
-  dentro de uma string literal — vai para o primário.
+- Um `SELECT` que trava linhas (`FOR UPDATE`, `FOR SHARE`, `LOCK IN SHARE MODE`), grava as linhas dele
+  em algum lugar (`INTO`), traz uma segunda instrução depois de um `;` ou um comentário
+  que o MySQL executa (`/*! … */`), ou chama uma função conhecida
+  que trava ou lê o estado da conexão — `nextval()`, `lastval()`, `pg_advisory_lock()`, `GET_LOCK()`,
+  `LAST_INSERT_ID()` e as parentes delas — vai para o primário.
+- CTEs read-only `WITH ... SELECT` podem usar réplicas, sob a mesma regra. Uma instrução `WITH` que
+  contém `ALTER`, `CREATE`, `DELETE`, `DROP`, `INSERT`, `MERGE`, `TRUNCATE` ou `UPDATE` em qualquer
+  ponto vai para o primário.
 - `INSERT`, `UPDATE`, `DELETE`, `MERGE`, DDL e instruções desconhecidas vão para o primário.
 - `EXPLAIN ANALYZE` vai para o primário porque executa a query.
 - Uma instrução que começa com um comentário ou um parêntese vai para o primário: a primeira
   palavra dela não é uma palavra-chave que o classificador conhece.
 
-Depois da primeira palavra-chave, o classificador só procura essas palavras de escrita num `WITH`
-e `ANALYZE` depois de `EXPLAIN`. Um `SELECT` que chama uma função que escreve — o `nextval()` do
-PostgreSQL, por exemplo — conta portanto como leitura, e por enquanto um `SELECT ... FOR UPDATE`
-raw também, que pode chegar a uma réplica. Faça locks de linha dentro de uma transação: ela roda
-numa conexão fixada do primário, e os locks dela duram até o commit ou o rollback. Fora de uma
-transação, um `lock()` do builder chega ao primário, mas o lock dele termina junto com a instrução.
+Cada worker lê um texto uma vez e guarda a resposta, então uma instrução que se repete não custa quase
+nada. Vincule os valores em vez de escrevê-los no texto:
+`WHERE id = $1` é um só texto para todo id, enquanto `WHERE id = 42` é outro para cada um. Um texto que
+nunca volta, ou um com mais de 4 KB, é lido a cada execução, o que leva de um a alguns
+microssegundos. Sem réplicas, nada é classificado.
+
+O classificador procura palavras, e não faz o parsing da instrução: uma delas dentro de um literal de
+string também manda a instrução para o primário, o que só é mais lento. Ele não tem como saber o que
+uma função sua faz, então um `SELECT` que chama uma que escreve conta como leitura: rode-o dentro de
+uma transação. Faça os locks de linha ali também: uma transação roda numa conexão fixada do primário,
+e os locks dela duram até o commit ou o rollback. Fora de uma, uma leitura com lock chega ao primário,
+mas o lock dela termina junto com a instrução.
 
 Uma `Query` que você monta à mão nunca é classificada como uma string raw: o flag `reading` dela
 decide, e o padrão é `false`.

@@ -98,6 +98,7 @@ return new Lint(
 | `Rules::Spacing` | One space before a declaration's parameter list (`function charge (`), none before a call's arguments (`charge(`); language constructs (`array (`, `isset (`, `if (`, …) keep the spacing they are written with | yes |
 | `Rules::Casing` | An object or object collection the tokens type starts uppercase — a property or parameter typed with a class or documented as a collection of one, a variable assigned `new X` (`$Request`, `$Requests`); an acronym is uppercase (`$URL`, `$SQL`) | check-only |
 | `Rules::Sections` | Properties are grouped under `// * Config`, `// * Data` and `// * Metadata`, in that order; Config is publicly readable, Metadata is never publicly writable | check-only |
+| `Rules::Relaxations` | Two-pass security gate: passing a non-default literal, dynamic expression or unpacked arguments (`...$args`) to a `#[Relaxation]` parameter (such as `WS_Server_CLI\Upgrade`'s `$anonymous` and `$origins`) fails unless waived by an `Exemption` with a reason; explicit secure defaults pass | check-only |
 
 Names whose form is imposed by PHP or by a contract — magic methods, `getIterator()`,
 `offsetGet()`, `jsonSerialize()`, the stream wrapper methods (`stream_open()`, `url_stat()`, …)
@@ -140,12 +141,14 @@ the waiver inside those files:
 
 | Symbol | Waives |
 |---|---|
-| `onPaid` | any reported symbol of that name |
+| `onPaid` | any reported symbol of that name (for `Rules::Relaxations`, the parameter name such as `anonymous` or `origins`) |
 | `Billing::onPaid` | that method (or other symbol) inside the class `Billing` |
 | `Billing::$url` | that property or variable inside the class `Billing` |
 
 Class and method names compare case-insensitively, as PHP resolves them; `$` names compare
-exactly. An exemption must name a rule listed in `rules`, and a blank `reason` is refused.
+exactly. An exemption must name a rule listed in `rules`, and a blank `reason` is refused. For
+`Rules::Relaxations`, one exemption covers one file for that parameter symbol (or one enclosing
+class with `Class::anonymous`) — keep calls needing distinct reasons in separate files or classes.
 
 An exemption that waives nothing is **stale**, and it fails the run until you remove it:
 
@@ -153,7 +156,10 @@ An exemption that waives nothing is **stale**, and it fails the run until you re
 ✗ Stale exemption: methods app/Services/Billing.php Billing::onRefund — waives nothing in the files it matches
 ```
 
-A full `check` (no path given) also reports an exemption whose pattern matches no checked file.
+A full `check` (no path given) reports every unapplied exemption — both those waiving nothing and
+those whose pattern matches no checked file. A narrowed run (`bootgly lint check <path>`) judges
+staleness only for exemptions whose pattern is fully covered by the scanned target, so a broader
+glob such as `Bootgly/**/tests/**` never false-fails when checking a single file or subdirectory.
 
 ## Where the file is found
 
@@ -185,10 +191,13 @@ bootgly lint check app/Services/
 bootgly lint check app/Services/Billing.php
 ```
 
-A relative path is read from the working directory. It must be inside a configured tree, or
-hold some of them; anything else fails with
-`Path outside the configured paths`, and a path that is not there fails with `Path not found`.
-Excludes still apply.
+A relative path is read from the working directory. Pass at most one path per call — any extra
+positional path argument is refused by name instead of being dropped. The path must be inside a
+configured tree, or hold some of them; anything else fails with `Path outside the configured paths`,
+and a path that is not there fails with `Path not found`. Excludes still apply. When
+`Rules::Relaxations` is enabled, Pass 1 still scans every configured tree (un-narrowed) plus the
+running Bootgly framework and installed platforms read-only so declarations are never missed on a
+narrowed or kit run, and refuses to pass if zero `#[Relaxation]` declarations are found anywhere.
 
 ## The per-rule subcommands
 
@@ -340,4 +349,40 @@ enum Rules: string
 
 `Bootgly\ABI\Syntax\Analyzers\Rules` — one case per rule: `Imports` (`'imports'`),
 `Nullables` (`'nullables'`), `Promotions` (`'promotions'`), `Methods` (`'methods'`), `Spacing`
-(`'spacing'`), `Casing` (`'casing'`) and `Sections` (`'sections'`).
+(`'spacing'`), `Casing` (`'casing'`), `Sections` (`'sections'`) and `Relaxations`
+(`'relaxations'`).
+
+### Relaxation
+
+```php
+#[Attribute(Attribute::TARGET_PARAMETER)]
+new Relaxation (string $description = '')
+```
+
+`Bootgly\ABI\Syntax\Relaxation` — parameter attribute marking a security-relaxing parameter. The
+optional `$description` is read-only (`$Relaxation->description`) and shown in `Rules::Relaxations`
+diagnostics.
+
+### Relaxations
+
+```php
+new Relaxations (null|Index $Index = null)
+```
+
+`Bootgly\ABI\Syntax\Relaxations` — two-pass facade extending `Analyzers` for `Rules::Relaxations`.
+`$Relaxations->declarations` reports how many `#[Relaxation]` parameters are currently indexed.
+
+```php
+$Relaxations->index (array $files): int
+```
+
+Runs Pass 1 over the given absolute PHP file paths (read-only), indexing `#[Relaxation]`
+parameters, class inheritance edges and trait `use` mixins (including `as` aliases and
+`insteadof` overrides), and returns the total number of indexed parameters.
+
+```php
+$Relaxations->analyze (string $file): Result
+```
+
+Runs Pass 2 over one PHP file against the indexed declarations. Returns a `Result` with a `notice`
+instead of passing silently when zero declarations were indexed.

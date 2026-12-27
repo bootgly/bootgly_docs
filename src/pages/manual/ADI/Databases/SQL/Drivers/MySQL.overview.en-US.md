@@ -178,7 +178,7 @@ way (`expects 0 parameters`). The statement stays cached: it is valid, only the 
 
 A query with parameters runs through the binary protocol: `COM_STMT_PREPARE` once, then
 `COM_STMT_EXECUTE` on every run, with a per-connection LRU statement cache keyed by the SQL text
-(`statements` config key, default `256`). On a `users` table:
+and the types of the values (`statements` config key, default `256`). On a `users` table:
 
 ```php
 $Database->await($Database->query(
@@ -196,6 +196,8 @@ $Operation = $Database->await($Database->query(
 $Operation->Result->row; // ['id' => 1, 'name' => 'Ada']
 ```
 
+- One text keeps at most eight statements, one for each set of types (see
+  **[MySQL parameters](/manual/ADI/Databases/SQL/Drivers/Types/overview/#mysql-parameters)**).
 - Past the cap, the least recently used statement is evicted; its `COM_STMT_CLOSE` goes out ahead
   of the next command the connection writes.
 - `statements => 0` turns the cache off: each parameterized command prepares a statement of its

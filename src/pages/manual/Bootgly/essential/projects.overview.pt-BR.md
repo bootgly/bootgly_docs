@@ -215,6 +215,8 @@ php bootgly projects import <url> [<Name>] [--interfaces=CLI|WPI] [--yes]
 
 Lista todos os projetos registrados — uma linha para cada, com as interfaces que o registro vincula a ele e a descrição que a assinatura carrega. A descrição é cortada na largura do terminal, nunca quebrada em linhas. A assinatura é lida, nunca executada: a descrição vem de um literal de string simples em `return new Project(...)` (um valor calculado aparece como `(dynamic)`), uma assinatura ausente, que é um link simbólico, maior que 256 KiB, que não faz parse ou não faz `return new Project(...)` é listada como `(invalid signature: <motivo>)` enquanto o resto da listagem é impresso. Os metadados aparecem como texto: um caractere de controle neles vira um escape visível (`\u001b`, `\u009b`) e um byte que não é UTF-8 vira `?`, marcas bidi e de largura zero são removidas, e markup de Output não é renderizado. Desde a 1.0.12 — antes, caracteres de controle eram removidos.
 
+Um projeto cujo nome foi reservado depois de criado recebe um aviso abaixo da tabela: ele continua rodando, mas pode colidir com a plataforma desse nome (desde a v1.6.0).
+
 ```bash :toolbar="true";
 php bootgly projects list
 ```

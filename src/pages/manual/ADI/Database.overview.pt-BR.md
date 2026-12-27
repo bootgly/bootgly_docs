@@ -291,6 +291,17 @@ primeira `Connection`, os `Pools` e o `Pool` primário para `Config->driver`. `$
 registry `Drivers` do paradigma; cada fachada passa o seu.
 
 ```php
+block (array $Operations): void
+```
+
+Executa um passo síncrono de espera sobre um grupo de operações (`array<int|string,Operation>`),
+delegando para `Pool::block()`: recusa operações estacionadas que não têm nem irmã ativa no grupo
+nem vaga remanescente voltando no prazo, retorna na hora quando alguma operação muda de estado ou
+é rearmada por um listener, e nos demais casos dorme em `stream_select()` nos sockets de que o
+grupo precisa. Usado pelos resources de resposta ao aguardar de forma síncrona fora de `defer()`.
+Desde a 1.6.0.
+
+```php
 withdraw (Operation ...$Operations): void
 ```
 

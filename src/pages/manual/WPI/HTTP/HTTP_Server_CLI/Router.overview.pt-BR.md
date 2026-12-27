@@ -488,6 +488,7 @@ foreach ($Router->Routes as $Registration) {
 - **`parameters`** — uma entrada por `:param`, na ordem do caminho, com o `name`, o tipo de `constraint` quando você usou um (`int`, `slug`, …) e o `pattern` que o segmento precisa casar.
 - **`cache`** — as opções de `cache:` como você escreveu. Uma rota com middlewares nunca é servida do cache de resposta (veja [Quando o cache sai de cena](#quando-o-cache-sai-de-cena)), então confira `Middlewares` também.
 - **`Kind`** — como o Router encontra a rota: `Static`, `Dynamic`, `CatchAll`, ou `Body` para uma rota de `serve()` respondida sem chamar um handler.
+- **`stream`** — se a rota faz opt-in para streaming do corpo da requisição HTTP/2 (`route(..., stream: true)` ou herdado de um grupo streamed); sempre `false` para rotas de `serve()`.
 
 ### Um log de registro
 
@@ -546,10 +547,10 @@ foreach ($this->Params as $nome => $valor) {
 ### Router
 
 ```php
-route (string $route, callable $handler, null|string|array $methods = null, array $middlewares = [], null|array $cache = null) : false
+route (string $route, callable $handler, null|string|array $methods = null, array $middlewares = [], null|array $cache = null, null|bool $stream = null) : false
 ```
 
-Registra uma rota e retorna `false`; um Router pausado ou já aquecido ignora a chamada. `$route` é o padrão da URL a corresponder — parâmetros, restrições e catch-all incluídos. `$handler` roda quando uma requisição corresponde: ele recebe o `Request` e o `Response`, e dentro de uma Closure `$this` é o `Route` correspondido. `$methods` é o método HTTP, ou os métodos, que a rota atende — qualquer método quando `null`. `$middlewares` guarda os middlewares só desta rota, e `$cache` as opções do [cache de resposta da rota](#cache-de-resposta-de-rota): `['TTL' => <segundos>]`.
+Registra uma rota e retorna `false`; um Router pausado ou já aquecido ignora a chamada. `$route` é o padrão da URL a corresponder — parâmetros, restrições e catch-all incluídos. `$handler` roda quando uma requisição corresponde: ele recebe o `Request` e o `Response`, e dentro de uma Closure `$this` é o `Route` correspondido. `$methods` é o método HTTP, ou os métodos, que a rota atende — qualquer método quando `null`. `$middlewares` guarda os middlewares só desta rota, e `$cache` as opções do [cache de resposta da rota](#cache-de-resposta-de-rota): `['TTL' => <segundos>]`. `$stream` faz opt-in da rota (ou de um grupo `:*` e suas filhas) no streaming de corpo de requisição HTTP/2 no momento dos `HEADERS` (`null` herda o grupo envolvente, `false` faz opt-out explícito dentro de um grupo streamed); combinar `cache:` com `stream: true` lança `InvalidArgumentException`. Workers aquecem automaticamente conjuntos declarativos `Generator` e chamadas diretas a `$Router->route(...)` em `HTTP_Server_CLI::wire()` antes da primeira conexão.
 
 ```php
 serve (string $route, string $body, null|string|array $methods = null, array $middlewares = []) : false
@@ -568,6 +569,18 @@ public private(set) array $Routes
 ```
 
 A lista de rotas: `array<int,Registration>`, uma linha por rota armazenada, na ordem de registro. Completa quando `$cached` é `true`. Pode ser lida de qualquer lugar; só o Router escreve nela.
+
+```php
+public private(set) null|Matcher $Streamed
+```
+
+Matcher compilado das rotas HTTP/2 em streaming (`Bootgly\WPI\Nodes\HTTP_Server_CLI\Decoders\Decoder_HTTP2\Matcher`) construído ao fim de `warm()`, preservando a precedência exata de `resolve()` e o shadowing de rotas bufferizadas; `null` quando nenhuma rota efetiva optou por `stream: true`.
+
+```php
+public bool $populated { get; }
+```
+
+Se este Router já possui rotas registradas ou grupos pendentes (ou está aquecido), permitindo que `HTTP_Server_CLI` faça auto-wiring e auto-warm de registros diretos `$Router->route(...)` antes da primeira conexão.
 
 ```php
 warm (null|Generator $Routes = null) : void
@@ -595,6 +608,7 @@ Marca o início de uma tentativa de registro em um Router frio. A primeira chama
 | `parameters` | `array<int,array{name: string, constraint: null\|string, pattern: string}>` | Os parâmetros na ordem do caminho; `pattern` é `[^\/]+` para um parâmetro simples e `.+` para um `:name*` |
 | `cache` | `null\|array{TTL: int}` | As opções de `cache:` como registradas; `null` sem elas |
 | `Kind` | `Kinds` | Como o Router encontra a rota |
+| `stream` | `bool` | Se a rota faz opt-in para streaming de corpo HTTP/2 (após herança de grupo; sempre `false` em `serve()`) |
 
 ### Kinds
 

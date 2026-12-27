@@ -221,6 +221,14 @@ The session receives `identity`, `claims` and `tokenHeaders` from the request. A
 `Guards` and no `HandshakeRequested`: those belong to the dedicated server (see **Authentication**).
 For a public endpoint, build it with `anonymous: true`.
 
+> [!NOTE]
+> Both `$anonymous` and `$origins` carry `#[Relaxation]` (`Bootgly\ABI\Syntax\Relaxation`). When
+> `Rules::Relaxations` is enabled in `bootgly.Lint.php`, passing a non-default or dynamic value
+> (`anonymous: true`, `origins: ['*']`, `origins: $list`, …) fails `bootgly lint check` until the
+> file records a `Rules::Relaxations` `Exemption` with its reason (`symbol: 'anonymous'` or
+> `symbol: 'origins'`). Passing the secure default explicitly (`anonymous: false`, `origins: []`)
+> passes without an exemption. See the [Linter guide](/guide/linter/overview/#relaxations).
+
 ## Limits
 
 Each endpoint carries its own limits and handlers: two endpoints never share them, and neither shares
@@ -319,7 +327,7 @@ still change it. The checks run in this order:
 ### Constructor
 
 ```php
-public function __construct (bool $anonymous = false, array $origins = [], int $heartbeatInterval = Configs::HEARTBEAT_INTERVAL, null|int $idleTimeout = null, int $maxFrameSize = Configs::MAX_FRAME_SIZE, int $maxMessageSize = Configs::MAX_MESSAGE_SIZE, int $maxMessageWallTime = Configs::MAX_MESSAGE_WALL_TIME, array $subprotocols = [], bool $compression = true)
+public function __construct (#[Relaxation('accepts unauthenticated WebSocket handshakes')] bool $anonymous = false, #[Relaxation('allows cross-origin browser WebSocket handshakes')] array $origins = [], int $heartbeatInterval = Configs::HEARTBEAT_INTERVAL, null|int $idleTimeout = null, int $maxFrameSize = Configs::MAX_FRAME_SIZE, int $maxMessageSize = Configs::MAX_MESSAGE_SIZE, int $maxMessageWallTime = Configs::MAX_MESSAGE_WALL_TIME, array $subprotocols = [], bool $compression = true)
 ```
 
 Builds an endpoint and registers it with the HTTP server. `$anonymous` accepts a handshake the route

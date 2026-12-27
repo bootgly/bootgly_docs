@@ -179,6 +179,10 @@ Os cookies de sessão e remember saem com `Secure; HttpOnly; SameSite=Lax`
 `localhost` como contexto seguro, então o demo funciona em HTTP puro no
 localhost.
 
+Para implantações em vários hosts, troque as sessões do cache local para SQL
+com `migrate create --template=sessions` e `Session\Handlers\Database` — veja
+[Sessões em banco de dados](/manual/WPI/HTTP/HTTP_Server_CLI/Request/overview/#sessões-em-banco-de-dados).
+
 ## Configuração de e-mail
 
 `projects/Demo/Auth/Mails.php` escolhe uma de três vias de entrega pelo escopo de

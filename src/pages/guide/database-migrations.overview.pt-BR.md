@@ -35,10 +35,14 @@ O comando guarda os arquivos dele em três lugares:
 
 ```bash
 bootgly project <name> migrate create "Create Users Table"
+bootgly project <name> migrate create --template=queues    # tabela portável bootgly_jobs
+bootgly project <name> migrate create --template=sessions  # tabela portável bootgly_sessions
 ```
 
 Isso escreve um stub com timestamp, ex.:
-`database/migrations/20260515120000_create_users_table.php`:
+`database/migrations/20260515120000_create_users_table.php` (ou uma migration de tabela portável
+pronta quando `--template=queues` ou `--template=sessions` é passado, válida no PostgreSQL, MySQL
+e SQLite):
 
 ```php
 <?php
@@ -65,7 +69,9 @@ return new Migration(
 ```
 
 O nome é o seu texto em minúsculas, com toda sequência de caracteres fora de `a-z` e `0-9`
-trocada por `_`, depois de um timestamp `YmdHis` que mantém os arquivos na ordem de criação. O
+trocada por `_`, depois de um timestamp `YmdHis` que mantém os arquivos na ordem de criação. Criar
+duas migrations com o mesmo slug no mesmo segundo é recusado com `Migration already exists: …` para
+que um arquivo existente nunca seja sobrescrito. O
 nome do arquivo é a identidade da migration: nunca renomeie um arquivo que já rodou (veja
 **[O nome da migration](/manual/ADI/Databases/SQL/Schema/Migrations/overview/#o-nome-da-migration)**).
 
@@ -108,9 +114,9 @@ bootgly project <name> migrate up 2     # at most the next two
 As migrations pendentes aplicam na ordem dos nomes de arquivo, compartilhando um número de
 **batch**. No PostgreSQL e no SQLite, cada migration e a linha de histórico dela comitam juntas
 ou revertem juntas; o MySQL comita o DDL dela instrução por instrução. A execução para na
-primeira falha, e as migrations anteriores continuam aplicadas. Por enquanto o limite é truncado
-para um número inteiro — `up 2.5` aplica duas —, e um que não é número (`up 2x`) ou que fica
-abaixo de 1 (`up 0`, `up -1`) aplica todas as migrations pendentes.
+primeira falha, e as migrations anteriores continuam aplicadas. Quando um limite é informado, ele
+precisa ser um inteiro positivo — limites inválidos (`up 2x`, `up 0`), tokens negativos (`up -1`)
+e opções inesperadas são recusados sem aplicar nenhuma migration.
 
 ## 5. Inspecionar o status
 

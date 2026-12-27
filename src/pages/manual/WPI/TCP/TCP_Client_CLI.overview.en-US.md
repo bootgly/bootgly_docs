@@ -267,8 +267,8 @@ $Client->Resolution = new DNS_Client_CLI()->resolve(...);
 
 [`HTTP_Client_CLI`](/manual/WPI/HTTP/HTTP_Client_CLI/overview/#dialing-a-name) and `WS_Client_CLI` install that resolver by default. With it, `connect()`:
 
-- dials an IP literal — `192.0.2.10`, `[2001:db8::1]`, a bare `2001:db8::1` — as given, without asking the resolver;
-- resolves a name and dials `tcp://{address}:{port}` (an IPv6 address in brackets), while TLS keeps checking the name: with `secure` set, `peer_name` defaults to `host`, so the server name sent (SNI) and the name the certificate must carry are the configured name, never the address;
+- dials an IP literal — `192.0.2.10`, `[2001:db8::1]`, a bare `2001:db8::1` — as given, without asking the resolver, unless `$Client->resolveLiterals = true` opts IP literals into `$Resolution` too;
+- resolves a name (and, when `$resolveLiterals` is `true`, an IP literal) and dials `tcp://{address}:{port}` (an IPv6 address in brackets), while TLS keeps checking the name: with `secure` set, `peer_name` defaults to `host` (with brackets stripped for IPv6 literals), so the server name sent (SNI) and the name the certificate must carry are the configured host, never a different resolved address;
 - tries the addresses in the resolver's order with the families alternating (IPv6, IPv4, IPv6, …), and moves to the next address when one refuses, cannot be reached or stays silent through its share of the budget; a TLS failure, a spent budget or a local fault (a bridge that stopped suspending, a reactor that refused the socket, an `Events::ClientConnect` hook that closed the connection it was given) ends the dial — the hook runs once per dial, and no address is demoted for it;
 - tries an address that failed last on the dials of the next 10 seconds (one memory per process, by address and port; a dial that reaches it clears it) — demoted, never skipped;
 - spends one budget on the whole dial: `connectTimeout` (narrowed by `$deadline` and `$monotonicDeadline`) is taken before the lookup, each address's TCP connect gets the time left divided by the addresses left, at least 2 seconds, and the TLS handshake gets what remains.
@@ -278,31 +278,49 @@ An unresolved name, or a lookup that spent the budget, fails the dial without di
 `$Resolution` takes any closure with the resolver's shape — a fixed table in a test, say:
 
 ```php
-$Client->Resolution = static fn (string $host, null|Closure $Wait, null|int $deadline, object $Reactor): array
-	=> ['192.0.2.10'];
+$Client->Resolution = static fn (
+	string $host,
+	null|Closure $Wait,
+	null|int $deadline,
+	object $Reactor,
+	int $port
+): array => ['192.0.2.10'];
 ```
 
-It receives the configured name; the wait bridge, only when the dial itself would park (an adopted reactor, a bridge installed by `schedule()`, a Fiber) and `null` otherwise; the dial's deadline on the monotonic clock (`hrtime(true)` nanoseconds, `null` = none); and the client's reactor. It returns the addresses to try, in order; anything in the answer that is not an IP literal is dropped, and duplicates are dialed once. An exception it throws — a deferral's `Timeout` delivered into a parked lookup — propagates out of `connect()`.
+It receives the configured host; the wait bridge, only when the dial itself would park (an adopted reactor, a bridge installed by `schedule()`, a Fiber) and `null` otherwise; the dial's deadline on the monotonic clock (`hrtime(true)` nanoseconds, `null` = none); the client's reactor; and the target TCP port (`int`). It returns the addresses to try, in order; anything in the answer that is not an IP literal is dropped, and duplicates are dialed once. An exception it throws — a deferral's `Timeout` delivered into a parked lookup, or a policy refusal — propagates out of `connect()`.
 
-When the name comes from someone you do not trust — a URL a user submitted — every address its DNS answers is dialed in turn, internal ones included, so one request can probe several hosts of your network. Filter the answer in your own `$Resolution` before it reaches the dial:
+When the URL comes from someone you do not trust — a URL a user submitted — enable `$resolveLiterals = true` and filter both names, IP literals and target ports through [`Resolver::classify()`](/manual/ABI/IO/Resolver/overview/) (`Scopes::Public`) before anything reaches the dial:
 
 ```php
+use Closure;
+
+use Bootgly\ABI\IO\Resolver;
+use Bootgly\ABI\IO\Resolver\Scopes;
 use Bootgly\WPI\Nodes\DNS_Client_CLI;
 
 
 $DNS = new DNS_Client_CLI();
-$Client->Resolution = static fn (string $host, null|Closure $Wait, null|int $deadline, object $Reactor): array
-	=> array_values(array_filter(
-		$DNS->resolve($host, $Wait, $deadline, $Reactor),
-		static fn (string $address): bool => filter_var(
-			$address,
-			FILTER_VALIDATE_IP,
-			FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
-		) !== false
+$Client->resolveLiterals = true;
+// Also configure TLS (`secure: []`) — checking `$port !== 443` restricts the port, not transport security on its own.
+$Client->Resolution = static function (
+	string $host,
+	null|Closure $Wait,
+	null|int $deadline,
+	object $Reactor,
+	int $port
+) use ($DNS): array {
+	if ($port !== 443) {
+		return [];
+	}
+
+	return array_values(array_filter(
+		$DNS->resolve($host, $Wait, $deadline, $Reactor, $port),
+		static fn (string $address): bool => Resolver::classify($address) === Scopes::Public
 	));
+};
 ```
 
-The filter sees only names: an IP-literal `host` — `http://169.254.169.254/`, `http://[fd00::1]/` — is dialed as given and never reaches `$Resolution`, so check the host you configure with the same rule before `configure()`. Treat the flags as a starting point: they let through ranges that are internal on many networks, such as `100.64.0.0/10` (carrier-grade NAT), `198.18.0.0/15` and `64:ff9b::/96` (NAT64).
+With `$resolveLiterals = true`, caller-configured IP literals of every form — `169.254.169.254`, `[::1]`, `[::ffff:127.0.0.1]`, `fe80::1%lo` — pass through `$Resolution` alongside host names and ports, and `Resolver::classify($address) === Scopes::Public` refuses loopback, RFC 1918, CGNAT (`100.64.0.0/10`), link-local, ULA (`fc00::/7`), multicast, documentation/benchmarking, SIIT and NAT64-embedded non-public addresses. On `HTTP_Client_CLI`, every server-supplied cross-origin redirect hop (and any hop that re-dials another origin) always passes through `$Resolution` — including redirects to IP literals — even when `$resolveLiterals` is `false`; returning to the caller's configured home origin restores the `$resolveLiterals` setting.
 
 ## SSL/TLS
 
@@ -430,10 +448,16 @@ public private(set) null|Closure $Wait = null;
 The parking bridge installed by `schedule()`, or `null` when none was installed. It is honored only on an adopted reactor, and only from inside a Fiber.
 
 ```php
+public bool $resolveLiterals = false;
+```
+
+Opt-in IP literal vetting through `$Resolution` for caller-configured endpoints. When `false` (default), caller-configured IP literals are dialed as given without calling `$Resolution` (server-supplied cross-origin redirects on `HTTP_Client_CLI` still always vet IP literals through `$Resolution`). When `true` and `$Resolution` is set, IP literals (IPv4, bracketed/bare IPv6, IPv4-mapped IPv6, zoned) pass through `$Resolution` alongside host names with the target `$port`. Inherited by `HTTP_Client_CLI` and `WS_Client_CLI` (and exposed on `MCP_Client_CLI` as `resolveLiterals:`).
+
+```php
 public null|Closure $Resolution = null;
 ```
 
-The lookup a dial by name goes through, or `null` to dial the name as PHP does (a blocking lookup, the first address only). Its shape is `Closure(string $host, null|Closure $Wait, null|int $deadline, object $Reactor): list<string>` — see [Dialing a name](#dialing-a-name). `null` on a raw client; `HTTP_Client_CLI` and `WS_Client_CLI` set it to `DNS_Client_CLI::resolve()`. IP literals never reach it.
+The lookup a dial goes through, or `null` to dial the host as PHP does (a blocking lookup, the first address only). Its shape is `Closure(string $host, null|Closure $Wait, null|int $deadline, object $Reactor, int $port): list<string>` — see [Dialing a name](#dialing-a-name). `null` on a raw client; `HTTP_Client_CLI` and `WS_Client_CLI` set it to `DNS_Client_CLI::resolve()`. Caller-configured IP literals reach it only when `$resolveLiterals` is `true`, whereas server-supplied redirect IP literals on `HTTP_Client_CLI` always pass through it.
 
 ```php
 public protected(set) int $origin = 0;

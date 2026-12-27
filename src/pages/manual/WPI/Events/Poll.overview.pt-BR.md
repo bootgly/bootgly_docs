@@ -132,6 +132,11 @@ stream_set_read_buffer($Socket, 0);
 $Loop->add($Socket, Poll::EVENT_READ, new Reader);
 ```
 
+Dados urgentes do TCP (`MSG_OOB`) não têm suporte no `epoll`. Uma leitura para no byte urgente, então
+fica curta com bytes ainda atrás dele, e o `Io\Poll` não tem um evento para essa marca. O que o peer
+enviou depois do byte urgente não se perde, mas pode ser lido só com os próximos bytes que esse peer
+enviar.
+
 Esperas de leitura devem consumir o que esperam: uma Fiber que acorda, não lê nada e volta a
 esperar mais de `16` vezes seguidas num stream com bytes em buffer é estacionada na prontidão de
 I/O (o worker registra um log uma vez). No `epoll` ela então só acorda com novos bytes do peer ou

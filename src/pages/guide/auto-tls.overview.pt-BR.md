@@ -80,6 +80,8 @@ Um swap só conta como aplicado quando **todo worker vivo confirma exatamente o 
 bootgly project reload   # SIGUSR2 — re-exec gracioso, relê a config secure
 ```
 
+**Resiliência a disco cheio e storage não gravável (desde a v1.6.0).** Se o store de certificados, o diretório de swaps ou o diretório temporário ficarem sem escrita (disco cheio, montagem somente leitura, inodes esgotados ou `TMPDIR` cheio) enquanto o servidor já possui um certificado válido, o Auto-TLS entra em modo degradado em vez de cair ou rebaixar um certificado emitido por CA de volta para o bootstrap autoassinado: a inicialização e os reloads comprovam a ativação nos workers via beacon interno, registram o caminho afetado uma única vez, suprimem loops de fallback por `SIGUSR2` e mantêm um backoff em memória no certificador (`60 s → 5 m → 15 m → 1 h → 6 h`) quando `order.json` não puder ser gravado. O `reload()` pré-sela as credenciais TLS ativas antes de drenar os workers para que um `TMPDIR` cheio aborte o reload de forma limpa sem derrubar tráfego, e os workers convergem automaticamente na checagem de manifest a cada 15 segundos assim que o storage voltar a aceitar escrita.
+
 ## Staging e testes locais
 
 O Let's Encrypt limita a taxa de emissão em produção. Use o ambiente de staging enquanto monta tudo:

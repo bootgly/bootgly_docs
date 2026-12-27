@@ -96,16 +96,20 @@ Cada linha que o filho escreve no stdout é uma destas:
 - **A resposta esperada** — a resposta com o id da requisição: devolvida ao cliente.
 - **Uma recusa que não nomeia nenhuma requisição** — `id: null` com Parse error (`-32700`) ou
   Invalid Request (`-32600`). Um servidor responde isso para uma linha que não conseguiu ler; o
-  servidor Bootgly responde isso para uma linha além do limite dele. É a recusa da requisição
-  esperada, e a chamada falha na hora com uma `Rejection`. Enquanto uma requisição abandonada —
-  depois do timeout dela, ou por uma linha de resposta além de `line` — não viu nem a própria
-  resposta nem a de uma requisição posterior, a recusa pode ser dela: é descartada, e a requisição
-  esperada aguarda a própria resposta.
+  servidor Bootgly responde isso para uma linha além do limite dele. Depois que alguma parte da
+  requisição esperada foi escrita, é a recusa dela, e a chamada falha na hora com uma `Rejection`
+  — e se apenas parte da requisição havia sido escrita no stdin, o filho é encerrado imediatamente
+  para que a próxima mensagem não possa concluir e executar a requisição recusada. Uma que já
+  esperava antes disso recusa algo mais antigo: é descartada, e a requisição é enviada. Enquanto
+  uma requisição abandonada — depois do timeout dela, ou por uma linha de resposta além de `line` —
+  não viu nem a própria resposta nem a de uma requisição posterior, a recusa pode ser dela:
+  é descartada, e a requisição esperada aguarda a própria resposta.
 - **Uma notificação** — pulada.
 - **Uma requisição do servidor** — na era com sessão um `ping` é respondido `{}` e qualquer outra
   requisição recebe Method not found (sampling, elicitation e roots incluídos: o cliente não
-  declara capacidades); na era stateless uma requisição do servidor quebra o protocolo: pulada e
-  avisada.
+  declara capacidades); respostas enfileiradas a requisições do servidor são limitadas (por `line`,
+  com piso de 512 bytes), e uma enxurrada além desse teto encerra o filho e falha a chamada
+  (`Protocol`). Na era stateless uma requisição do servidor quebra o protocolo: pulada e avisada.
 - **Uma resposta a uma requisição anterior** — uma que chega atrasada, depois de um timeout:
   descartada.
 - **Uma linha que não é JSON** — pulada e avisada (`Protocol`).
@@ -135,7 +139,10 @@ vez.
   processo continua rodando; a resposta atrasada dele é descartada.
 - **`line`** (4 MiB, o limite do próprio servidor Bootgly) é a linha mais longa lida, em bytes, sem
   contar a quebra de linha. Uma linha de resposta além dele falha a requisição (`Protocol`); o
-  resto dessa linha é pulado e o processo continua rodando.
+  resto dessa linha é pulado e o processo continua rodando. Só quando parte da requisição foi
+  escrita, e não ela toda, o processo é encerrado, para que nunca a execute: a próxima mensagem
+  inicia um novo. O dreno de stdout antes da escrita também é limitado (64 KiB) para que um
+  servidor falante inundando notificações não impeça o envio das requisições dentro do prazo.
 
 ## A vida do filho
 

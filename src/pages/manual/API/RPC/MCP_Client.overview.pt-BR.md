@@ -11,8 +11,9 @@ transporte que você entrega a ele:
 - **stdio** — `Bootgly\CLI\MCP\Client`, para um servidor que você inicia como processo filho. Veja
   **[Cliente MCP via stdio](/manual/CLI/MCP/Client/overview/)**.
 
-O cliente é mínimo de propósito: só tools (listar e chamar), respostas lidas inteiras, um hook de
-token em vez de um fluxo OAuth. **[O que ele deixa de fora](#limites)** está listado no fim.
+O cliente é mínimo de propósito: só tools (listar e chamar), respostas em event stream transmitidas
+em streaming no HTTP (e delimitadas por linha no stdio), um hook de token em vez de um fluxo OAuth.
+**[O que ele deixa de fora](#limites)** está listado no fim.
 
 ## Chamar uma tool
 
@@ -106,7 +107,10 @@ Duas exceções, uma regra: **um erro JSON-RPC do servidor é uma `Rejection`, q
 - **`MCP_Client\Failure`** — nenhuma resposta MCP: decida pelo `$kind`
   (`MCP_Client\Failure\Kinds`):
   - `Transport` — nenhuma resposta: a conexão falhou ou caiu, um `5xx`, um `408` ou um `429`, o
-    servidor stdio saiu. Tentar de novo pode ajudar.
+    servidor stdio saiu. Tentar de novo pode ajudar; no HTTP, quando o servidor enviou um header
+    `Retry-After` (delay-seconds ou HTTP-date), `$Failure->retryAfter` traz a espera bruta em
+    segundos não negativos (sem teto, `null` quando ausente ou malformado) — o cliente nunca
+    tenta de novo automaticamente.
   - `Timeout` — o prazo passou. A tool **pode ter rodado**: repetir às cegas pode rodá-la duas
     vezes.
   - `Protocol` — uma resposta que não é a resposta MCP: um redirect, um status ou media type
@@ -114,6 +118,22 @@ Duas exceções, uma regra: **um erro JSON-RPC do servidor é uma `Rejection`, q
     limites.
   - `Authentication` — `401`/`403`: `$status` e `$challenge` vêm preenchidos.
   - `Version` — cliente e servidor não têm revisão do protocolo em comum.
+
+```php
+use Bootgly\API\RPC\MCP_Client\Failure;
+use Bootgly\API\RPC\MCP_Client\Failure\Kinds;
+
+try {
+   $result = $Client->call('render', ['scene' => 42]);
+}
+catch (Failure $Failure) {
+   if ($Failure->kind === Kinds::Transport && $Failure->retryAfter !== null) {
+      // cadencie sua própria nova tentativa usando a espera bruta do servidor (segundos)
+      $wait = $Failure->retryAfter;
+   }
+   throw $Failure;
+}
+```
 
 Uma `Rejection` **não** é, de propósito, um `JSON\Fault`. Dentro de uma tool do seu próprio
 servidor MCP Bootgly, uma `Rejection` não capturada vira o Internal error (`-32603`) do seu
@@ -132,19 +152,22 @@ catch (Rejection $Rejection) {
 
 O que o cliente não faz, para você planejar em volta:
 
-- **As respostas são bufferizadas.** Toda resposta é lida inteira antes de ser decodificada; no
-  HTTP uma resposta em event stream é varrida atrás da resposta.
-- **As respostas são limitadas.** Uma resposta HTTP além do `bytes` do transporte (4 MiB) falha
-  (`Transport`); uma linha stdio além do `line` do transporte (4 MiB) falha (`Protocol`); uma
-  mensagem com mais de `Transport::CONTAINERS` (131.072) arrays e objetos falha (`Protocol`) antes
-  de ser decodificada. Decodificado, um objeto custa uns 420 bytes e uma string curta umas doze
-  vezes o tamanho dela, então a pior resposta dentro dos dois limites ocupa umas 25 vezes o tamanho
-  dela em memória — uns 95 MiB nos 4 MiB padrão: deixe essa folga no `memory_limit`, ou diminua o
-  limite do transporte.
+- **Respostas JSON são bufferizadas; event streams HTTP são lidos em streaming.** No HTTP, uma
+  resposta `text/event-stream` é decodificada incrementalmente à medida que os chunks chegam e
+  retorna assim que a resposta à requisição aparece (sem esperar o stream fechar), enquanto
+  respostas JSON e eventos individuais são decodificados inteiros.
+- **As respostas são limitadas.** Uma resposta HTTP além do `bytes` do transporte (4 MiB, somando
+  os chunks transmitidos) falha (`Transport`); uma linha stdio além do `line` do transporte (4 MiB)
+  falha (`Protocol`); uma mensagem com mais de `Transport::CONTAINERS` (131.072) arrays e objetos
+  falha (`Protocol`) antes de ser decodificada. Decodificado, um objeto custa uns 420 bytes e uma
+  string curta umas doze vezes o tamanho dela, então a pior resposta dentro dos dois limites ocupa
+  umas 25 vezes o tamanho dela em memória — uns 95 MiB nos 4 MiB padrão: deixe essa folga no
+  `memory_limit`, ou diminua o limite do transporte.
 - **Um timeout não é um "não".** Depois de um `Timeout` a tool pode ter rodado; uma chamada com
   efeitos colaterais precisa de uma chave de idempotência sua antes de ser repetida.
-- **Sem escuta.** Sem o stream de escuta via `GET`, sem `subscriptions/listen`: notificações fora
-  de uma resposta nunca são recebidas.
+- **Sem escuta.** Sem o stream de escuta avulso via `GET`, sem `subscriptions/listen`:
+  notificações fora de uma resposta nunca são recebidas (no HTTP, `GET` é usado apenas para
+  retomar um stream de resposta legado quebrado via `Last-Event-ID`).
 - **Sem sampling, elicitation ou roots.** O cliente não declara capacidades; uma requisição do
   servidor por elas recebe Method not found (stdio) ou é pulada (HTTP).
 - **Sem fluxo OAuth.** O
@@ -247,6 +270,14 @@ $Failure->challenge   // null|string
 ```
 
 O challenge `WWW-Authenticate` de uma falha `Authentication`.
+
+```php
+$Failure->retryAfter   // null|int
+```
+
+A espera bruta de `Retry-After` do servidor em segundos não negativos (analisada de delay-seconds
+ou HTTP-date conforme RFC 9110, sem teto); `null` quando ausente ou malformado. Também carregado
+em `MCP_Client\Reply::$retryAfter` a partir do transporte.
 
 ### MCP_Client\Transport
 

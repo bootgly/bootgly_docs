@@ -7,15 +7,19 @@ nisso — esta página é para quando importa.
 ## A versão curta
 
 - **PostgreSQL** — não lhe falta nenhuma das capabilities abaixo. Um rename de coluna vai num
-  `alter()` só dele, e um índice numa tabela qualificada por schema precisa de um `name:` (veja
-  **[Nomes gerados](/manual/ADI/Databases/SQL/Schema/overview/#nomes-gerados)**).
-- **MySQL** — funciona, com diferenças: sem cast `USING`; a nulidade só muda junto com uma mudança
-  de tipo, que reescreve a coluna inteira (`MODIFY COLUMN`); uma chave estrangeira inline vira uma
-  constraint de tabela com nome; o `unindex()` e o `unconstrain()` ignoram o `exists`.
-- **SQLite** — ótimo para testes e dev local, mas o `ALTER TABLE` dele é limitado: uma ação por
-  `alter()`, nenhum `change()` (nem de tipo, nem de default, nem de nulidade), nenhum
-  `reference()` de tabela no `alter()` — um inline, numa coluna que você adiciona com `add()`,
-  funciona —, nenhum `unconstrain()`. Adicionar, renomear e remover colunas funcionam.
+  `alter()` só dele (índices de continuação ainda podem acompanhá-lo).
+- **MySQL** — funciona, com diferenças: sem cast `USING`, sem identidade `GENERATED ALWAYS` e sem
+  índice parcial (`where:`); constraints `CHECK` só são aplicadas a partir do MySQL 8.0.16+ (o
+  MySQL 5.7 as analisa e ignora em silêncio); a nulidade só muda junto com uma mudança de tipo, que
+  reescreve a coluna inteira (`MODIFY COLUMN`); uma chave estrangeira inline vira uma constraint de
+  tabela com nome; índices dentro de `create()` compilam inline; o `unindex()` e o `unconstrain()`
+  ignoram o `exists`.
+- **SQLite** — ótimo para testes e dev local, com limites: uma ação de tabela por `alter()`
+  (índices ainda podem vir em seguida), nenhum `change()` (nem de tipo, nem de default, nem de
+  nulidade), nenhuma adição de constraint de tabela (`constrain()`, `check()`, `reference()`) no
+  `alter()` — uma referência inline numa coluna adicionada com `add()` funciona —, nenhum
+  `unconstrain()`, nenhuma coluna gerada que não seja a chave primária e nenhum `GENERATED ALWAYS`.
+  Índices parciais (`where:`) funcionam. Adicionar, renomear e remover colunas funcionam.
 
 Se você escrever uma migration que uma engine não consegue, a compilação **para com um erro
 claro** antes de qualquer coisa ser enviada — por exemplo
@@ -71,9 +75,12 @@ Cada caso de `Capabilities` nomeia uma coisa que pode faltar a um dialeto. O
 | `AlterColumnUsing` | converter os valores com `cast()` (`USING`) | ✅ | ❌ | ❌ |
 | `AlterColumnDefault` | definir ou remover o default de uma coluna | ✅ | ✅ | ❌ |
 | `AlterColumnNullability` | mudar só a nulidade de uma coluna | ✅ | ❌ só dentro de uma mudança de tipo | ❌ |
-| `AddConstraint` | adicionar uma chave estrangeira com o `reference()` de tabela no `alter()` | ✅ | ✅ | ❌ |
-| `DropConstraint` | remover uma constraint com `unconstrain()` | ✅ | ✅ só chaves estrangeiras | ❌ |
-| `MultiActionAlter` | pôr várias ações num `alter()` | ✅ exceto um rename | ✅ | ❌ |
+| `AddConstraint` | adicionar uma chave, check ou chave estrangeira de tabela no `alter()` | ✅ | ✅ | ❌ |
+| `DropConstraint` | remover uma constraint com `Schema::unconstrain()` ou `$Table->unconstrain()` | ✅ | ✅ `DROP FOREIGN KEY` (5.7+) / `DROP CONSTRAINT` no `alter()` (8.0.19+) | ❌ |
+| `GeneratedAlways` | declarar `GENERATED ALWAYS AS IDENTITY` com `generate(always: true)` | ✅ | ❌ | ❌ |
+| `GeneratedColumn` | gerar valores numa coluna que não é chave primária com `generate()` | ✅ | ✅ | ❌ |
+| `MultiActionAlter` | pôr várias ações de tabela num `alter()` | ✅ exceto um rename | ✅ | ❌ |
+| `PartialIndex` | declarar um índice parcial com `where:` | ✅ | ❌ | ✅ |
 | `RenameColumn` | renomear uma coluna | ✅ num `alter()` só dele | ✅ | ✅ |
 | `DropColumn` | remover uma coluna | ✅ | ✅ | ✅ |
 
@@ -94,12 +101,14 @@ estrangeiras junto com a tabela.
 |-----------------|------------|-------|--------|
 | `BigInteger` | `BIGINT` | `BIGINT` | `INTEGER` |
 | `Boolean` | `BOOLEAN` | `BOOLEAN` (guardado como `tinyint(1)`) | `INTEGER` |
+| `Char` | `CHAR(n)` (`limit()` obrigatório) | `CHAR(n)` (`limit()` obrigatório) | `TEXT` (`limit()` obrigatório) |
 | `Date` | `DATE` | `DATE` | `TEXT` |
 | `Decimal` | `NUMERIC(p, s)` (`size()` obrigatório) | `DECIMAL(p, s)` (`size()` obrigatório) | `TEXT` (`size()` obrigatório) |
 | `Float` | `DOUBLE PRECISION` | `DOUBLE` | `REAL` |
 | `Integer` | `INTEGER` | `INT` | `INTEGER` |
 | `Json` | `JSON` | `JSON` | `TEXT` |
 | `JsonB` | `JSONB` | `JSON` | `TEXT` |
+| `SmallInteger` | `SMALLINT` | `SMALLINT` | `INTEGER` |
 | `String` | `VARCHAR(n)` | `VARCHAR(n)` | `TEXT` |
 | `Text` | `TEXT` | `LONGTEXT` | `TEXT` |
 | `Time` | `TIME` | `TIME` | `TEXT` |
@@ -109,6 +118,9 @@ estrangeiras junto com a tabela.
 
 - **`String`** tira o seu `n` do `limit()`, `255` sem ele. O SQLite ignora o tamanho: um valor
   maior é gravado inteiro.
+- **`Char`** tira o tamanho fixo `n` do `limit()` e **exige** um `->limit(n)` positivo de forma
+  uniforme no PostgreSQL, no MySQL e no SQLite (evitando colunas acidentais de 255 caracteres com
+  padding de espaços). O SQLite valida o tamanho e compila `Char` para `TEXT`.
 - **`Decimal`** tira `p` e `s` do `size()` e o **exige** de forma uniforme no PostgreSQL, MySQL e
   SQLite (em `create()`, `add()` e `change()`): omitir `size()` (`precision <= 0`) ou passar
   `scale < 0` ou `scale > precision` lança `InvalidArgumentException` identificando a coluna
@@ -200,13 +212,19 @@ return new Config(scope: 'database')
 
 | Declaração | PostgreSQL | MySQL | SQLite |
 |------------|------------|-------|--------|
-| `add('team_id', Types::BigInteger)->reference('teams')` | `"team_id" BIGINT NOT NULL REFERENCES "teams" ("id")`, com o nome `members_team_id_fkey` dado pela engine | ``CONSTRAINT `members_team_id_teams_fk` FOREIGN KEY (`team_id`) REFERENCES `teams` (`id`)``, depois das colunas | `"team_id" INTEGER NOT NULL REFERENCES "teams" ("id")`, sem nome |
+| `add('team_id', Types::BigInteger)->reference('teams')` | `"team_id" BIGINT NOT NULL REFERENCES "teams" ("id")` (nomeada `members_team_id_fkey` pelo PG) | ``CONSTRAINT `members_team_id_teams_fk` FOREIGN KEY (`team_id`) REFERENCES `teams` (`id`)``, depois das colunas | `"team_id" INTEGER NOT NULL REFERENCES "teams" ("id")` (sem nome) |
+| `add('team_id', Types::BigInteger)->reference('teams', 'id', 'members_team_fk')` | `"team_id" BIGINT NOT NULL CONSTRAINT "members_team_fk" REFERENCES "teams" ("id")` | ``CONSTRAINT `members_team_fk` FOREIGN KEY (`team_id`) REFERENCES `teams` (`id`)`` | `"team_id" INTEGER NOT NULL CONSTRAINT "members_team_fk" REFERENCES "teams" ("id")` |
 | `reference('team_id', 'teams')` | `CONSTRAINT "members_team_id_teams_fk" FOREIGN KEY ("team_id") REFERENCES "teams" ("id")` | ``CONSTRAINT `members_team_id_teams_fk` FOREIGN KEY (`team_id`) REFERENCES `teams` (`id`)`` | `CONSTRAINT "members_team_id_teams_fk" FOREIGN KEY ("team_id") REFERENCES "teams" ("id")` |
 
 - No `alter()`, o MySQL põe logo depois do `ADD COLUMN` de uma referência inline um
   `ADD CONSTRAINT` para a mesma chave. O SQLite aceita a forma inline ali, mas recusa a de tabela (`AddConstraint`).
-- O `name:` de um `reference()` inline só é escrito no MySQL. Use o `reference()` de tabela para uma
-  chave que uma migration posterior possa remover: o nome dela é o mesmo em toda engine.
+- Uma referência inline sem `name:` mantém o nome padrão da engine no PostgreSQL
+  (`<table>_<col>_fkey`) e no SQLite, preservando o replay de migrations da v1.5, e se funde com
+  qualquer `reference()` de tabela para o mesmo alvo (mesmo quando a chave de tabela tem `name:`
+  próprio). Passar `name:` inline escreve `CONSTRAINT <name>` nas três engines.
+- No SQLite, uma chave estrangeira para uma tabela qualificada com o mesmo schema (`aux.children` →
+  `aux.parents` ou `children` → `main.parents`) remove o schema em `REFERENCES`; chaves entre
+  schemas diferentes são recusadas na compilação.
 - No MySQL uma chave estrangeira impede o `remove()` da sua coluna (`1828`) e o `unindex()` do índice
   que a garante (`1553`), e exige as duas colunas do mesmo tipo (`3780`) — veja
   **[Ligando a outra tabela](/manual/ADI/Databases/SQL/Schema/Blueprint/overview/#ligando-a-outra-tabela-chave-estrangeira)**.
@@ -218,17 +236,24 @@ return new Config(scope: 'database')
 | `drop('users')` | `DROP TABLE IF EXISTS "users"` | ``DROP TABLE IF EXISTS `users` `` | `DROP TABLE IF EXISTS "users"` |
 | `unindex('users', 'users_email_index')` | `DROP INDEX IF EXISTS "users_email_index"` | ``DROP INDEX `users_email_index` ON `users` `` | `DROP INDEX IF EXISTS "users_email_index"` |
 | `unconstrain('users', 'users_team_id_teams_fk')` | `ALTER TABLE "users" DROP CONSTRAINT IF EXISTS "users_team_id_teams_fk"` | ``ALTER TABLE `users` DROP FOREIGN KEY `users_team_id_teams_fk` `` | lança (`DropConstraint`) |
+| `alter('orders', fn ($T) => $T->unconstrain('orders_amount_ck'))` | `ALTER TABLE "orders" DROP CONSTRAINT "orders_amount_ck"` | ``ALTER TABLE `orders` DROP CONSTRAINT `orders_amount_ck` `` (MySQL 8.0.19+) | lança (`DropConstraint`) |
 
 - `exists: false` tira o `IF EXISTS` de toda instrução que o tem.
-- Por enquanto, o MySQL ignora o `exists` no `unindex()` e no `unconstrain()`: remover um índice ou
-  uma chave estrangeira que já não existe falha com
-  `1091: Can't DROP '…'; check that column/key exists` — veja
+- Por enquanto, o MySQL ignora o `exists` no `unindex()` e no `Schema::unconstrain()`: remover um
+  índice ou chave estrangeira ausente falha com `1091: Can't DROP '…'; check that column/key
+  exists`, e remover uma constraint ausente com `$Table->unconstrain()` falha com
+  `3940: Constraint '…' does not exist.` — veja
   **[Remover e rodar de novo](/manual/ADI/Databases/SQL/Schema/overview/#remover-e-rodar-de-novo)**.
-- O `unconstrain()` do MySQL só remove chaves estrangeiras. Uma constraint `UNIQUE` é um índice lá,
-  que o `unindex()` remove; um `CHECK` precisa de uma instrução raw.
-- O PostgreSQL qualifica o índice com o schema de uma tabela qualificada por schema:
-  `unindex('audit.users', 'users_email_index')` compila
-  `DROP INDEX IF EXISTS "audit"."users_email_index"`. O SQLite não usa a tabela.
+- `Schema::unconstrain()` no MySQL mantém `DROP FOREIGN KEY` para funcionar no MySQL 5.7+ e 8.x e
+  evitar o erro `3939` quando uma chave estrangeira divide nome com um índice `UNIQUE`. Use
+  `$Table->unconstrain()` dentro de `alter()` no MySQL 8.0.19+ (e no PostgreSQL) para remover
+  constraints `CHECK`, `UNIQUE`, `PRIMARY` ou chaves estrangeiras nomeadas — e combine com um novo
+  `check()` ou `constrain()` do mesmo nome em um único `alter()` (substituir uma chave estrangeira
+  com o mesmo nome funciona em um único `alter()` no PostgreSQL, e requer duas instruções no MySQL
+  para evitar `1826`).
+- O PostgreSQL e o SQLite qualificam o índice com o schema de uma tabela qualificada por schema:
+  `unindex('audit.users', 'audit_users_email_index')` compila
+  `DROP INDEX IF EXISTS "audit"."audit_users_email_index"`.
 
 ## Adicionando colunas no SQLite
 
@@ -273,6 +298,11 @@ No PostgreSQL, o papel que roda a instrução precisa de `USAGE` (ou `SELECT`) e
 sequência — o dono da tabela tem os dois. Sem esses privilégios, ela falha com
 `permission denied for sequence …`.
 
+Colunas declaradas com `generate(always: true)` (`GENERATED ALWAYS AS IDENTITY`) recusam inserts
+com chave explícita no PostgreSQL, a menos que SQL raw acrescente `OVERRIDING SYSTEM VALUE`: omita
+o id em seeders de tabelas com `GENERATED ALWAYS`, ou mantenha `generate()` (`GENERATED BY DEFAULT
+AS IDENTITY`) quando seeders gravarem chaves explícitas.
+
 A instrução nunca abaixa uma sequência que já está à frente quando ela roda. Seus limites: uma
 chave acima do `MAXVALUE` próprio de uma identidade falha com
 `setval: value … is out of bounds`; uma chave no máximo do tipo da coluna não deixa ids para as
@@ -301,12 +331,15 @@ dele acabar. Qual handle dar a um runner, para que a liberação dele chegue a e
 
 Um dialeto de schema estende `Bootgly\ADI\Databases\SQL\Schema\Dialect`. Ele implementa os sete
 métodos de compilação e sobrescreve `check()`, `lock()`/`unlock()`, `resync()` e `$transactions`
-onde a sua engine difere. Ele lê o `Blueprint`, a `Column`, o `Change`, o `Reference`, o `Rename` e
-o `Index` que o builder preenche — as propriedades deles estão na Referência de
+onde a sua engine difere. Ele lê o `Blueprint`, a `Column`, o `Change`, a `Key`, o `Check`, o
+`Reference`, o `Rename`, o `Index` e `$Blueprint->unconstrains` que o builder preenche — as
+propriedades deles estão na Referência de
 **[Definindo tabelas](/manual/ADI/Databases/SQL/Schema/Blueprint/overview/#referência)** — e pode
 usar os helpers protegidos da classe base: `guard()` e `fail()` lançam o erro de capability,
 `quote()` põe aspas num identificador pelo dialeto do Query Builder, `escape()` escreve um literal
-de default e `refer()` escreve uma ação referencial.
+de default e `refer()` escreve uma ação referencial. Estender `PostgreSQL` ou `SQLite` e
+sobrescrever `index()` também se aplica aos índices de continuação compilados por `create()` e
+`alter()`.
 
 O registro por trás do `new Schema()` e do `SQL::structure()` mapeia os três dialetos embutidos do
 Query Builder para os seus dialetos de schema e recusa qualquer outro. Um dialeto seu, portanto, só
@@ -440,6 +473,11 @@ public private(set) bool $datetime
 
 Se `Types::Timestamp` compila para `DATETIME` (`true`) ou `TIMESTAMP` (`false`). Somente leitura
 depois da construção.
+
+`MySQL` também sobrescreve `escape()` para valores padrão string e `Stringable` de colunas (mantendo
+instâncias brutas de `Expression` intactas): rejeita bytes NUL (`\0`) com `InvalidArgumentException`
+e dobra barras invertidas (`\` → `\\`) antes de dobrar aspas simples (`'` → `''`), de modo que o modo
+padrão de escape por barra invertida do MySQL não consiga escapar de um literal string em DDL.
 
 ### Dialects
 

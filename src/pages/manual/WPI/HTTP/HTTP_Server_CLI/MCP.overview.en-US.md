@@ -131,10 +131,9 @@ $MCP = new MCP(
 );
 ```
 
-The shared-memory segment has a fixed size (1 MiB, about 3,500 sessions), and `initialize` is
+The shared-memory segment has a fixed size (1 MiB, about 5,000 sessions), and `initialize` is
 the one request that needs no session. A store that cannot hold one more session answers
-`initialize` with `503`. Sweeping expired sessions out of a full store holds its lock — and
-stalls every worker that reads the store meanwhile — so a store is swept by one worker at a
+`initialize` with `503`. Sweeping expired sessions out of a full store visits every session, so a store is swept by one worker at a
 time, at most once every 4 to 5 seconds, and `initialize` is served again once a sweep frees
 room. Open streams are kept inside the session records and never add an entry to the store. A client that
 keeps sending unused `initialize` calls can keep the store full, and new sessions refused, for
@@ -143,8 +142,7 @@ and a **[RateLimit](/manual/WPI/HTTP/HTTP_Server_CLI/Middlewares/overview/)** in
 route. A client allowed 60 requests a minute holds at most about 60 sessions it never uses, so
 about 60 such clients fill the store. A session that is used lives for the whole `TTL`, so size
 `TTL` to how long your clients really stay idle. For more sessions, give the transport a Redis
-Cache rather than a larger shared segment: the sweep's cost grows with the square of the
-segment's size. A segment keeps the size it was created with until it is removed (`ipcrm`) or
+Cache, or an injected `shared` one with a larger `size`. A segment keeps the size it was created with until it is removed (`ipcrm`) or
 the host reboots.
 
 ## Without a session: the stateless revision
@@ -246,9 +244,15 @@ an unknown resource — follows the client's `Accept`.
 
 **Cancellation.** A client that closes the connection before its call starts — while a
 middleware in front of the route still waits, say — never has the call run. A running call that
-awaits I/O (a database query, an HTTP request) is abandoned at that await: it never resumes, and
-only its `finally` blocks run. A call that never awaits cannot be stopped (PHP cannot interrupt a
-running closure) and finishes its work. Either way, nothing is written after the client left.
+awaits I/O (a database query, an HTTP request) is abandoned at that await: by default in 1.x
+(`deferredEviction: false`), the Fiber never resumes and only its `finally` blocks run; with
+`Response\Configs(deferredEviction: true)`, the await throws `Response\Eviction` so `finally`
+cleanups can await asynchronously without holding the worker (any `catch (Throwable)` in a tool
+must rethrow `Eviction`). Because `Eviction` implements `Bootgly\ACI\Events\Abandonment`, the
+JSON-RPC dispatcher lets it pass through without catching it as `-32603` or calling `Reporter` —
+so in a batch (`2025-03-26` or `2024-11-05`), remaining calls that had not started never run. A
+call that never awaits cannot be stopped (PHP cannot interrupt a running closure) and finishes its
+work. Either way, nothing is written after the client left.
 
 **Extensions and Agent Skills.** The methods of the server's
 **[protocol extensions](/manual/API/RPC/MCP/overview/#protocol-extensions)** — the ready-made

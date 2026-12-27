@@ -251,15 +251,10 @@ array_column($Mapped->entities, 'name'); // ['Linus', 'Alan']
 
 O `limit($count, $offset)` define quantas linhas ler e quantas pular antes; o `skip($offset)` define
 só o offset. Ordene as linhas antes de fatiá-las: sem `ORDER BY`, o engine as devolve em qualquer
-ordem. Uma contagem ou um offset negativo lança
-`SQL limit and offset must be non-negative integers.` a partir do `fetch()`; por enquanto, um
-`skip()` negativo sem `limit()` é descartado sem erro. O `paginate()` substitui os dois pela fatia da
-página que ele lê.
-
-> [!WARNING]
-> Por enquanto, `limit($count)` também zera o offset, então um `skip()` chamado antes dele se perde:
-> `->skip(2)->limit(2)` lê as duas primeiras linhas, sem erro. Chame `skip()` depois de `limit()`, ou
-> passe os dois em `limit(2, 2)`.
+ordem. Um número negativo lança `InvalidArgumentException` a partir do `fetch()`:
+`SQL limit and offset must be non-negative integers.` com um `limit()`, e
+`SQL offset must be a non-negative integer.` com um `skip()` sozinho. O `limit($count)` mantém o
+offset de um `skip()` anterior. O `paginate()` substitui os dois pela fatia da página que ele lê.
 
 ## Travar linhas
 
@@ -291,8 +286,8 @@ transação consegue alterar ou travar a linha de Grace, então ninguém a alter
 para leitura. Trave dentro de uma transação, como acima — fora de uma, cada instrução faz commit
 sozinha e o lock termina com ela — e ponha o trabalho num `try`, como
 **[Commit ou rollback](/guide/database-transactions/overview/#commit-ou-rollback)** faz. O SQLite não
-tem locks de linha e recusa a instrução com `Unable to prepare statement: near "FOR": syntax error`,
-então código que também roda nele pula o `lock()`. Veja
+tem locks de linha: o `fetch()` lança `InvalidArgumentException` com
+`SQL dialect does not support row locks.` ali, então código que também roda nele pula o `lock()`. Veja
 **[Locks de linha](/manual/ADI/Databases/SQL/Builder/Reading/overview/#locks-de-linha)** e
 **[Dentro de uma transação](/manual/ADI/Databases/SQL/Repository/overview/#dentro-de-uma-transação)**.
 
@@ -450,11 +445,11 @@ order (Orders $Order, BackedEnum|Stringable $Column, null|Nulls $Nulls = null): 
 Acrescenta um termo de `ORDER BY`, com o `NULL` posicionado por `$Nulls` quando dado.
 
 ```php
-limit (int $count, int $offset = 0): static
+limit (int $count, null|int $offset = null): static
 ```
 
-Define a contagem de linhas e o offset. Por enquanto ele sempre define o offset, então uma chamada
-com um argumento zera um `skip()` anterior.
+Define a contagem de linhas, e o offset quando você dá um; sem ele, fica o offset que o `skip()`
+definiu.
 
 ```php
 skip (int $offset): static
@@ -464,11 +459,13 @@ Define só o offset. Sem `limit()`, o PostgreSQL escreve `OFFSET` sozinho, e MyS
 contagem de linhas que cada um lê como "sem limite".
 
 ```php
-lock (Locks $Lock): static
+lock (Locks $Lock, null|Waits $Wait = null): static
 ```
 
-Acrescenta `FOR UPDATE` ou `FOR SHARE` à instrução. Não é conferido contra o dialeto: o SQLite recusa
-a instrução quando ela roda.
+Trava as linhas como o
+**[`lock()`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#locks-de-linha)** do builder,
+esperando por uma linha que outra transação segura a menos que `$Wait` diga outra coisa. Conferido
+contra o dialeto quando a instrução compila.
 
 ```php
 load (string ...$relations): static

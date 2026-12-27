@@ -285,20 +285,28 @@ context. A `Fault` is never reported: it is the answer you designed. Without a R
 failures are only hidden.
 
 The Reporter must not throw. An exception it raises is dropped, so the response still goes out —
-and a batch still runs its remaining requests — but the failure it was reporting is lost.
+and a batch still runs its remaining requests — but the failure it was reporting is lost. The one
+exception is an `ACI\Events\Abandonment` (see below), which always propagates.
 
-One failure is not internal: a method that outran its time budget. When it throws an
-`ACI\Events\Overrun` — the HTTP server's `Response\Timeout`, delivered to deferred work past its
-budget, is one — the client gets `-32001 Request timed out` with the budget in `data.timeout`, and
-the Reporter still receives it:
+Two failures are not internal:
+
+- **Time budget (`ACI\Events\Overrun`).** When a method throws an `ACI\Events\Overrun` — the HTTP
+  server's `Response\Timeout`, delivered to deferred work past its budget, is one — the client
+  gets `-32001 Request timed out` with the budget in `data.timeout`, and the Reporter still
+  receives it:
 
 ```php
 // {"jsonrpc":"2.0","id":3,"error":{"code":-32001,"message":"Request timed out","data":{"timeout":10}}}
 ```
 
-An `Overrun` of your own whose `timeout` cannot be read as a finite number (left unset, a hook that
-throws, `INF`) is still `-32001`, without `data`. A `Fault` that also implements `Overrun` keeps its
-own code.
+  An `Overrun` of your own whose `timeout` cannot be read as a finite number (left unset, a hook
+  that throws, `INF`) is still `-32001`, without `data`. A `Fault` that also implements `Overrun`
+  keeps its own code.
+- **Caller left (`ACI\Events\Abandonment`).** When a method, a `JsonSerializable` / property hook
+  during response encoding, or the Reporter itself throws an `ACI\Events\Abandonment` — the HTTP
+  server's `Response\Eviction` is one — it unwinds straight out of `handle()` and `execute()`: no
+  `-32603 Internal error` is synthesized, the Reporter is not invoked, and no remaining requests in
+  a batch are started. Since 1.6.0.
 
 ## Limit batches
 
@@ -420,10 +428,11 @@ public function __construct (array $Methods, null|Closure $Reporter = null, int 
 Creates a dispatcher. `$Methods` maps each method name to
 `fn (array $params, mixed $context): mixed`. `$Reporter`, when given, is called as
 `fn (Throwable $Throwable, array $request, mixed $context): void` with every internal failure — a
-method's unexpected `Throwable`, or a response that cannot be encoded — the request object it
-came from and the call's context; it must not throw, since an exception it raises is dropped.
-`$batch` is the most requests one batch may carry (`0` refuses every batch). Throws
-`InvalidArgumentException` when `$batch` is negative.
+method's unexpected `Throwable`, or a response that cannot be encoded — and with every `Overrun`,
+the request object it came from and the call's context; it must not throw, since an exception it
+raises is dropped (except an `ACI\Events\Abandonment`, which propagates). `$batch` is the most
+requests one batch may carry (`0` refuses every batch). Throws `InvalidArgumentException` when
+`$batch` is negative.
 
 ```php
 public function handle (string $payload, mixed $context = null): null|string
@@ -434,7 +443,8 @@ every method run for the payload and to the Reporter. Returns the JSON response 
 an array for a batch — or `null` when only notifications came in. The payload is a batch only
 when its first non-whitespace character is `[`. Invalid JSON answers a Parse error; a batch past
 the limit answers a single Invalid Request with `id: null`; an empty array `[]` is an Invalid
-Request.
+Request. An `ACI\Events\Abandonment` raised by a method, during encoding, or by the Reporter
+propagates out of `handle()` without starting remaining batch calls.
 
 ```php
 public function execute (mixed $request, mixed $context = null): null|array
@@ -442,9 +452,10 @@ public function execute (mixed $request, mixed $context = null): null|array
 
 Runs one request object that is already decoded, as `json_decode()` with `associative: true`
 returns it, handing `$context` to the method and to the Reporter. Returns the response object as an array — `['jsonrpc' => '2.0', 'id' => …, 'result' => …]`,
-or with `error` in place of `result` — or `null` for a notification. It does not encode the
-response and does not treat a list as a batch (a list is an Invalid Request): both belong to
-`handle()`.
+or with `error` in place of `result` — or `null` for a notification. An `ACI\Events\Abandonment`
+raised by the method or Reporter propagates without calling the Reporter or synthesizing
+`-32603`. It does not encode the response and does not treat a list as a batch (a list is an
+Invalid Request): both belong to `handle()`.
 
 ```php
 public private(set) int $batch;

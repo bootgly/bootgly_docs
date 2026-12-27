@@ -184,8 +184,10 @@ um cold start limpo.
   as de `php -d … bootgly project <nome> start` e as que o comando global `bootgly` acrescenta para o
   OPcache e o JIT. Um valor definido ali vence o `php.ini`, então um valor novo pede um `restart`, que usa
   as opções do comando com que você o executa. O reload que leva a v1.5.6 a um servidor iniciado por uma
-  versão anterior ainda as perde: nesse servidor, use `restart`. Onde o PHP não consegue ler o `/proc` — no
-  macOS, ou com um `open_basedir` que o deixa de fora —, nenhum reload as mantém; lá, defina-as no `php.ini`.
+  versão anterior ainda as perde: nesse servidor, use `restart`. Onde o PHP não consegue ler o `/proc` —
+  no macOS, ou com um `open_basedir` que deixa `/proc` de fora —, o Bootgly recorre uma vez no início a
+  `ps -ww -o args= -p <PID>` desde que nenhuma opção contenha espaço; quando o `ps` não está disponível
+  ou uma opção contém espaço, defina essas opções no `php.ini`.
 - **OPcache em produção.** O reload re-executa em um novo processo, que normalmente relê os
   arquivos do disco. Se você roda OPcache com `opcache.validate_timestamps=0` (comum em
   produção), o novo processo pode ainda servir bytecode em cache — resete o OPcache no deploy,
@@ -208,6 +210,18 @@ reload
 
 O comando de modo interativo (disponível sob `start -i`). Sinaliza o master do servidor atual
 para recarregar — comportamento idêntico ao `project <nome> reload`.
+
+```php
+\Bootgly\WPI\Interfaces\TCP_Server_CLI::$stopTimeout = 5;
+```
+
+Segundos que cada worker recebe para concluir suas requisições em andamento no `SIGTERM` (enviado
+só ao master, como faz o `docker stop`, ou ao grupo de processos inteiro, como faz o `systemctl stop`
+com `KillMode=control-group`). Os listeners fecham na hora para que conexões novas sejam recusadas
+imediatamente; conexões ociosas são fechadas com o mesmo drain do `reload`, e workers restantes são
+encerrados à força ao fim do limite (mantendo folga abaixo dos 10 segundos do `SIGKILL` do
+`docker stop`). Um segundo `SIGTERM` ou um `SIGINT` corta o drain na hora; definir `0` restaura a
+parada imediata. Aplica-se aos servidores HTTP, WebSocket e TCP raw.
 
 ```php
 \Bootgly\WPI\Interfaces\TCP_Server_CLI::$drainTimeout = 30;

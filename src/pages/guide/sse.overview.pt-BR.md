@@ -98,6 +98,8 @@ data: {"time":"14:07:31"}
 : ← comment keep-alive após 15s de silêncio
 ```
 
+Para consumir um stream SSE em PHP (outro serviço, uma deferral de worker ou um cliente MCP), combine o streaming `on(Request\Events::Receive, ...)` do [`HTTP_Client_CLI`](/manual/WPI/HTTP/HTTP_Client_CLI/overview/#consumindo-server-sent-events) com o decodificador incremental WHATWG `Bootgly\WPI\Modules\HTTP\Client\SSE`.
+
 ## Resume com Last-Event-ID
 
 Quando a conexão cai, o `EventSource` reconecta automaticamente e reenvia o último id de
@@ -148,6 +150,11 @@ supervisor dentro de uma cadência (poucos segundos). O heartbeat keep-alive (`h
 default 15s) impede que intermediários — nginx, load balancers — ceifem um stream ocioso;
 use `0` para desativar.
 
+Tanto `Tick` quanto `Close` rodam com `WPI->Request` vinculado à **própria requisição**
+capturada do stream (e restaurado no `finally`), mesmo enquanto outras conexões sobrescrevem
+a requisição ambiente do worker. `WPI->Response` fica isolado do singleton reutilizável de
+resposta do worker, evitando vazamento de headers ou body entre streams concorrentes.
+
 ## Push de outros pontos do worker
 
 O `send()` não fica confinado ao `Tick` — guarde o handle e faça push quando algo
@@ -179,6 +186,63 @@ Fan-out entre workers (broadcast para streams mantidos por outros processos work
 não vem embutido — escale leituras com um worker por porta de streams, ou faça relay pelo
 seu próprio pub/sub por enquanto.
 
+## Transmita dentro de `defer()`
+
+Quando seus eventos vêm de uma fonte assíncrona — um stream de LLM/API upstream, um cursor
+de banco ou `$Response->sleep()` — use `$Response->SSE->stream()` dentro de
+`$Response->defer()`. Ao contrário de `open()` (que encerra o handler da rota e usa um
+buffer não bloqueante de aceitar-ou-recusar), `stream()` escreve o head `text/event-stream`
+**sem** finalizar a Fiber deferida, permitindo que `$Work($SSE)` aguarde qualquer resource
+async enquanto `$SSE->send()` aplica backpressure automático:
+
+```php
+use Bootgly\WPI\Modules\HTTP\Client\SSE as ClientSSE;
+use Bootgly\WPI\Nodes\HTTP_Client_CLI\Request\Events as RequestEvents;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Request;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Response;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Response\Resources\SSE;
+
+$Router->route('/ai/chat', function (Request $Request, Response $Response): Response {
+   return $Response->defer(static function (Response $Response): void {
+      $Response->SSE->heartbeat = 15; // comment keep-alive enquanto o upstream silencia
+
+      $Response->SSE->stream(static function (SSE $SSE) use ($Response): void {
+         $Parser = new ClientSSE;
+
+         // 'Upstream' é um resource HTTP registrado em Response\Configs(Resources:)
+         $Response->Upstream
+            ->on(
+               RequestEvents::Receive,
+               static function (string $chunk) use ($Parser, $SSE): null|false {
+                  foreach ($Parser->feed($chunk) as $Event) {
+                     // Estaciona a Fiber acima de $watermark pausando também a leitura do upstream
+                     if ($SSE->send($Event->data, event: $Event->event, id: $Event->id) === false) {
+                        return false;
+                     }
+                  }
+
+                  return null;
+               }
+            )
+            ->request(method: 'GET', URI: '/v1/stream');
+      }, idleTimeout: 30, watermark: 65_536);
+   });
+}, GET);
+```
+
+- **Backpressure ponta a ponta.** Quando um cliente lento para de ler e a saída pendente
+  atinge `watermark` (padrão `65_536` bytes), `$SSE->send()` estaciona a Fiber. Como o
+  callback `Request\Events::Receive` do upstream roda na mesma Fiber, o cliente HTTP embarcado pausa a leitura do
+  socket upstream até o cliente drenar — mantendo a memória por stream limitada.
+- **Limites dedicados.** O `deferredTimeout` pré-head para no instante em que `stream()`
+  comita o head da resposta; relays longos passam a ser regidos por `maxWriteWallTime`
+  (teto de stall) e pelo `idleTimeout` opcional do produtor. Comments de heartbeat são
+  pulados sob backpressure e nunca reiniciam o `idleTimeout`.
+- **Cabeçalho único e teardown limpo.** Retornar de `$Work` fecha o stream graciosamente
+  (`0\r\n\r\n` em HTTP/1.1, `END_STREAM` em HTTP/2). Se uma exceção escapar depois que o
+  head foi ao fio, nenhuma segunda linha de status ou página `500` é emitida: HTTP/2 envia
+  `RST_STREAM` e HTTP/1.1 fecha sem o chunk terminal para o cliente detectar truncamento.
+
 ## O que a v1 não faz
 
 - **Broadcast entre workers** — push apenas no mesmo worker (veja acima).
@@ -209,6 +273,21 @@ seu `Tick`. Em uma event loop customizada sem timers recorrentes o
 arredondado **para cima** até o próximo segundo (`0.1` → 1 s, `1.5` → 2 s) e o `Tick` roda na
 primeira execução do supervisor depois que o intervalo passou desde a anterior. Uma classe que
 sobrescreve `open()` precisa alargar o parâmetro `$interval` para `int|float`.
+
+```php
+public function stream (Closure $Work, null|int|float $idleTimeout = null, int $watermark = 65_536): self
+```
+
+Comita o head `text/event-stream` dentro de uma Fiber `Response::defer()` viva (preservando
+headers existentes e mesclando `Cache-Control` com `no-cache`) sem encerrar a geração, e
+executa `$Work($this)` nessa mesma Fiber. `$SSE->send()` e `$SSE->ping()` estacionam a
+Fiber quando a saída pendente alcança `$watermark` bytes. `$idleTimeout` (segundos, `null`
+ou `0` = desativado) aborta o stream com `Response\Timeout` quando `$Work` fica em silêncio
+de escrita sem estar sob backpressure; comments de `heartbeat` não o reiniciam. Fecha
+automaticamente em retorno normal e aborta em exceções não tratadas. Recusa com `505` em
+HTTP/1.0, lança `LogicException` fora de um deferral vivo ou após o head ser comitado, e
+lança `Decoders\Bodies\Refusal` (`503`) antes de alterar headers quando o teto
+`Response\Configs(maxStreams:)` ou a margem de `memory_limit` do worker é atingida.
 
 ```php
 public function send (mixed $data, null|string $event = null, null|string $id = null): bool

@@ -483,6 +483,10 @@ Socket options configured by default include:
 - `SO_KEEPALIVE`
 - `TCP_NODELAY`
 
+TCP urgent data (`MSG_OOB`) is not supported: the data handler usually does not get the urgent byte, but
+gets it as ordinary data when another urgent byte follows it before the server reads. On PHP 8.6+
+the bytes behind it [may wait for the peer's next ones](/manual/WPI/Events/Poll/overview/#edge-triggered-readiness-on-epoll).
+
 ## Event Loop and Connections
 
 Each worker adds the main listening socket to the event loop with an accept/connect event. Accepted peers are then monitored for reads and writes.

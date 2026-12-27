@@ -471,6 +471,17 @@ drenados o servidor já respondeu, e um drop posterior da sessão não lhes deve
 padrão, para drivers que nunca destacam.
 
 ```php
+public null|Operation $Writer { get; }
+```
+
+A operação não terminada cuja requisição está escrita pela metade na sessão, se houver. Outra operação que
+recebe a mesma conexão espera atrás dela, haja o espaço que houver no socket, então uma espera síncrona
+dorme um milissegundo em vez de perguntar ao socket. PostgreSQL e Redis o definem. É `null` por padrão,
+para um driver que nunca deixa outra operação esperar por espaço para escrever: no MySQL, as que estão
+atrás de um comando escrito pela metade esperam para ler, e escrevem elas mesmas o resto dele depois que o
+prazo dele passou. Desde a 1.6.0.
+
+```php
 taint (Connection $Connection): void
 ```
 

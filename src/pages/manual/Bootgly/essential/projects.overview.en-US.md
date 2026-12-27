@@ -214,6 +214,8 @@ php bootgly projects import <url> [<Name>] [--interfaces=CLI|WPI] [--yes]
 
 Lists every registered project — one row each, with the interfaces the registry binds it to and the description its signature carries. The description is clipped to the terminal width, never wrapped. The signature is read, never run: the description comes from a plain string literal in `return new Project(...)` (a computed value shows as `(dynamic)`), a signature that is missing, a symbolic link, larger than 256 KiB, does not parse or does not `return new Project(...)` is listed as `(invalid signature: <reason>)` while the rest of the listing prints. Metadata is shown as text: a control character in it appears as a visible escape (`\u001b`, `\u009b`) and a byte that is not UTF-8 as `?`, bidi and zero-width marks are removed, and Output markup is not rendered. Since 1.0.12 — before, control characters were removed.
 
+A project whose name was reserved after it was created gets a note below the table: it still runs, but can clash with the platform of that name (since v1.6.0).
+
 ```bash :toolbar="true";
 php bootgly projects list
 ```

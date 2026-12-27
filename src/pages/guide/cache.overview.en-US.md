@@ -111,7 +111,7 @@ before the compute instead (`RBAC` does).
 | Memory | `memory` | Per-process, in heap | Fastest; single-process caches, tests, an L1 tier in front of a shared backend (no extension; not shared across workers) |
 | File | `file` (default) | Per-host, on disk | Always available; safe default |
 | APCu | `apcu` | Per-process | Single-worker hot data (needs `ext-apcu`) |
-| Shared-memory | `shared` | Per-host, **cross-worker** | Multi-worker shared state, rate limiting (needs `ext-sysvshm` + `ext-sysvsem`) |
+| Shared-memory | `shared` | Per-host, **cross-worker** | Multi-worker shared state, rate limiting (needs `ext-shmop` + `ext-sysvsem`) |
 | Redis | `redis` | Network, multi-host | Distributed cache; native RESP, optional `ext-redis` |
 
 ```php
@@ -127,7 +127,18 @@ cache, a test double, or an L1 tier in front of a slower shared backend.
 
 The **Shared-memory** driver is the canonical cross-worker backend: it keeps data in a
 System V shared-memory segment guarded by a System V semaphore, so every forked worker on the
-host sees the same entries and `increment()` is atomic across processes.
+host sees the same entries and `increment()` is atomic across processes. The segment has a fixed
+size: a write that does not fit throws `RuntimeException` and leaves what was there; only
+`increment()` first reclaims expired records. An existing segment is used at the size it has —
+`size` applies to a new one.
+
+`clear()` and `invalidate()` stay under the cache's own `prefix`, so two caches with different
+prefixes can share a segment. A cache with an empty prefix empties the whole segment on `clear()`.
+
+There is no index of tags: `invalidate()` reads every record under the prefix (with an empty prefix,
+every record of the segment), also when no record has the tag. That is a few tenths of a millisecond
+with 1,000 records, and grows with them. On a path that runs on every request, put a version in the
+key and change it, or use `redis`.
 
 The **Redis** driver is native by default — a blocking socket speaking RESP via the shared
 `Bootgly\ABI\Data\RESP` codec, with no Composer dependency. When `ext-redis` is loaded it is
@@ -189,8 +200,8 @@ Pass an array (or a prepared `Cache\Config`) to the constructor:
 | `prefix` | `''` (or `<scope>:` when a project is mounted) | all | Namespace prepended to every key |
 | `TTL` | `0` | all | Default TTL (seconds; `0` = forever) |
 | `path` | this process's own cache directory — `projects/<Name>/storage/cache[-<uid>]` when mounted (ignoring `BOOTGLY_STORAGE_DIR`; `storage/cache[-<uid>]` unmounted) or a private temp directory (see `Config::locate()`) | file | Base directory |
-| `segment` | `0` | shared | System V key (`0` derives one scoped per mounted project via `Context::identify()`) |
-| `size` | `16 MiB` | shared | Segment size in bytes |
+| `segment` | `0` | shared | System V key, of 32 bits (`0` derives one scoped per mounted project via `Context::identify()`) |
+| `size` | `16 MiB` | shared | Size in bytes of the segment it creates (at least 4096); an existing one keeps its own |
 | `host` / `port` | `127.0.0.1` / `6379` | redis | Server endpoint |
 | `password` / `database` | `''` / `0` | redis | AUTH / SELECT |
 | `timeout` | `5.0` | redis | Connect/read seconds |
@@ -257,13 +268,10 @@ that window. Both algorithms emit `X-RateLimit-Limit`, `X-RateLimit-Remaining`, 
 
 > [!WARNING]
 > The v2 policy-namespace migration starts fresh counters on its first deployment, so active v1
-> quotas reset once. Old v1 records can coexist with v2 records; after their TTLs expire they stop
-> counting, but the fixed-capacity Shared-memory driver retains their segment space until an
-> explicit purge. The same reclamation requirement applies as v2 counters expire during normal
-> operation. Provision segment headroom, retain the injected Cache instance, and run its
-> `purge()` periodically (and after the migration, preferably outside hot traffic) to reclaim
-> expired records; otherwise stale storage can exhaust the segment even though those counters no
-> longer affect requests.
+> quotas reset once. Expired records stop counting, and a counter that does not fit reclaims them
+> from the Shared-memory segment. The segment still has a fixed size: when it is full of **live**
+> counters, a new one throws. Provision headroom for the principals you expect in a window, or run
+> `purge()` periodically outside hot traffic to spare requests the reclaim.
 
 ## Async Redis on the event loop
 
@@ -298,12 +306,12 @@ every connection with a TLS handshake that a plaintext Redis never answers.
 
 The cache store is a **trust boundary**: only your app should be able to write to
 `projects/<Name>/storage/cache/` (`storage/cache/` when unmounted), the SysV segment, the APCu pool, or the Redis instance — protect them with
-filesystem and network permissions. As defense in depth, the `file` and `redis` drivers hand
+filesystem and network permissions. As defense in depth, the `file`, `redis` and `shared` drivers hand
 every stored record to a **fail-closed `allowed_classes` allow-list** before anything is
 rebuilt, so a tampered record can never run an object-injection gadget
 (`__wakeup`/`__destruct`) while it is being read. Rejecting the value afterwards is not a
-defense — by then the gadget has already run. `shared` and `apcu` decode under the same list,
-but only *after* the PHP extension has rebuilt the record — see the caveat below.
+defense — by then the gadget has already run. `apcu` decodes under the same list, but only
+*after* the PHP extension has rebuilt the record — see the caveat below.
 
 By default nothing is reconstructed except the File driver's own `Cache\Item` record wrapper.
 Caching an object means declaring its class:
@@ -318,7 +326,10 @@ $Cache = new Cache([
 > [!WARNING]
 > This changed in this release. An object cached **without** being declared reads back as a
 > **miss** — `fetch()` returns `null` and `check()` returns `false` — it is never handed back
-> half-built. Declare every class you cache, including classes nested inside a cached array.
+> half-built. Declare every class you cache, including classes nested inside a cached array
+> or held by another object, in a private property or in an `SplObjectStorage` too.
+> A class that only has the old `Serializable` form writes a body Bootgly cannot parse: whatever reads
+> like the name of a class in it must be declared too. Give it `__serialize()` and `__unserialize()`.
 > Values made only of scalars and arrays need no configuration at all.
 
 Records are decoded with a nesting bound of 256, which leaves room for roughly **250 levels**
@@ -326,32 +337,34 @@ of nesting in your own value — far past any real cached structure, and there t
 recursion a tampered record can force. A value deeper than that, like a record whose bytes no
 longer match its declared property types, reads as a **miss** rather than raising.
 
-Enums are the one exception: PHP restores them outside `allowed_classes`, so a cached enum
-comes back without being declared. An enum cannot carry a destructor, so none of them is a
-gadget.
+Name the enums you cache as well: PHP resolves an enum outside `allowed_classes`, so Bootgly reads
+the names out of the bytes first and never hands one you did not declare to the autoloader. On
+`shared` an undeclared enum is a **miss**. On the other drivers it still comes back when its class
+is already loaded, and is a miss when it is not.
 
-`file` and `redis` apply the list **before** anything is reconstructed: they gate an
-`unserialize()` call directly. `shared` and `apcu` keep Bootgly's records as opaque strings and
-decode them in PHP under the same allow-list — but `shm_get_var()` and `apcu_fetch()` accept no
-options and rebuild whatever the store holds **before** any driver code runs. For those two
-drivers the list therefore stops a tampered *record*, not a planted *object*: a process that
-can write the SysV segment or the APCu pool can make the reader fire a `__wakeup`/`__destruct`
-of its choosing. This is a known limitation of the two extensions, not something the driver
-can refuse; the only containment is the boundary itself — the segment's `0600` permissions and
-who can execute in the APCu pool — which is why the Session handler defaults to `file`.
+```php
+$Cache = new Cache([
+   'driver' => 'shared',
+   'classes' => [Status::class],   // enum Status: string { … }
+]);
+```
+
+`file`, `redis` and `shared` apply the list **before** anything is reconstructed: they gate an
+`unserialize()` call directly. The bytes of a `shared` segment are also bounds-checked, and a
+corrupt segment is emptied instead of being followed. A process of the same user can still change
+or remove the *values* there, so keep `permissions` at `0600` and do not widen the segment to a
+group.
+
+`apcu` keeps Bootgly's records as opaque strings and decodes them under the same list — but
+`apcu_fetch()` accepts no options and rebuilds whatever the store holds **before** any driver code
+runs. There the list stops a tampered *record*, not a planted *object*. APCu memory belongs to one
+SAPI: only code already running in that same PHP pool can write it. Do not share a pool with code
+you do not trust; `ext-apcu` offers no read the driver could use to refuse such an object.
 `memory` needs no list at all: it keeps live values in the process heap and never serializes.
 
-Because `shared` and `apcu` write opaque strings, Bootgly's *own* writes can never carry an
-object graph either. The first process to attach a segment written by an older Bootgly discards
-it, so a deploy resets rate-limit counters and drops shared sessions exactly once, and `shared`
-reads cost about 9-13 % more.
-
 > [!NOTE]
-> Treat the SysV segment and the APCu store like any other shared resource: keep `permissions`
-> at `0600`, do not widen the segment to a group, and remember APCu memory is shared by every
-> application in the same PHP pool. An app that must not share cache identity with its
-> neighbors should still prefer `file` or `redis` — and so should any host where code you do
-> not trust runs as the same user, since that user can write both stores.
+> An app that must not share cache identity with its neighbors should prefer `file` or `redis` —
+> and so should any host where code you do not trust runs as the same user.
 
 A debug dump of the cache, of its config or of the Redis driver masks the Redis password, and
 the `AUTH` command never appears as a stack-trace argument. See [Redaction](/manual/Bootgly/essential/debugging/overview/#redaction).
@@ -372,8 +385,9 @@ the `AUTH` command never appears as a stack-trace argument. See [Redaction](/man
   per-process PHP array (no serialization, no locks; fastest, but not shared across workers and
   cleared on process exit); File stores one hash-sharded
   file per key (atomic temp + rename through `File->replace()`, not synced to the disk — a
-  record can be rebuilt —, `flock` for counters); Shared uses a System V segment +
-  semaphore with a live-key index for `clear`/`purge`; Redis maps the contract to
+  record can be rebuilt —, `flock` for counters); Shared keeps raw bytes in a System V segment
+  — a hash index over 64-byte blocks — guarded by a semaphore, and `clear` (under a prefix),
+  `invalidate` and `purge` visit it a few hundred records per lock; Redis maps the contract to
   `SET`/`GET`/`INCRBY`/`EXPIRE`/`TTL`/`SADD`/`SMEMBERS`/`SCAN`. A counter with a `TTL` and
   `swap`/`evict`/`renew` run as one `EVAL` script each, and Redis checks every command inside
   a script against the ACL too: counters need `EVAL` plus `SET`, `INCRBY` and `GET` (for
@@ -431,12 +445,11 @@ Bootgly\ABI\Resources\Cache\Drivers\Shared::probe (): void
 ```
 
 Eagerly attaches and validates the System V shared-memory segment, semaphore and writable capacity
-(checking `ext-sysvshm`, `ext-sysvsem`, segment ownership and permissions) instead of deferring
-attachment to the first read/write. Under the semaphore, `probe()` performs a non-destructive
-write+remove check of a small 64-byte payload in a dedicated reserved band above all hash, index,
-tag and format bands; on capacity failure it attempts one expired-entry `reclaim()` before throwing
+(checking `ext-shmop`, `ext-sysvsem`, segment ownership and permissions) instead of deferring
+attachment to the first read/write. Under the semaphore, `probe()` writes a few bytes into free
+memory and reads them back, creating no record; on capacity failure it reclaims expired entries once before throwing
 `RuntimeException` with code `Shared::CAPACITY_ERROR`. When `$segment` is `0`, `Shared` derives the
-SysV key from `Context::identify()` and the effective UID so distinct mounted projects never share a
+SysV key from `Context::identify()`, the effective UID and the format version, so distinct mounted projects never share a
 segment. Throws `RuntimeException` on missing extensions, permission errors, attachment failure, or
 an exhausted segment.
 

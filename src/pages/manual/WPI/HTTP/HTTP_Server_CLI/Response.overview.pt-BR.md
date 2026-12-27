@@ -305,7 +305,7 @@ Encerra definitivamente a resposta HTTP. Quando `$code` é informado, ele é def
 ## Respostas Assíncronas (Defer)
 
 ```php
-public function defer (Closure $work, int|float $timeout = 0): Response;
+public function defer (Closure $work, int|float $timeout = 0, null|bool $evict = null): Response;
 ```
 
 Executa `$work` de forma assíncrona via PHP Fiber, permitindo que o event loop processe outras conexões enquanto esta resposta está sendo preparada.
@@ -323,7 +323,7 @@ A resposta é enviada automaticamente quando `$work()` retorna. Se o trabalho la
 
 Uma Session escrita dentro do trabalho deferred é persistida quando o deferral responde — no sucesso, no erro, quando ele faz handoff para SSE (logo antes de o wire sair) e quando faz handoff para um `defer()` aninhado (no próprio handoff, respondendo o filho ou não) — e uma sessão tocada pela primeira vez depois de um `wait()` define o cookie na resposta deferred quando o trabalho retorna normalmente. A resposta de erro do próprio servidor nunca carrega esse cookie: o `Catcher` monta o `500`/`503` num `Response` novo, exatamente como faz para uma rota que lança síncrona, então uma sessão criada por um request que falha é persistida sob um ID que o cliente nunca recebe — um middleware `Recovering` que responde no próprio `Response` deferred o mantém. Um deferral cancelado (o cliente saiu enquanto ele estava estacionado) não ganha ponto de gravação próprio — o servidor não o persiste. Não leia isso como descarte: o destrutor da própria Session é uma rede de segurança, então uma escrita feita antes de o cliente sair ainda pode chegar ao armazenamento depois, quando o coletor de ciclos recuperar a geração abandonada; quando um request abandonado não puder deixar nada para trás, escreva a Session no último segmento do trabalho — depois do último `wait()` e depois de qualquer handoff: uma escrita feita antes de um `defer()` aninhado é persistida naquele handoff, então ela precisa ir para dentro do filho.
 
-`$timeout` limita, em segundos, quanto tempo o trabalho pode ficar estacionado (`0` usa o `deferredTimeout` global do servidor, onde `0` significa sem teto): quando estoura, um `Response\Timeout` é lançado no ponto de espera — capture-o para responder você mesmo, deixe um middleware `Recovering` respondê-lo, ou deixe-o responder `503 Service Unavailable`. O orçamento se rearma a cada estouro: um trabalho que captura o `Timeout` e estaciona de novo é interrompido de novo um orçamento depois. Um deferral estacionado nunca é cortado pelo reaper de ociosidade da conexão. `defer()` precisa da Response que o handler recebeu: numa que você mesmo construiu (`new Response`), sem request, ele lança uma `LogicException` e não roda nada. Veja *Ciclo de vida da resposta deferred* na página [HTTP Server CLI](/manual/WPI/HTTP/HTTP_Server_CLI/overview/).
+`$timeout` limita, em segundos, quanto tempo o trabalho pode ficar estacionado (`0` usa o `deferredTimeout` global do servidor, onde `0` significa sem teto): quando estoura, um `Response\Timeout` é lançado no ponto de espera — capture-o para responder você mesmo, deixe um middleware `Recovering` respondê-lo, ou deixe-o responder `503 Service Unavailable`. O orçamento se rearma a cada estouro: um trabalho que captura o `Timeout` e estaciona de novo é interrompido de novo um orçamento depois. `$evict` controla o que acontece quando o cliente sai enquanto o trabalho está estacionado: `null` herda `Response\Configs(deferredEviction:)` (`false` por padrão na 1.x), `true` acorda a espera com `Response\Eviction` para que limpezas em `finally` aguardem assincronamente sem prender o worker, e `false` mantém o comportamento padrão da v1.5 de destruir na desconexão para esta chamada. Um deferral estacionado nunca é cortado pelo reaper de ociosidade da conexão. `defer()` precisa da Response que o handler recebeu: numa que você mesmo construiu (`new Response`), sem request, ele lança uma `LogicException` e não roda nada. Veja *Ciclo de vida da resposta deferred* na página [HTTP Server CLI](/manual/WPI/HTTP/HTTP_Server_CLI/overview/).
 
 **Um deferral estacionado por conexão, respondido em ordem.** O HTTP/1.1 casa respostas com requisições pela ordem, então as requisições que um cliente encadeia (pipelining) atrás de um deferral estacionado esperam — sem decodificar, no buffer de recepção da conexão — até a resposta dele ser escrita, e então são respondidas na ordem em que chegaram. Um cliente que faz *half-close* (fecha o seu lado de envio) conta como saída: quando as respostas já enfileiradas saem, a conexão fecha, cancelando um deferral ainda estacionado, e as requisições seguradas atrás dele não são respondidas. Uma conexão estaciona, portanto, um deferral por vez; mais de uma leitura de transporte (64 KiB) encadeada atrás dele fecha a conexão, o que também cancela o trabalho estacionado. Streams HTTP/2 são independentes e não são segurados. Uma requisição segurada assim é carimbada, admitida e medida (`$Request->time`, listeners `Received`, logs de acesso) quando é decodificada, não quando seus bytes chegaram. Cada deferral estacionado é cobrado do orçamento de memória do worker — o snapshot da requisição mais cerca de 36 KiB pela geração estacionada em volta dele (o clone da Response, a Fiber e a pilha dela) — então um worker responde novos deferrals com `503 Service Unavailable` quando essa cota enche (um `Decoders\Bodies\Refusal`, nunca reportado como erro); dê um `$timeout` aos long-polls para que um cliente silencioso não segure a sua cota para sempre. Uma requisição que pede para fechar — `Connection: close`, uma requisição HTTP/1.0 sem keep-alive, ou qualquer requisição que um worker em reciclagem atende — encerra a conexão depois da resposta deferred, como uma síncrona: a resposta diz `Connection: close` (HTTP/1.1), a conexão termina assim que ela é escrita — com um fechamento gradual (lingering close), veja o manual do [HTTP Server CLI](/manual/WPI/HTTP/HTTP_Server_CLI/overview/) — e nada encadeado atrás dela é respondido, tenha o trabalho estacionado ou terminado sem esperar.
 
@@ -390,9 +390,44 @@ yield $Router->route('/delay/:ms<int>', function ($Request, Response $Response) 
 }, GET);
 ```
 
-Mil clientes dormindo ao mesmo tempo custam um timer cada, não um worker bloqueado cada. O orçamento do deferral (`$timeout`) continua correndo enquanto o trabalho dorme: quando ele vence antes, `sleep()` lança o `Response\Timeout` naquela linha. Um cliente que sai enquanto o trabalho dorme encerra o trabalho ali, rodando só os blocos `finally` dele.
+Mil clientes dormindo ao mesmo tempo custam um timer cada, não um worker bloqueado cada. O orçamento do deferral (`$timeout`) continua correndo enquanto o trabalho dorme: quando ele vence antes, `sleep()` lança o `Response\Timeout` naquela linha. Um cliente que sai enquanto o trabalho dorme encerra o trabalho ali — desenrolando só os blocos `finally` por padrão, ou lançando `Response\Eviction` quando o despejo está habilitado.
 
 Limite toda duração que vem do request: um deferral estacionado fica isento do idle timeout da conexão e da recuperação de capacidade, então um `ms` sem limite deixa um cliente prender a conexão pelo tempo que quiser. Um trabalho que também espera algo sem fim definido recebe um `timeout:` além disso.
+
+### Quando o cliente sai
+
+Por padrão na 1.x (`deferredEviction: false`), um cliente que desconecta enquanto o trabalho deferred está estacionado destrói a Fiber sem retomá-la: nenhum `catch` roda, e apenas os blocos `finally` pendentes executam (de forma síncrona para `Database` e `KV`).
+
+Quando você opta por habilitar — no servidor inteiro via `Response\Configs(deferredEviction: true)` ou por chamada via `$Response->defer($work, evict: true)` — a chamada estacionada de `wait()`, `sleep()` ou de um resource lança uma única `Bootgly\WPI\Nodes\HTTP_Server_CLI\Response\Eviction` (`extends Error`). Como `Eviction` é um `Throwable`, **sempre a relance antes de qualquer `catch (Throwable)` amplo**; um laço de retry com `catch (RuntimeException)` para automaticamente porque `Eviction` estende `Error`:
+
+```php
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Response;
+use Bootgly\WPI\Nodes\HTTP_Server_CLI\Response\Eviction;
+
+yield $Router->route('/report', function ($Request, Response $Response) {
+   return $Response->defer(function (Response $Response): void {
+      try {
+         $report = $Response->Database->fetch('SELECT build_report()')->rows;
+         $Response->JSON->send($report);
+      }
+      catch (Eviction $Eviction) {
+         throw $Eviction;
+      }
+      catch (Throwable $Throwable) {
+         $Response(code: 500, body: 'Report failed');
+      }
+      finally {
+         // Aguarda assincronamente sem bloquear outras requisições neste worker
+         $Response->Database->fetch('INSERT INTO audit (event) VALUES ($1)', ['finished']);
+      }
+   }, evict: true);
+}, GET);
+```
+
+- **Leia os uploads antes da espera:** os arquivos temporários deles são apagados quando o cliente sai (`$Request->fields` continuam legíveis).
+- **Janela de graça (`Evictions::$grace`, padrão de 10 s):** blocos `finally` despejados continuam aguardando de forma assíncrona por até 10 segundos, mesmo quando `defer(timeout:)` era menor, contabilizados na parcela de entrada do worker (metade de `maxWorkerPendingBytes`, compartilhada com corpos de requisições deferidas ativas), e são aguardados durante reload gracioso (`SIGUSR2`), reciclagem e parada (`SIGTERM`) dentro de `$drainTimeout` / `$stopTimeout`. Se a parcela de entrada já estiver cheia na desconexão, nenhuma `Eviction` é lançada e a Fiber é destruída imediatamente na sua espera (os blocos `finally` desenrolam de forma síncrona). Passado `$grace`, uma Fiber admitida é destruída: o bloco `finally` que estiver aguardando é abandonado naquela espera, e quaisquer blocos `finally` externos restantes ainda desenrolam.
+- **`defer()` aninhado:** omitir `evict:` (ou passar `null`) em um `$Response->defer()` aninhado herda o padrão do servidor `Response::$deferredEviction`, e não o override por chamada do deferral pai; passe `evict:` explicitamente quando o filho precisar de outro modo.
+- **Sem fronteira de erro nem escrita tardia:** middlewares `Recovering` não são acionados para `Eviction`, e enviar uma resposta ou iniciar um `defer()` aninhado depois que o cliente saiu não escreve nada no wire.
 
 ### wait()
 
@@ -406,7 +441,7 @@ Cede o controle ao event loop de dentro de uma closure `defer()`. O comportament
 - **`$Response->wait($stream)`** — I/O-bound: a Fiber retoma quando `stream_select()` detecta prontidão no stream resource passado.
 - **`$Response->wait($Readiness)`** — agendamento I/O-bound explícito por um objeto de readiness do DBAL ou do event loop.
 
-Se chamado fora de um contexto deferred (`$this->deferred === false`), o método retorna imediatamente sem efeito. Qualquer outro valor lança uma `InvalidArgumentException` — uma pausa por tempo é `sleep()`.
+Quando o despejo está habilitado e o cliente saiu, `wait()` lança `Response\Eviction` uma vez. Se chamado fora de um contexto deferred (`$this->deferred === false`), o método retorna imediatamente sem efeito, e `$Response->parked` fica `false`; dentro de uma Fiber cancelada e que não pode estacionar, chamadas diretas lançam `Response\Eviction` após `256` recusas para que um laço de retry descontrolado não trave o worker. `Database` e `KV` aguardam de forma síncrona ali: veja [Aguardar fora do `defer()`](/manual/WPI/HTTP/HTTP_Server_CLI/Response/Resources/overview/#aguardar-fora-do-defer). Qualquer outro valor lança uma `InvalidArgumentException` — uma pausa por tempo é `sleep()`.
 
 **Parâmetros:**
 
@@ -421,14 +456,62 @@ public function sleep (int|float $seconds): Response;
 Pausa o trabalho de uma closure `defer()` por `$seconds` sem bloquear o worker: a Fiber estaciona em um timer monotônico de disparo único do event loop (um `Bootgly\ACI\Events\Delay`) e a chamada retorna quando ele dispara. Em HTTP/2 cada stream dorme por conta própria. Enquanto dorme:
 
 - o orçamento do deferral continua correndo — quando `$timeout` (ou `deferredTimeout`) vence antes, o `Response\Timeout` é lançado desta chamada;
-- um cliente que vai embora cancela o trabalho nesta chamada, e só os blocos `finally` dele rodam;
+- um cliente que vai embora cancela o trabalho nesta chamada — desenrolando só os blocos `finally` por padrão, ou lançando `Response\Eviction` quando o despejo está habilitado;
 - a conexão dele fica isenta do idle timeout e da recuperação de capacidade — limite qualquer duração vinda do request.
 
-Retorna na hora para `0` e fora de um trabalho iniciado por `defer()`.
+Retorna na hora para `0` (sem contar para o limite de `256` recusas) e fora de um trabalho iniciado por `defer()` (lançando `Response\Eviction` após `256` chamadas positivas dentro de uma Fiber cancelada que não pode estacionar).
 
 **Parâmetros:**
 
 - `$seconds` (int|float): Segundos de pausa — finito, zero ou mais. Um valor negativo, `NAN` ou infinito lança uma `InvalidArgumentException`.
+
+## Respostas em Streaming (`open()`)
+
+Dentro de `Response::defer()`, chame `$Response->open()` para comprometer o status e os cabeçalhos
+imediatamente e transmitir chunks do corpo de forma incremental com contrapressão e trailers
+opcionais — tanto em **HTTP/2** (`HEADERS` + `DATA` + `HEADERS(END_STREAM)` de trailer opcional)
+quanto em **HTTP/1.1** (`Transfer-Encoding: chunked` + trailers chunked opcionais):
+
+```php
+yield $Router->route('/stream/report', function (Request $Request, Response $Response) {
+   return $Response->defer(function (Response $Response): void {
+      $Writer = $Response->open(
+         code: 200,
+         headers: ['Content-Type' => 'text/plain; charset=UTF-8'],
+         watermark: 65_536
+      );
+
+      for ($i = 1; $i <= 5; $i++) {
+         if ($Writer->write("line {$i}\n") === false) {
+            return; // Stream resetado ou cliente desconectou
+         }
+         $Response->sleep(0.1);
+      }
+
+      $Writer->close(['x-lines' => '5']);
+   });
+}, GET);
+```
+
+- **Contrapressão:** `$Writer->write()` estaciona a Fiber deferred sempre que os bytes pendentes de
+  saída atingirem `$watermark` (respeitando as janelas HTTP/2 de stream/conexão e o backlog de
+  escrita TCP) e retoma automaticamente quando o cliente drena.
+- **HTTP/2 full-duplex:** em rotas com opt-in em `Router::route(..., stream: true)`, `$Response->open()` e
+  `$Writer->write()` podem emitir frames de resposta antes de o corpo da requisição chegar a
+  `END_STREAM`.
+- **Guarda `committed`:** após `$Response->open()`, `$Response->committed` passa a `true` — chamar
+  `open()`, `send()`, `append()`, `upload()`, `code()`, `end()`, `defer()`, `upgrade()` ou
+  `$Response->SSE->open()` lança `LogicException` (chamar `hint()` retorna `$this` sem emitir
+  cabeçalhos interinos). `Session::regenerate()` e iniciar uma sessão nova (não carregada) via
+  `set()`, `put()`, `delete()`, `pull()`, `forget()` ou `flush()` também lançam `LogicException`
+  depois que os cabeçalhos são comprometidos (`$Response->open()` ou `$Response->SSE->open()`),
+  enquanto mutações numa sessão já carregada são persistidas ao término sem emitir `Set-Cookie`.
+- **Encerramento e erros:** retornar normalmente do `defer()` fecha automaticamente um writer
+  aberto; lançar exceção após `open()` aborta o stream (`RST_STREAM(CANCEL)` em HTTP/2, fechamento
+  da conexão sem `0\r\n\r\n` em HTTP/1.1) em vez de emitir um segundo cabeçalho.
+
+Veja [HTTP/2 — Streaming de corpos de requisição e respostas full-duplex](/manual/WPI/HTTP/HTTP_Server_CLI/HTTP2/overview/#streaming-de-corpos-de-requisição-e-respostas-full-duplex)
+para a referência completa de `Response\Writer`.
 
 ## Upgrade para WebSocket
 
@@ -484,6 +567,22 @@ Recusados antes de o endpoint ser consultado: uma requisição num stream HTTP/2
 Quando o worker drena (um reload, um stop, uma reciclagem), toda sessão WebSocket que ele mantém é fechada com `1001 Going Away`.
 
 ## Referência
+
+```php
+public function open (null|int $code = null, array $headers = [], int $watermark = 65_536, null|int|float $idleTimeout = null): Writer
+```
+
+Compromete o cabeçalho da resposta imediatamente dentro de uma Fiber `Response::defer()` ativa e
+retorna um `Bootgly\WPI\Nodes\HTTP_Server_CLI\Response\Writer` para streaming incremental com
+contrapressão (`$watermark >= 1`), limite opcional de ociosidade do produtor (`$idleTimeout` em
+segundos; `null` ou `0` = desativado, exposto em `Writer::$idleTimeout`) e trailers opcionais
+validados pela RFC 9113/9110 em HTTP/2 e HTTP/1.1. Define `public private(set) bool $committed = true`
+e encerra o `deferredTimeout` pré-head em streams vivos (não-`HEAD`). Lança `LogicException` fora de
+`defer()`, para status sem corpo (`204`, `304`) ou quando a resposta já foi comprometida,
+enviada, atualizada para WebSocket ou entregue ao SSE; lança `InvalidArgumentException` para
+`$watermark < 1`, `$idleTimeout` negativo/não finito, códigos informacionais (`1xx`) ou inválidos;
+lança `Decoders\Bodies\Refusal` (`503`) antes de emitir bytes quando o teto de streams ativos do
+worker (`Response\Configs(maxStreams:)`) ou a margem de `memory_limit` é atingida.
 
 ```php
 public function upgrade (Protocol $Protocol): self

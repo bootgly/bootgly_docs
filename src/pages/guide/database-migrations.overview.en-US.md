@@ -34,10 +34,14 @@ The command keeps its files in three places:
 
 ```bash
 bootgly project <name> migrate create "Create Users Table"
+bootgly project <name> migrate create --template=queues    # portable bootgly_jobs table
+bootgly project <name> migrate create --template=sessions  # portable bootgly_sessions table
 ```
 
 This writes a timestamped stub, e.g.
-`database/migrations/20260515120000_create_users_table.php`:
+`database/migrations/20260515120000_create_users_table.php` (or a ready portable table
+migration when `--template=queues` or `--template=sessions` is passed, valid across PostgreSQL,
+MySQL and SQLite):
 
 ```php
 <?php
@@ -64,7 +68,9 @@ return new Migration(
 ```
 
 The name is your text in lowercase, with every run of characters other than `a-z` and `0-9`
-turned into `_`, after a `YmdHis` timestamp that keeps the files in creation order. The file name
+turned into `_`, after a `YmdHis` timestamp that keeps the files in creation order. Creating two
+migrations with the same slug in the same second is refused with `Migration already exists: …` so
+an existing file is never overwritten. The file name
 is the migration's identity: never rename a file that ran (see
 **[The migration's name](/manual/ADI/Databases/SQL/Schema/Migrations/overview/#the-migrations-name)**).
 
@@ -107,9 +113,9 @@ bootgly project <name> migrate up 2     # at most the next two
 The pending migrations apply in file-name order, sharing one **batch** number. On PostgreSQL
 and SQLite, each migration plus its history row commit together or roll back together; MySQL
 commits its DDL statement by statement. The run stops at the first failure, and the migrations
-before it stay applied. For now the limit is cut to a whole number — `up 2.5` applies two —, and
-one that is not a number (`up 2x`) or is below 1 (`up 0`, `up -1`) applies every pending
-migration.
+before it stay applied. When a limit is given, it must be a positive integer — invalid limits
+(`up 2x`, `up 0`), negative dash-led tokens (`up -1`) and unexpected options are refused without
+applying any migration.
 
 ## 5. Inspect status
 

@@ -159,7 +159,8 @@ Um run real da suíte `34` (`Bootgly/WPI/Nodes/HTTP_Server_CLI/Request/Session/`
 | `agent` | `null\|string` | O agente detectado: o valor de `AI_AGENT` com espaços aparados quando ele está definido (`"1"` acima), senão o nome por trás da variável marcadora (`claude`, `codex`, `gemini`, …). |
 | `suites.total` | `int` | Quantas suítes o registro resolvido **registrou** — não quantas rodaram. O run focado acima registrou todas as 114. |
 | `suites.failed` | `int` | Suítes que terminaram com ao menos um caso falho. |
-| `suites.skipped` | `int` | `total − failed − passed`: toda suíte registrada que não reportou desfecho — as 113 que um run focado nunca pediu, e as que um run com `--fail-fast` nunca alcançou. |
+| `suites.flaky` | `int` | **Presente só quando o run podia repetir** — com `--retry`, ou quando um caso que declara `retry` falhou. Suítes que falharam e depois passaram; não entram em nenhuma das outras contagens. |
+| `suites.skipped` | `int` | `total − failed − passed − flaky`: toda suíte registrada que não reportou desfecho — as 113 que um run focado nunca pediu, e as que um run com `--fail-fast` nunca alcançou. |
 | `suites.passed` | `int` | Suítes que rodaram até o fim sem falha. |
 | `cases.total` | `int` | `failed + skipped + passed`: todo caso registrado das suítes que carregaram — os que rodaram e os que o run nunca alcançou (skipped, `not reached`). Os casos de uma suíte que nunca carregou são desconhecidos, então nada é contado por eles. |
 | `cases.failed` / `cases.skipped` / `cases.passed` | `int` | Contagens por status sobre os casos registrados. |
@@ -167,6 +168,8 @@ Um run real da suíte `34` (`Bootgly/WPI/Nodes/HTTP_Server_CLI/Request/Session/`
 | `duration_ms` | `float` | Tempo de parede do run, em milissegundos, arredondado a duas casas. |
 | `failures` | `array` | **Presente só quando ao menos um caso falhou.** Um objeto por caso falho: `suite` (o nome da suíte — o diretório dela, para uma suíte que nunca carregou ou que recusou um caso focado inexistente), `case` (o índice dele, começando em 1), `file`, `message` (o help da falha da assertion, ou a causa que o runner viu — classe, mensagem e origem de um Throwable, um timeout, um servidor inalcançável) e `elapsed_ms`. Um Throwable que escapa de uma suíte também é um caso falho: o caso que estava rodando — ou o próximo caso sem registro, quando escapou entre dois casos — ou `case: 0` com `file` vazio quando nenhum caso tinha começado ou a suíte nunca carregou. |
 | `skips` | `array` | **Presente só quando um caso pulou ao menos uma assertion** (`Assertion->skip()` — um driver ou serviço que o host não roda, por exemplo). Um objeto por caso assim: `suite`, `case`, `file` e `assertions`, as descrições das assertions puladas, uma linha simples cada (`assertion #<n>` para uma sem descrição). O caso em si continua contado como passou ou falhou: é esta chave que distingue um caso que rodou todas as pernas de um que pulou algumas. |
+| `flaky` | `array` | **Presente só quando algo foi flaky.** Um objeto por suíte ou caso que falhou e depois passou: `index` e `directory` da suíte, `declared` (`true` para um caso que rodou de novo pelo próprio `retry`, sem a suíte dele), `retry` (a tentativa que passou) de `limit`, e a primeira falha — `case`, `file`, `message`. |
+| `retry` | `object` | **Presente junto com `suites.flaky`.** `limit` é o `N` do `--retry` (`null` sem ele), `refusal` diz por que nenhuma suíte rodou de novo (`null` quando rodaram), e `failed` lista o que falhou em todas as tentativas, cada um com suas `failures`: a primeira tentativa, depois uma por repetição. |
 
 Um run que falha carrega essa última chave, e lista **todas** as falhas — é o `--fail-fast` que a
 reduz à primeira:
@@ -175,8 +178,73 @@ reduz à primeira:
 {"result":"failed","agent":"1","suites":{"total":114,"failed":1,"skipped":113,"passed":0},"cases":{"total":2,"failed":1,"skipped":0,"passed":1},"assertions":7,"duration_ms":89.32,"failures":[{"suite":"Bootgly/WPI/Nodes/HTTP_Server_CLI/Request/Session/","case":4,"file":"4-session-regenerate.Test.php","message":"the session id changed but the payload did not follow","elapsed_ms":6.25}]}
 ```
 
+Um run em que uma suíte foi flaky passa, e diz isso:
+
+```json
+{"result":"passed","agent":"1","suites":{"total":6,"failed":0,"skipped":0,"passed":5,"flaky":1},"cases":{"total":18,"failed":0,"skipped":0,"passed":18},"assertions":18,"duration_ms":212.4,"flaky":[{"index":2,"directory":"projects/App/tests/mailbox/","declared":false,"retry":1,"limit":1,"case":2,"file":"1.2-delivery","message":"the message is in the inbox"}],"retry":{"limit":1,"refusal":null,"failed":[]}}
+```
+
 Leia a última linha da `stdout` e mais nada: o status de saída é diferente de zero para um run que
 falha, e um run que não produziu documento deixa a `stdout` vazia, com o motivo na `stderr`.
+
+### Um run que termina mal depois da última suíte
+
+O PHP ainda executa funções de shutdown e destrutores quando a última suíte já terminou. Se um deles
+lança uma exceção ou chama `exit()`, o run não passou, digam o que disserem os casos: o veredito
+espera esse momento, e o documento traz mais uma falha, cuja `suite` é `(runner)`.
+
+```
+[test] The run ended badly after its last suite, in what the suites left behind: Exception: late in /app/tests/Orders/1.1-create.Test.php:12
+[test] FAILED — 1 suites: 0 failed, 0 skipped, 1 passed, the runner died
+```
+
+A causa comum é um objeto que uma suíte deixa vivo numa propriedade estática. O status de saída é
+`255` para uma exceção não capturada ou um erro fatal, e `1` para um `exit()`, seja qual for o código
+dele: um run serial falha também com um `exit(0)`. Com `--parallel` um `exit(0)` não é percebido, já
+que o worker terminou com sucesso; qualquer outro fim é.
+
+Um run que já tinha falhado, ou que um caso encerrou, mantém o seu veredito, e o status de saída nunca
+é o `0` de um `exit(0)` desses. Ele diz isso também antes desse momento, então a falha é contada seja
+o que for que encerre o processo:
+
+```
+[test] Ending (FAILED) — 6 suites: 1 failed, 0 skipped, 5 passed
+[test] FAILED — 6 suites: 1 failed, 0 skipped, 5 passed
+```
+
+Quando é o limite de memória que o encerra nesse ponto, o PHP descarta o que daria o veredito: um run
+que tinha passado até ali fica sem documento e sem a última linha, e o status de saída continua `255`.
+
+### O que uma suíte deixa rodando
+
+Um run encerra todo processo que as suas suítes iniciaram e deixaram: um servidor, um worker, um filho
+numa sessão própria. Num run serial isso acontece bem no fim, depois das funções de shutdown e dos
+destrutores das suítes, tenha o run passado, falhado ou parado antes. Aí cada processo recebe um
+`SIGTERM` e até 2 segundos para se limpar, e depois um `SIGKILL`. Nem o veredito nem o status de saída
+mudam por causa disso.
+
+> **Um daemon que uma suíte inicia de propósito também é encerrado.** Inicie fora do run, antes do
+> `bootgly test`, o que precisa continuar depois dele.
+
+Funciona no Linux, onde o `/proc` diz quais processos vieram do run. Um processo que fechou todos os
+descritores que herdou, ou que roda como outro usuário, não é encontrado. Quando um sinal mata um run
+serial que nenhum agente iniciou, não sobra nada para fazer isso.
+
+### Um run interrompido
+
+Um `SIGINT`, `SIGTERM`, `SIGHUP` ou `SIGQUIT` enviado ao run de um agente (um `timeout`, um
+**Ctrl+C**, um terminal que fecha) chega ao runner, à suíte em andamento e a todo processo que o run
+iniciou. O status de saída é `128` mais o sinal (`130`, `143`), e é ele que conta: a `stdout` fica
+vazia, a menos que o run já tivesse escrito o documento. A `stderr` diz o motivo:
+
+```
+[test] INTERRUPTED — signal 15, no results document.
+```
+
+Um runner que não termina em 5 segundos é morto. O que as suítes dele deixaram tem até mais 2 segundos
+quando o runner terminou a tempo, sem nunca passar desses 5 segundos por mais de meio segundo. Dê ao
+`timeout --kill-after` mais do que isso. Um sinal que quem chamou ignora não encerra nada, então o
+`nohup` e um job em segundo plano de um script funcionam como sempre.
 
 ## Fail-fast
 
@@ -188,7 +256,7 @@ php bootgly test 23 --fail-fast
 AI_AGENT=1 php bootgly test --fail-fast
 ```
 
-`--fail-fast` é um switch sem valor (um valor falha com um alerta) e decide o contrato sozinho — `--view` nunca decide, nem o modo agente. Uma suíte que gerencia os próprios casos (os harnesses E2E ao vivo) para onde o runner dela decidir; o run então para ao fim dessa suíte. Sem `--fail-fast`, o harness do servidor HTTP executa todos os casos mesmo quando um falha, estoura o tempo ou tem a requisição lançando exceção — só para quando o servidor não aceita mais requisições, ou quando três timeouts seguidos são seguidos de uma sonda de vida sem resposta (um servidor que segura requisições abertas de propósito ainda responde à sonda, então o run continua), e reporta o resto como `not reached`; o harness do cliente HTTP anda em lock-step com o servidor mock, então para na primeira falha e reporta o resto como `not reached`. As suítes nunca alcançadas são reportadas como skipped, tanto na linha de resumo quanto no documento do agente.
+`--fail-fast` é um switch sem valor (um valor falha com um alerta) e decide o contrato sozinho — `--view` nunca decide, nem o modo agente. Uma suíte que gerencia os próprios casos (os harnesses E2E ao vivo) para onde o runner dela decidir; o run então para ao fim dessa suíte. Sem `--fail-fast`, o harness do servidor HTTP executa todos os casos mesmo quando um falha, estoura o tempo ou tem a requisição lançando exceção — só para quando o servidor não aceita mais requisições, ou quando três timeouts seguidos são seguidos de uma sonda de vida sem resposta (um servidor que segura requisições abertas de propósito ainda responde à sonda, então o run continua), e reporta o resto como `not reached`; o harness do cliente HTTP inicia de novo o servidor mock e o cliente depois de um caso que falha e continua, e para depois de 3 casos falhos seguidos: a mensagem do último diz isso, e o resto é reportado como `not reached`. As suítes nunca alcançadas são reportadas como skipped, tanto na linha de resumo quanto no documento do agente.
 
 ## Execução em paralelo
 
@@ -219,6 +287,89 @@ php bootgly test --parallel=4 --shard=1/4 --durations-in=durations.json
 - `--shard=K/N` (`1 <= K <= N`) atribui cada suíte registrada a **exatamente um** shard preservando o índice original (base 1) de cada suíte. As suítes fora do shard entram em `suites.skipped` para que `total` continue igual ao total registrado.
 - Com `--durations-in=PATH`, o agendador ordena as suítes da mais pesada para a mais leve (LPT) e distribui cada uma ao shard com menor carga acumulada; suítes desconhecidas herdam a mediana das durações conhecidas. Se o arquivo ainda não existir (ex.: cache frio de CI), o runner avisa na `stderr` e usa distribuição uniforme.
 - `--durations[=N]` imprime as `N` suítes mais lentas (padrão `10`) em modo humano; `--durations-out=PATH` grava o arquivo JSON de tempos atomicamente.
+
+## Repetir um teste instável (flaky)
+
+Um teste que falha de vez em quando ensina todo mundo a ignorar um run vermelho. O Bootgly consegue
+rodar de novo o que falhou, e nunca chama o resultado de aprovação: um teste que falha e depois passa
+é **flaky**, e o run diz isso.
+
+### Repetir as suítes que falharam em um run
+
+```bash :toolbar="true";
+php bootgly test --retry=1
+php bootgly test --parallel=4 --retry=2
+php bootgly test 16 --retry=1
+```
+
+Quando a última suíte termina, cada suíte que falhou roda de novo: sozinha, em um processo novo,
+depois de encerrados os processos que a primeira tentativa deixou para trás, até passar ou até ter
+rodado mais `N` vezes. Um run focado repete o que lhe foi pedido — a suíte, ou o único caso.
+
+```
+[test] retry 1 of 1: (2) projects/App/tests/mailbox/ ran again, alone
+✓ (2) projects/App/tests/mailbox    3 passed +0.052314s
+…
+Flaky — failed, then passed when run again alone (1):
+   (2) projects/App/tests/mailbox/ — passed on retry 1 of 1
+      first failure: 1.2-delivery: the message is in the inbox
+[test] PASSED — 6 suites: 0 failed, 0 skipped, 5 passed, 1 flaky
+```
+
+- **Ela passa** — a suíte é flaky. O status de saída é `0`, e a suíte é contada e listada à parte com
+  a primeira falha dela, nunca entre as que passaram. Para passar, ela precisa provar que o que tinha
+  falhado rodou de novo: um caso que ela pulou, ou nunca alcançou, continua sendo uma falha.
+- **Ela falha todas as vezes** — o run falha, e a falha de cada tentativa é listada.
+- **Mais de três suítes falharam** — isso é um build quebrado, não um teste flaky: nenhuma delas roda
+  de novo, e o run diz por quê. Um shard é um run próprio, com o limite de três dele.
+
+### Repetir um único caso com defeito conhecido
+
+Quando a correção precisa esperar, deixe o próprio caso pedir a repetição:
+
+```php
+<?php
+
+use App\Mailbox;
+use Bootgly\ACI\Tests\Suite\Test;
+
+
+return new Test(
+   description: 'Mailbox: a queued message is delivered',
+   retry: 1, // ISSUE-42: the poller can wake up late on a busy host
+   test: function () {
+      $Mailbox = new Mailbox;
+      $Mailbox->send('Hello');
+
+      yield assert(assertion: $Mailbox->receive() === 'Hello', description: 'the message is in the inbox');
+   }
+);
+```
+
+Esse caso roda de novo em **qualquer** run, sem nenhuma opção: só ele, depois que todas as suítes
+terminaram. Um caso de uma suíte com servidor ao vivo tem o servidor iniciado de novo. Ele é
+reportado como uma suíte flaky, pelo número do caso.
+
+A repetição perdoa esse único caso e nada ao lado dele. Se a suíte dele também falhou em outro ponto,
+parou antes de alcançar todos os casos, ou o processo dela morreu, mesmo depois do último caso, a
+suíte simplesmente falhou.
+
+O caso roda de novo **sozinho**, sem os casos anteriores. Se ele falha por causa do que eles deixaram,
+ele passa sempre que está sozinho, e todo run o reporta como flaky: um teste que é flaky em *todo* run
+tem um defeito constante.
+
+### Mantenha honesto
+
+Um teste flaky é um defeito que ainda não foi explicado. Registre-o no seu tracker na primeira vez
+que um run o reportar, seja qual for o status de saída; cite essa issue em um comentário ao lado do
+`retry:`, e remova os dois junto com a correção.
+
+No GitHub Actions, cada suíte ou caso flaky também vira um aviso do run e uma linha do resumo do job,
+então um job verde ainda o mostra:
+
+```yaml
+- run: php bootgly test --parallel=4 --shard=${{ matrix.shard }}/4 --retry=1
+```
 
 ## Cobertura (Coverage)
 
@@ -269,10 +420,33 @@ Arquivos de teste devem permanecer livres de erros de análise estática. Execut
 vendor/bin/phpstan analyse -c @/phpstan.neon
 ```
 
+## Testes que iniciam um servidor
+
+Um teste que inicia um servidor em outro processo precisa escolher a porta antes. `Ports::reserve()`
+dá uma porta fora da faixa que o sistema distribui sozinho, então nada a ocupa antes do servidor, e
+`Ports::await()` retorna quando o servidor de fato atende nela. Numa máquina em que essa faixa é quase
+toda porta (`1024 65535`) não existe uma fora dela: a porta só tem menos chance de ser ocupada.
+
+```php
+use Bootgly\ACI\Tests\Ports;
+
+$port = Ports::reserve();
+$Process = proc_open([PHP_BINARY, 'server.php', (string) $port], [], $pipes);
+
+yield assert(
+   assertion: Ports::await($port),
+   description: 'the server serves its port'
+);
+```
+
+Não abra a porta `0`, leia o número e a feche: até o servidor abrir essa porta, qualquer outro
+processo pode recebê-la.
+
 ## Padrões comuns
 
 - Reexecute um teste que falhou isoladamente com `php bootgly test <suite> <case>` antes de fazer push.
 - Caçando uma falha numa suíte? `php bootgly test <suite> --fail-fast` para no primeiro caso vermelho; sem ele a suíte sempre roda até o fim.
+- Um teste que falha de vez em quando? `php bootgly test --retry=1` o reporta como flaky em vez de parar o seu build — depois corrija-o.
 - Quer os nomes dos casos num log de CI? `php bootgly test --output=case`.
 - Aplique o gate nas mudanças da sua branch: `php bootgly test --coverage --coverage-path=Bootgly/ --coverage-diff=origin/main...HEAD --coverage-floor=90` (veja [Code Coverage](/testing/deep/coverage/overview/)).
 - Em CI, prefira a forma global `bootgly test` — subprocessos abertos via `proc_open` herdam variáveis de ambiente da CI (ex.: `GITHUB_ACTIONS`), o que pode alterar o registro das suítes se seus testes dependem de `Environment::CI_CD`.
@@ -295,7 +469,8 @@ public static Outputs $output = Outputs::Assertion;
 liga o `Results::$enabled` quando o `Agent::detect()` reporta um agente e guarda o nome desse
 agente em `Results::$agent`. Seus dados públicos são `$cases` (todos os casos registrados),
 `$suitesTotal`, `$suitesFailed`, `$suitesSkipped`, `$suitesPassed`, `$assertions` e `$durationMs`,
-além de `$coverage` — o resultado de um gate de cobertura (`null` quando nenhum rodou), veja abaixo.
+além de `$coverage` — o resultado de um gate de cobertura (`null` quando nenhum rodou), veja abaixo —
+e `$retry`, o que rodou de novo (`null` quando nada podia).
 
 ```php
 public static function record (string $suite, int $case, string $file, string $status, null|string $message = null, float $elapsedMs = 0, array $skips = []): void
@@ -327,6 +502,33 @@ public static function encode (): string
 
 O `compile()` como um documento JSON de uma linha (`JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE`)
 terminado por uma quebra de linha — o que o runner escreve na `stdout`.
+
+### Ports
+
+`Bootgly\ACI\Tests\Ports` — portas para os servidores que os testes iniciam.
+
+```php
+public static function reserve (string $transport = 'tcp'): int
+```
+
+Escolhe uma porta `tcp` ou `udp` livre em todos os endereços locais, fora da faixa efêmera do kernel
+quando ela deixa espaço para isso.
+Ela não fica ocupada, e um mesmo processo nunca a dá duas vezes. `udp` exige `ext-sockets`. Lança
+`InvalidArgumentException` para outro transporte e `RuntimeException` quando nenhuma porta está livre.
+
+```php
+public static function await (int $port, float $seconds = 10.0): bool
+```
+
+Espera até que algo atenda nessa porta TCP de `127.0.0.1` e retorna se atende. Uma conexão aceita e
+fechada na hora não conta: um servidor que inicia abre a porta por um instante só para ver se está
+ocupada.
+
+```php
+public static null|array $range = null;
+```
+
+A primeira e a última porta a escolher, quando o padrão não serve para a máquina.
 
 ### Suites\Durations
 
@@ -362,6 +564,71 @@ public function write (string $path): void
 
 Grava o registro ordenado atomicamente via arquivo temporário irmão e `rename()`; recusa symlinks e diretórios sem escrita.
 
+### Suite\Test
+
+```php
+public private(set) null|int $retry;
+```
+
+`new Test(…, retry: N)` — quantas vezes este caso roda de novo quando falha, `null` (o padrão) para
+nenhuma. Um valor abaixo de `1` lança `InvalidArgumentException`, então a suíte falha ao carregar. As
+classes `Test` do servidor HTTP e do cliente HTTP aceitam o mesmo parâmetro.
+
+| Situação | O que acontece |
+| -------- | -------------- |
+| `--retry=N` também foi passado | O caso mantém o número dele, e a suíte dele não entra no limite de três. |
+| Outro caso da suíte também falhou | A suíte falhou. Com `--retry=N` ela roda de novo inteira. |
+| Algum caso da suíte não foi alcançado | A suíte falhou — o harness do cliente HTTP, por exemplo, para na primeira falha. |
+| O processo da suíte morreu, durante um caso ou depois de todos | A suíte falhou, e a morte é informada. Com `--retry=N` ela roda de novo inteira. |
+| `--fail-fast` | O run para nessa falha e nada roda de novo. |
+
+### Suites\Retries
+
+`Bootgly\ACI\Tests\Suites\Retries` — o que falhou em um run e o que rodar de novo provou, por trás de
+`--retry` e de `Test->retry`.
+
+| Opção | Comportamento |
+| ----- | ------------- |
+| `--retry=N` | Um inteiro positivo. Um `--retry` sem valor, `0`, um número que não cabe em um inteiro ou qualquer outro valor é recusado antes de qualquer suíte rodar. |
+| `--retry=N --fail-fast` | Recusado: uma repetição espera o run inteiro. |
+| `--retry=N` sem `--parallel` | Toda suíte roda em um processo worker, uma por vez, para que uma que falhou possa ser encerrada por inteiro. |
+| Um run interrompido (`SIGINT`, `SIGTERM`) | Não inicia repetição e mantém as falhas dele. |
+| `--coverage`, `--durations` | Uma suíte conta pela tentativa que passou. Quando só um caso rodou de novo, a suíte dele mantém o que mediu e as linhas da tentativa que passou são somadas. Com `--retry` e `--coverage` juntos, cada suíte é medida em um processo próprio, então um projeto com muitas suítes pequenas demora mais. |
+
+Uma repetição precisa provar que tudo o que falhou nas tentativas anteriores rodou de novo e passou.
+Senão, ela conta como falha:
+
+| O que tinha falhado | O que prova |
+| ------------------- | ----------- |
+| Uma assertion | A mesma assertion daquele caso rodou. Uma que foi **pulada**, ou antes da qual o caso terminou, não prova nada. |
+| Uma exceção, no caso ou no teardown da fixture dele | O caso passou do ponto em que tinha lançado a exceção, ou rodou até o fim sem pular nada de novo. |
+| O processo morreu em um caso (`exit`, um erro fatal, um sinal) | Aquele caso rodou, e não pulou nenhuma assertion. |
+| O processo morreu e ninguém sabe em qual caso, ou depois do último; ou a suíte contou uma falha e não registrou nenhuma | Todos os casos rodaram, exceto o que a própria primeira tentativa já tinha pulado. |
+| Algo fora dos casos — o boot de um servidor, um teardown | A suíte passou desse ponto: ao menos um caso rodou, e todo caso que tinha rodado foi alcançado de novo. |
+
+Um processo worker que morre quando as suítes dele já terminaram não pertence a nenhuma suíte: o run
+falha e informa isso, com `--parallel` como com `--retry`.
+
+```php
+public function hold (array $report, int $case = 0): bool
+```
+
+Guarda o relatório de uma suíte que falhou quando algo dela roda de novo; `false` quando a falha dela
+é final.
+
+```php
+public function judge (array $report, int $case = 0): bool
+```
+
+Julga uma repetição do que está guardado; `true` quando passou.
+
+```php
+public function format (): string
+```
+
+Renderiza o bloco do resumo humano. `annotate ()` e `digest ()` renderizam os avisos do GitHub
+Actions e as linhas do resumo do job.
+
 ### Suites\Scheduler
 
 `Bootgly\ACI\Tests\Suites\Scheduler` — agendador LPT determinístico e particionador de shards por trás de `--shard` e `--parallel`.
@@ -389,7 +656,7 @@ Monta a lista ordenada de entradas `[index, directory, weight]` — todas as su�
 `Bootgly\ACI\Tests\Suites\Workers` — pool de workers persistentes com work-stealing dinâmico e armazenamento isolado por slot.
 
 ```php
-public function execute (array $plan, Closure $Handler): int
+public function execute (array $plan, Closure $Handler, null|Retries $Retries = null): int
 ```
 
-Executa `$plan` em até `$concurrency` subprocessos worker persistentes, invoca `$Handler` para cada relatório de suíte concluída, coleta arquivos `Coverage\Snapshot` brutos no encerramento limpo quando `$coverage` está ativo e retorna quantas suítes ficaram sem iniciar após um abort por `--fail-fast`.
+Executa `$plan` em até `$concurrency` subprocessos worker persistentes, invoca `$Handler` para cada relatório de suíte concluída, coleta arquivos `Coverage\Snapshot` brutos no encerramento limpo quando `$coverage` está ativo e retorna quantas suítes ficaram sem iniciar após um abort por `--fail-fast`. Com `$Retries`, o que ele guarda roda de novo quando o plano termina, um por vez e cada um em um worker próprio; `$Handler` recebe todas as tentativas, numeradas por `attempt`.

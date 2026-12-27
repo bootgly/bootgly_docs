@@ -483,6 +483,7 @@ foreach ($Router->Routes as $Registration) {
 - **`parameters`** — one entry per `:param`, in path order, with its `name`, its `constraint` type when you used one (`int`, `slug`, …) and the `pattern` a segment must match.
 - **`cache`** — the `cache:` options as you wrote them. A route with middlewares is never served from the response cache (see [When the cache steps aside](#when-the-cache-steps-aside)), so check `Middlewares` too.
 - **`Kind`** — how the Router finds the route: `Static`, `Dynamic`, `CatchAll`, or `Body` for a `serve()` route answered without a handler call.
+- **`stream`** — whether the route opts into HTTP/2 request-body streaming (`route(..., stream: true)` or inherited from a streamed group); always `false` for `serve()` routes.
 
 ### A registration log
 
@@ -541,10 +542,10 @@ foreach ($this->Params as $name => $value) {
 ### Router
 
 ```php
-route (string $route, callable $handler, null|string|array $methods = null, array $middlewares = [], null|array $cache = null) : false
+route (string $route, callable $handler, null|string|array $methods = null, array $middlewares = [], null|array $cache = null, null|bool $stream = null) : false
 ```
 
-Registers a route and returns `false`; a paused or warm Router ignores the call. `$route` is the URL pattern to match — params, constraints and catch-all included. `$handler` runs when a request matches: it receives the `Request` and the `Response`, and inside a Closure `$this` is the matched `Route`. `$methods` is the HTTP method or methods the route answers, every method when `null`. `$middlewares` holds the middlewares of this route alone, and `$cache` the [route response cache](#route-response-cache) options: `['TTL' => <seconds>]`.
+Registers a route and returns `false`; a paused or warm Router ignores the call. `$route` is the URL pattern to match — params, constraints and catch-all included. `$handler` runs when a request matches: it receives the `Request` and the `Response`, and inside a Closure `$this` is the matched `Route`. `$methods` is the HTTP method or methods the route answers, every method when `null`. `$middlewares` holds the middlewares of this route alone, and `$cache` the [route response cache](#route-response-cache) options: `['TTL' => <seconds>]`. `$stream` opts the route (or a `:*` route group and its descendants) into HTTP/2 `HEADERS`-time request-body streaming (`null` inherits the enclosing group, `false` explicitly opts out inside a streamed group); combining `cache:` and `stream: true` throws `InvalidArgumentException`. Workers auto-warm declarative `Generator` route sets and direct `$Router->route(...)` registrations in `HTTP_Server_CLI::wire()` before the first connection arrives.
 
 ```php
 serve (string $route, string $body, null|string|array $methods = null, array $middlewares = []) : false
@@ -563,6 +564,18 @@ public private(set) array $Routes
 ```
 
 The route list: `array<int,Registration>`, one row per stored route, in registration order. Complete once `$cached` is `true`. Readable from anywhere, written only by the Router.
+
+```php
+public private(set) null|Matcher $Streamed
+```
+
+Compiled HTTP/2 streamed-route matcher (`Bootgly\WPI\Nodes\HTTP_Server_CLI\Decoders\Decoder_HTTP2\Matcher`) built when `warm()` finishes, preserving exact `resolve()` precedence and buffered shadowing; `null` when no effective route opted into `stream: true`.
+
+```php
+public bool $populated { get; }
+```
+
+Whether this Router already holds registered routes or pending groups (or is warm), allowing `HTTP_Server_CLI` to auto-wire and auto-warm direct `$Router->route(...)` setups before the first connection arrives.
 
 ```php
 warm (null|Generator $Routes = null) : void
@@ -590,6 +603,7 @@ Marks the start of a registration attempt on a cold Router. The first call recor
 | `parameters` | `array<int,array{name: string, constraint: null\|string, pattern: string}>` | The path params in path order; `pattern` is `[^\/]+` for a plain param and `.+` for a `:name*` one |
 | `cache` | `null\|array{TTL: int}` | The `cache:` options as registered; `null` without them |
 | `Kind` | `Kinds` | How the Router finds the route |
+| `stream` | `bool` | Whether the route opts into HTTP/2 request-body streaming (after group inheritance; always `false` for `serve()`) |
 
 ### Kinds
 

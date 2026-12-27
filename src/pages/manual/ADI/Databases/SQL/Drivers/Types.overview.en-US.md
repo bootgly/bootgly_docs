@@ -280,13 +280,19 @@ column gives `1366: Incorrect integer value: 'abc' for column 'id' at row 1`.
   `[1, 2, 3]` fails with `MySQL statement expects 2 parameters, 3 given.`, and bound with `[5]`
   with `MySQL statement expects 2 parameters, 1 given.` Pass exactly one value per placeholder.
 
-The server derives each placeholder's type from the values bound to a prepared statement, and the
-driver reuses one prepared statement for every `query()` with the same SQL on a connection. Where
-the SQL leaves a placeholder's type open — `SELECT ?`, `JSON_OBJECT('name', ?)`, `IFNULL(?, 0)` —
-a string bound after a number is converted to that number's type, for now: after `42`,
-`SELECT JSON_OBJECT('name', ?)` with `'Ada'` returns `{"name": 0}`, and a write fails with
-`1292: Truncated incorrect INTEGER value: 'Ada'`. Give such a placeholder its type in the SQL —
-`CAST(? AS CHAR)` — or always bind it with the same PHP type.
+The server derives each placeholder's type from the values bound to a prepared statement, so the
+driver keeps one prepared statement per SQL text *and* PHP types of its values: after `42`,
+`SELECT JSON_OBJECT('name', ?)` with `'Ada'` is prepared again and returns `{"name": "Ada"}`. A `null`
+has no type and shares any of them, so rows whose nulls vary are prepared once, and a boolean shares the
+statement of an integer. A connection keeps eight statements of one text; the ninth set of types takes
+the place of the oldest one, and types that keep changing are prepared again on each run. The usual
+cause is a decoded JSON number, `10` in one row and `10.5` in the next: cast it — `(float) $price`, or
+a string for a `DECIMAL` — and one statement serves every row.
+
+A `null` that shares an expression with another placeholder is the exception, for now: in
+`COALESCE(?, ?)`, `IFNULL`, `IF`, `CASE`, `NULLIF` and `GREATEST` the server gives it the type of the
+other value and keeps it. After `[null, 1]`, `SELECT COALESCE(?, ?)` with `['Ada', 1]` returns `0`. Give
+such a placeholder its type in the SQL: `COALESCE(CAST(? AS CHAR), ?)`.
 
 ### SQLite parameters
 
@@ -369,7 +375,8 @@ the same PHP types:
   `TINYINT(1)`, included. A `BIGINT UNSIGNED` past `PHP_INT_MAX` is an exact decimal string (see
   **[Keys wider than a PHP int](/manual/ADI/Databases/SQL/Drivers/overview/#keys-wider-than-a-php-int)**).
 - `FLOAT` and `DOUBLE` are `float`. A `FLOAT` holds single precision, which only the text protocol
-  rounds back: `1.1` reads as `1.1` without parameters and as `1.100000023841858` with them. Use
+  rounds back: `1.1` reads as `1.1` without parameters and as `1.100000023841858` with them — a
+  `limit()` or a `skip()` is a parameter too. Use
   `DOUBLE` where you compare floats.
 - `DECIMAL` is a string, and so is every expression of that type: `SUM()` over an `INT` column,
   `AVG()` and a literal such as `1.5`.

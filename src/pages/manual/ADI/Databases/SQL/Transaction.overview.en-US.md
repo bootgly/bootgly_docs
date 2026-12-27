@@ -250,7 +250,7 @@ connection only once capacity frees.
 ## Refusals
 
 A refusal is an operation that has already failed when the call returns. The call does not throw
-and the pool is not touched. The operation's `code` is `null`, and its `SQL` is your query or the
+and the pool is not touched (but see [`abandon()`](#methods)). The operation's `code` is `null`, and its `SQL` is your query or the
 keyword of the statement the call would have composed: `BEGIN`, `SAVEPOINT`, `RELEASE SAVEPOINT`,
 `COMMIT` or `ROLLBACK`. `await()` throws the message as a `RuntimeException`, and
 `SQL\Events::Failed` listeners see it like any other failure.
@@ -260,12 +260,17 @@ keyword of the statement the call would have composed: `BEGIN`, `SAVEPOINT`, `RE
 | `SQL transaction operation is still active.` | `begin()`, `query()`, `commit()`, `save()`, `release()`, and `rollback()` at a savepoint level or with a name | The previous statement has not finished |
 | `SQL transaction BEGIN is still in flight: await it before the next operation.` | `begin()` | The statement that has not finished is the transaction's own `BEGIN` — the one `$Database->begin()` composed, or the one that re-opened a closed transaction — which nobody awaited yet. Every other call made at that moment keeps the message above |
 | `SQL transaction is not active.` | `query()`, `commit()`, `rollback()`, `abort()`, `save()`, and `begin()` while `depth` is `1` or more | A `COMMIT` or top-level `ROLLBACK` already closed the transaction, its `BEGIN` failed, or the session its `BEGIN` ran on is gone. For now, `rollback()` and `abort()` also return it while the `BEGIN` is still parked in `pending`, and that refusal ends nothing: the `BEGIN` still runs once capacity frees (see [Abort or roll back](#abort-or-roll-back)) |
+| `SQL transaction was abandoned: it can only be rolled back.` | `commit()` at depth `1` | The code that ran the transaction was cut in the middle, as in a deferred route whose client left, and what still runs is its cleanup (see `abandon()` in [Methods](#methods)) |
 | `SQL transaction savepoint is not active.` | `release()` | No savepoint is open, or the transaction is not active |
 | `SQL transaction savepoint is not available.` | `release('name')`, `rollback('name')` | The name is not open: never created, or destroyed by an earlier named teardown |
 
 The checks run in a fixed order, and a call that two of them would refuse reports the first: a
 statement in flight before an inactive transaction. A `query()` sent right after `commit()`, before
-the `COMMIT` finishes, therefore reads `SQL transaction operation is still active.`
+the `COMMIT` finishes, therefore reads `SQL transaction operation is still active.` The one
+exception is `commit()` at depth `1` on an abandoned transaction: it checks whether the transaction
+is active first (`SQL transaction is not active.` when it is not) and then refuses with
+`SQL transaction was abandoned: it can only be rolled back.` ahead of a statement in flight, so it
+never waits for or advances one.
 
 Other errors a transaction meets come from elsewhere:
 
@@ -437,7 +442,7 @@ commit (): Operation
 
 At depth `1`, composes the `COMMIT`: `depth` drops to `0` and `Connection` to `null` at once. Above
 depth `1`, releases the current savepoint. Emits `Commit` first. Refused while a statement is in
-flight or when the transaction is not active.
+flight, when the transaction is not active, or — at depth `1` — when it was abandoned.
 
 ```php
 rollback (null|string $name = null): Operation
@@ -455,6 +460,19 @@ Composes the top-level `ROLLBACK` at any depth: discards an outstanding statemen
 savepoint and gives the pool reservation back. Emits no event, and is refused only when the
 transaction is not active — for now also while its `BEGIN` is still parked in `pending`, which the
 refusal leaves queued (see [Abort or roll back](#abort-or-roll-back)). Since 1.0.5.
+
+```php
+abandon (): void
+```
+
+Declares that the code that ran the transaction was cut in the middle and never comes back, so that
+only its cleanup may still ask for something. From here on `commit()` is refused at depth `1`, and only
+a savepoint is released. Nothing is sent: `rollback()` or `abort()` still ends the transaction. A
+statement asked while the previous one is in flight is refused at once, as before; after 1,000 of those
+refusals, which only a loop reaches, each new call advances the one in flight and sleeps for a
+millisecond before it refuses, so the loop goes on once that statement ends. A `begin()` that re-opens
+the closed transaction clears it. `$Response->Database->transact()` calls it when the client left during
+one of its waits. Since 1.6.0.
 
 ```php
 save (null|string $name = null): Operation

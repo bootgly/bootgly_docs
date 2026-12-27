@@ -660,7 +660,7 @@ export default {
     config: {
       icon: 'settings_input_component',
       status: 'done',
-      updated: ['v1.4.9'],
+      updated: ['v1.4.9', 'v1.6.0'],
       meta: {
         description: {
           'en-US': 'Chain CORS, rate limits, security headers and other HTTP middlewares around each request.',
@@ -3916,6 +3916,38 @@ export default {
     data: {
       '*': {
         title: 'IO'
+      }
+    }
+  },
+  '/ABI/IO/Archives': {
+    config: null,
+    data: {
+      '*': {
+        title: 'Archives'
+      }
+    }
+  },
+  '/ABI/IO/Archives/Zip': {
+    config: {
+      icon: 'folder_zip',
+      status: 'new',
+      version: 'v1.6.0',
+      meta: {
+        description: {
+          'en-US': 'List and stream PKZIP archives from disk over core PHP and zlib with zero disk writes, bounded inflate steps, and typed refusals against bombs and path attacks.',
+          'pt-BR': 'Liste e faça streaming de arquivos PKZIP em disco com PHP core e zlib sem escrever em disco, com passos limitados de descompressão e recusas tipadas contra bombas e ataques de caminho.'
+        }
+      },
+      menu: {
+        subheader: '.ABI.IO.Archives'
+      },
+      subpages: {
+        showcase: false
+      }
+    },
+    data: {
+      '*': {
+        title: 'Zip'
       }
     }
   },

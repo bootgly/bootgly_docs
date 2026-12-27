@@ -9,9 +9,13 @@ The HTTP Client CLI is the native HTTP client of the Bootgly PHP Framework. It i
 | **HTTP Methods** | GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS |
 | **RFC 9112 Decoding** | Chunked transfer-encoding, content-length, close-delimited |
 | **100-Continue** | Two-phase request: headers-first, body on server acceptance |
-| **1xx Informational** | Full handling of informational responses (at most 64 before the final one on HTTP/1.1) |
-| **Body Encoding** | Raw, JSON, form-urlencoded |
-| **Headers** | Multi-value response headers, OWS trimming per RFC 7230 |
+| **1xx Informational** | Full handling of informational responses (at most 64 before the final one on HTTP/1.1 and HTTP/2, charged to `maxResponseBytes`) |
+| **Body Encoding** | Raw, JSON, form-urlencoded, `Generator` uploads, and `Request\Events::Send` streams |
+| **Streaming Bodies** | Incremental `Request\Events::Receive` / `Send` via `on()` / `forget()` and `Generator` `$body` on HTTP/1.1 and HTTP/2, with flow-control backpressure and `$idleTimeout` |
+| **Response Trailers** | Validated HTTP/1.1 chunked and HTTP/2 trailing headers exposed separately on `$Response->trailers` |
+| **Per-Call Cancel** | `cancel(Response)` cancels one call cleanly (`RST_STREAM(CANCEL)` on HTTP/2 keeping the connection; closes only that call's socket on HTTP/1.1) |
+| **SSE Client Decoder** | Incremental WHATWG `text/event-stream` decoder (`Bootgly\WPI\Modules\HTTP\Client\SSE`) |
+| **Headers** | Case-insensitive request headers, multi-value response headers, OWS trimming per RFC 7230 |
 | **Keep-Alive** | Automatic connection reuse (`Connection: keep-alive`) |
 | **Connection Pool** | Per-origin pool with `min`/`max` bounds, keep-alive reuse, stale re-dial |
 | **HTTP/2** | TLS-ALPN negotiation, h2c prior knowledge, multiplexed batch streams |
@@ -124,7 +128,9 @@ Handing two instances of the same Configs class to one `configure()` call throws
 | `allowInsecureRedirect` | `bool` | `false` | Follow a redirect that steps down from `https` to `http`. |
 | `connectTimeout` | `int\|float` | `30` | Connection timeout in seconds, per dial attempt — the name's lookup, the connect to each of its addresses and the TLS handshake together. On an adopted reactor they park instead of blocking the host loop (0 = no timeout). |
 | `timeout` | `int\|float` | `30` | Response timeout in seconds. |
-| `maxResponseBytes` | `int` | `16777216` | Maximum raw response bytes — headers + body (16 MiB; `0` = unbounded). |
+| `idleTimeout` | `int\|float` | `0` | Peer-silence timeout in seconds (`0` = disabled); pauses during streaming callbacks and backpressure. |
+| `maxResponseBytes` | `int` | `16777216` | Maximum response bytes — headers + undelivered body (16 MiB; `0` = unbounded). Delivered `Request\Events::Receive` chunks free their charge so streams may exceed the cap. |
+| `maxWireBytes` | `int` | `0` | Optional cumulative wire-byte cap (heads + raw body + trailers) per request leg, enforced even when streaming to `Request\Events::Receive` (`0` = disabled). |
 | `maxControlBytes` | `int` | `1048576` | HTTP/2: maximum bytes of answers (acknowledgements) a server may make one connection owe it at once (1 MiB; `0` = unbounded). |
 | `maxRetries` | `int` | `0` | Maximum retries on failure (0 = disabled). |
 | `retryDelay` | `int\|float` | `1.0` | Base backoff delay in seconds — doubles on each attempt. |
@@ -167,7 +173,14 @@ $Client->configure(
 );
 ```
 
-When `secure` is not `null` and `peer_name` is not set, the client automatically uses the `host` parameter for hostname verification.
+When `secure` is not `null` and `peer_name` is not set, the client automatically uses the `host` parameter (with brackets stripped for IPv6 literals) for hostname verification.
+
+### Close-delimited responses over TLS
+
+Over TLS, a response without `Content-Length` or `Transfer-Encoding: chunked` (a close-delimited body) is only accepted as complete when the peer ends the TLS session cleanly with a `close_notify` alert (RFC 9112 §9.8). A bare TCP `FIN` without `close_notify`, a TCP `RST`, a truncated TLS record (header or payload), or a corrupt TLS record / bad MAC fails the call with `code === 0` (`'Connection Lost'` / `'Truncated Response'`) instead of returning `200 OK` on partial bytes.
+
+> [!NOTE]
+> PHP's OpenSSL stream wrapper enables `SSL_OP_IGNORE_UNEXPECTED_EOF` and does not expose `SSL_get_shutdown()`. Bootgly tracks TLS record framing across partial reads and OpenSSL diagnostics before EOF so legitimate fragmented `close_notify` alerts succeed while bare FIN, RST, truncated/forged records and corrupt records fail; a benign complete post-handshake non-alert record (such as a TLS 1.3 `NewSessionTicket`) followed immediately by a bare FIN remains an OpenSSL/PHP stream boundary. Prefer `Content-Length`, `Transfer-Encoding: chunked`, or HTTP/2 whenever integrity of the response end is security-critical.
 
 ## Connection Pool
 
@@ -312,7 +325,8 @@ $Client->drain();
 HTTP/2 notes:
 
 - `$Response->protocol` reports `'HTTP/2'`; `$Response->status` is empty — HTTP/2 has no reason-phrase, use `$Response->code`.
-- Redirects, timeouts and `maxResponseBytes` work over h2 as over HTTP/1.1; h2 counts the response bytes as they arrive (a declared `Content-Length` fails early on HTTP/1.1 only).
+- Redirects, timeouts, `INTERIM_LIMIT` (64 interim `1xx` heads per stream) and `maxResponseBytes` work over h2 identically to HTTP/1.1, including failing fast at `HEADERS` when a buffered response declares a `content-length` past `maxResponseBytes`.
+- Outbound `TE: trailers` is permitted on HTTP/2 requests (all other `TE` values remain stripped per RFC 9113 §8.2.2). Validated trailing `HEADERS` frames are exposed on `$Response->trailers` without merging into `$Response->headers`.
 - HTTP/2 makes the client answer some server frames (PING and SETTINGS acknowledgements, flow-control window updates). A server that keeps sending them without reading the answers cannot make the client owe more than `maxControlBytes` (1 MiB) of them at once — counted since the connection last drained its output: past it the connection is closed and every request on it fails with code `0` and status `'Control Flood'`, never retried. Uploads and request bodies never count. This also applies to HTTPS without any setting, since the client offers h2 by default there.
 - A request that times out while its connection still had unsent bytes queued (for example, the server stopped reading) and no other stream is open closes that connection instead of returning it to the pool.
 - A request the server refused — `REFUSED_STREAM`, or a stream above the last one its `GOAWAY` names — was never processed: it is sent once more, whatever its method, on the same connection when it still takes streams or on another one, and it does not consume `maxRetries`.
@@ -464,7 +478,7 @@ The same host, port and TLS options are the same origin: configuring them again 
 
 ## Dialing a name
 
-The client dials an address, never a name: it resolves `host` through the [`DNS_Client_CLI`](/manual/WPI/DNS/DNS_Client_CLI/overview/) node and connects to what comes back. The name itself stays everywhere else — the `Host:` header (`:authority` on HTTP/2), redirects, and TLS: the server name sent (SNI) and the name the certificate must carry are `host`, not the address. An IP literal — `192.0.2.10`, `[2001:db8::1]` or a bare `2001:db8::1` — is dialed as given, with no lookup.
+The client dials an address, never a name: it resolves `host` through the [`DNS_Client_CLI`](/manual/WPI/DNS/DNS_Client_CLI/overview/) node and connects to what comes back. The name itself stays everywhere else — the `Host:` header (`:authority` on HTTP/2), redirects, and TLS: the server name sent (SNI) and the name the certificate must carry are `host`, not the address. An IP literal — `192.0.2.10`, `[2001:db8::1]` or a bare `2001:db8::1` — is dialed as given by default, with no lookup (unless `$resolveLiterals` is `true`).
 
 ```php
 $Client->configure(new Configs(host: 'api.example.com', port: 443, secure: []));
@@ -483,7 +497,7 @@ One `connectTimeout` covers the whole dial, lookup included: it is taken before 
 
 On a worker, inside `defer()`, the lookup parks like the rest of the dial (see [What parks](#what-parks)). Anywhere else the lookup asks the system resolver — the answer PHP's own dial would get — and blocks, as the dial always did. Off a worker, a name the system resolver did not resolve is asked again on the next dial; on a worker its failure is kept for 5 seconds, so a name that does not resolve does not block every request.
 
-The lookup is the client's `$Resolution` closure, inherited from [`TCP_Client_CLI`](/manual/WPI/TCP/TCP_Client_CLI/overview/#dialing-a-name), where its contract is described. Setting it to `null` dials the name the way PHP does: a blocking lookup, and only its first address.
+The lookup is the client's `$Resolution` closure, inherited from [`TCP_Client_CLI`](/manual/WPI/TCP/TCP_Client_CLI/overview/#dialing-a-name), where its 5-argument contract (including the target `$port`) is described. Setting `$Client->resolveLiterals = true` opts caller-configured IP literals into `$Resolution` too. Every server-supplied cross-origin redirect hop always passes through `$Resolution` — including redirects to IP literals or disallowed ports — even when `$resolveLiterals` is `false`, so a remote `Location` header cannot bypass `$Resolution` by pointing at a literal IP (returning to the configured home origin restores `$resolveLiterals`). Setting `$Resolution` to `null` dials the name the way PHP does: a blocking lookup, and only its first address.
 
 ## Timeouts
 
@@ -501,11 +515,11 @@ if ($Response->code === 0) {
 }
 ```
 
-`code === 0` always means no HTTP response was produced, and `status` says why: `'Timeout'`, `'Connection Failed'`, `'Connection Lost'`, `'Connection Closed'`, `'Truncated Response'`, `'Response Too Large'`, `'Control Flood'` (HTTP/2: the server forced more than `maxControlBytes` of unsent answers), `'Request Header Fields Too Large'`, `'Response Header Fields Too Large'` when the response head (status line + header fields) exceeds 64 KiB, `'Invalid Response'` when the head is not valid HTTP/1.x framing or more than 64 interim responses came before the final one (HTTP/1.1), or `'Invalid Chunked Encoding'` when a chunked response's framing is not valid HTTP (a chunk-size line that is not hexadecimal, one too large to be real or longer than 8 KiB, a trailer section past 64 KiB, or chunk data that is not terminated by CRLF as RFC 9112 §7.1 requires).
+`code === 0` always means no HTTP response was produced, and `status` says why: `'Timeout'`, `'Cancelled'`, `'Connection Failed'`, `'Connection Lost'`, `'Connection Closed'`, `'Truncated Response'`, `'Response Too Large'`, `'Control Flood'` (HTTP/2: the server forced more than `maxControlBytes` of unsent answers), `'Request Header Fields Too Large'`, `'Response Header Fields Too Large'` when the response head (status line + header fields) exceeds 64 KiB, `'Invalid Response'` when the head is not valid HTTP/1.x framing or more than 64 interim responses came before the final one (HTTP/1.1 and HTTP/2), or `'Invalid Chunked Encoding'` when a chunked response's framing is not valid HTTP (a chunk-size line that is not hexadecimal, one too large to be real or longer than 8 KiB, an invalid chunk extension or control byte per RFC 9112 §7.1.1, an invalid or oversized trailer section past 64 KiB, or chunk data that is not terminated by CRLF as RFC 9112 §7.1 requires).
 
 The client trusts no upstream's framing. A response is `'Invalid Response'` when its status line is not `HTTP/1.x SP 3DIGIT [SP reason]` with a code from 100 to 999 (a missing reason phrase is fine; a code from 600 to 999 is handled like a server error and keeps its value in `code`); when its head carries a bare CR or LF, a field line without a colon, a field name that is not a token (whitespace before the colon, a NUL, a control byte), or a NUL in a field value; when `Content-Length` is not one exact number (a sign, a suffix, an overflow, or repeats that disagree — identical repeats are fine); when `Transfer-Encoding` is empty; or when an HTTP/1.0 response uses `Transfer-Encoding`. A folded header line (obs-fold) is joined with a space before it is read. A response framed by both `Transfer-Encoding` and `Content-Length` is read by `Transfer-Encoding` and its connection is never reused. `Connection` is read as a token list: `Connection: TE, close` or `Connection:close` closes the connection.
 
-Interim (1xx) responses — `100 Continue`, `102 Processing`, `103 Early Hints` — are read and dropped before the final response. On HTTP/1.1, at most `HTTP_Client_CLI::INTERIM_LIMIT` (64) are accepted per response; one more fails the request with `'Invalid Response'`, so an upstream cannot keep streaming interims instead of answering. The count starts again on each redirect leg and each retry. HTTP/2 interims are not counted.
+Interim (1xx) responses — `100 Continue`, `102 Processing`, `103 Early Hints` — are read and dropped before the final response. On both HTTP/1.1 and HTTP/2, at most `HTTP_Client_CLI::INTERIM_LIMIT` (64) are accepted per response leg and each interim head counts toward `maxResponseBytes`; one more fails the request with `'Invalid Response'`, so an upstream cannot keep streaming interims instead of answering. The count starts again on each redirect leg and each retry.
 
 The two timeouts bound different phases. `connectTimeout` bounds each **dial attempt** — the name's lookup, the TCP connect and the TLS handshake together (see [Dialing a name](#dialing-a-name)); it is spent again on every attempt (a retry, a redirect leg, a replay). `timeout` arms only the **response window**, and only once the connection is up and the request has been dispatched.
 
@@ -552,7 +566,7 @@ Retry rules:
 - **Backoff**: `retryDelay` doubles on each attempt, capped at `retryMaxDelay`, plus a proportional jitter of up to `retryJitter` × delay.
 - **Campaign budget**: `retryTimeout` (default `60.0`; `0` = unbounded) is a wall-clock budget per request — a retry whose wait would exceed it is vetoed and the request stays failed.
 - **Network-failure retries** (connection refused/reset, timeout) apply to idempotent methods only: GET, HEAD, PUT, DELETE, OPTIONS, TRACE. Non-idempotent methods (POST, PATCH) are only retried when the request was provably never sent.
-- **Deterministic failures are never retried**: `'Response Too Large'`, `'Control Flood'`, `'Response Header Fields Too Large'`, `'Invalid Response'`, `'Invalid Chunked Encoding'`, `'Request Header Fields Too Large'`, `'Insecure Redirect'`, `'Redirect Failed'`, `'Redirect Refused'` and `'Too Many Redirects'` — the same answer would come back. `'Truncated Response'`, `'Connection Lost'` and `'Timeout'` are network failures and follow the rules above.
+- **Deterministic failures are never retried**: `'Cancelled'`, `'Response Too Large'`, `'Control Flood'`, `'Response Header Fields Too Large'`, `'Invalid Response'`, `'Invalid Chunked Encoding'`, `'Request Header Fields Too Large'`, `'Insecure Redirect'`, `'Redirect Failed'`, `'Redirect Refused'` and `'Too Many Redirects'` — the same answer would come back. `'Truncated Response'`, `'Connection Lost'` and `'Timeout'` are network failures and follow the rules above. Nothing is retried once a chunk has been delivered to `Request\Events::Receive` or once a streamed request body (`Generator` or `Request\Events::Send`) has started yielding bytes.
 - **HTTP-level retries** (`retryOn`) are server-solicited and apply to **any** method. `Retry-After` is honored in both delta-seconds and HTTP-date forms, clamped to 300 seconds (`MAX_RETRY_AFTER`); it can extend the computed backoff wait, never shorten it.
 - `retryOn` requires `maxRetries > 0` — the same budget caps both retry kinds.
 - Backoff is **scheduled on the event loop** — waiting for the next attempt never blocks the process.
@@ -575,6 +589,195 @@ echo $Response1->code;  // 200
 echo $Response2->code;  // 200
 echo $Response3->code;  // 200
 ```
+
+## Streaming Bodies, Trailers & Per-Call Cancel
+
+Buffered requests remain the default. To stream large downloads, live feeds, uploads or bidirectional exchanges without buffering whole payloads in memory, attach per-request `Request\Events::Receive` / `Request\Events::Send` callbacks via `on()` (one-shot or under a reusable `$key`), pass a `Generator` directly in `$body` for linear uploads, and optionally set `$Client->idleTimeout` — the same API works on both HTTP/1.1 and HTTP/2.
+
+### Stream a response body (`Request\Events::Receive`)
+
+Register `Request\Events::Receive` (`Closure(string $chunk, Response $Response): mixed`) with `on()` to receive decoded body slices as they arrive. `$Response` already has its status code and headers populated before the first chunk is delivered, `$Response->Body->raw` stays `''`, and returning `false` stops the stream early.
+
+Without `$key`, the handler is **one-shot** (consumed and cleared by the next unkeyed `request()`); with a named `$key`, the handler is **reusable** across calls (including parallel `batch()` legs) until cleared with `forget()`:
+
+```php
+use Bootgly\WPI\Nodes\HTTP_Client_CLI;
+use Bootgly\WPI\Nodes\HTTP_Client_CLI\Configs;
+use Bootgly\WPI\Nodes\HTTP_Client_CLI\Request\Events as RequestEvents;
+use Bootgly\WPI\Nodes\HTTP_Client_CLI\Request\Response;
+
+
+$Client = new HTTP_Client_CLI;
+$Client->configure(new Configs(host: 'files.example.com', port: 443, secure: []));
+$Client->idleTimeout = 15.0;
+
+$File = fopen('/tmp/archive.bin', 'wb');
+$Response = $Client
+   ->on(RequestEvents::Receive, static function (string $chunk, Response $Response) use ($File): bool {
+      fwrite($File, $chunk);
+
+      return true; // return false to stop early
+   })
+   ->request(method: 'GET', URI: '/downloads/archive.bin');
+fclose($File);
+```
+
+- `Request\Events::Receive` always runs on the **caller's Fiber** (embedded mode) or the **caller's stack** (standalone mode, leaving the event loop for each delivery) — never inside a reactor read callback.
+- On HTTP/1.1, chunks are delivered as bytes arrive (a single 1 MiB chunk streams incrementally past the 64 KiB read watermark without deadlocking); reading pauses above 64 KiB undelivered and resumes below 32 KiB.
+- On HTTP/2, **only the stream receive window** waits for `Receive` consumption; the connection window replenishes on receipt so one slow or parked callback never stalls sibling streams on the same connection.
+- Delivered chunks free their `maxResponseBytes` charge, so multi-GiB streams pass a small `maxResponseBytes` while head + undelivered bytes remain bounded.
+- Followed redirects (3xx) and `retryOn` statuses are decided at the response head so their bodies never reach `Receive`.
+- Throwing from `Receive` cancels the call cleanly before rethrowing; subsequent calls on the same client continue working normally.
+
+### Stream a request body (`Generator` or `Request\Events::Send`) & bidirectional HTTP/2
+
+For linear uploads (files, generated streams), pass a **`Generator`** directly as `$body` — the client slices yielded chunks automatically to match peer flow-control credit:
+
+```php
+$Upload = $Client->request(
+   method: 'PUT',
+   URI: '/blobs/42',
+   headers: ['Content-Type' => 'application/octet-stream'],
+   body: (static function () use ($fh): Generator {
+      while (($chunk = fread($fh, 65_536)) !== false && $chunk !== '') {
+         yield $chunk;
+      }
+   })()
+);
+```
+
+For full-duplex **ping-pong** exchanges where outbound chunks depend on inbound replies, register `Request\Events::Send` (`Closure(int $budget): null|string`) alongside `Request\Events::Receive` (pairing them with the same `$key` or one-shot; passing both a non-null `$body` and `Request\Events::Send` throws `InvalidArgumentException`). On HTTP/1.1, streamed uploads use `Transfer-Encoding: chunked` automatically unless you supply an explicit `Content-Length` header matching the emitted byte count; on HTTP/2, chunks are framed as `DATA` respecting peer flow control.
+
+`Request\Events::Send` has three distinct return values:
+
+- **Non-empty `string`** — body bytes to transmit.
+- **`''` (empty string)** — *nothing yet*; keep the request body open without ending the stream and re-poll when peer data, window credit or write readiness arrives.
+- **`null`** — end of request body (`0\r\n\r\n` on HTTP/1.1, `END_STREAM` on HTTP/2).
+
+```php
+use Bootgly\WPI\Nodes\HTTP_Client_CLI\Request\Events as RequestEvents;
+
+$next = 'ping-1';
+$step = 1;
+
+$Client
+   ->on(RequestEvents::Receive, static function (string $chunk) use (&$next, &$step): void {
+      echo "Received: {$chunk}\n";
+      $step++;
+      $next = $step <= 3 ? "ping-{$step}" : null;
+   }, key: 'rpc')
+   ->on(RequestEvents::Send, static function (int $budget) use (&$next): null|string {
+      if ($next === null) {
+         return null; // close outbound stream
+      }
+      if ($next === '') {
+         return '';   // nothing yet — wait for peer chunk
+      }
+      $chunk = $next;
+      $next = '';
+
+      return $chunk;
+   }, key: 'rpc');
+
+$Response = $Client->request(
+   method: 'POST',
+   URI: '/stream',
+   headers: ['TE' => 'trailers'],
+   key: 'rpc'
+);
+$Client->forget(key: 'rpc');
+```
+
+### Idle peer timeout (`$Client->idleTimeout`)
+
+`$Client->idleTimeout` (`int|float` seconds; `0` disables it, negative/non-finite throws `InvalidArgumentException`) bounds peer silence independently of total `$timeout`. The idle clock runs **only while waiting for the peer** — it pauses automatically while `Receive` or `Send` is running or parked, and while flow-control backpressure prevents the peer from sending. When the peer truly goes silent for `$idleTimeout` seconds, the call terminates with `code === 0` and `status === 'Timeout'`.
+
+### Re-entrancy rule
+
+Calling `on()`, `forget()`, `request()`, `batch()`, `drain()`, or `abort()` on the **same** `HTTP_Client_CLI` instance from inside `Receive`, `Send`, or a `$body` `Generator` throws `LogicException` **before** mutating handlers or dispatching any request. When a streaming callback needs to make another outbound HTTP call, use a **second** `HTTP_Client_CLI` instance or a second `Response\Resources\HTTP` resource. Calling `cancel($Response)` inside `Receive` is allowed.
+
+### Response trailers
+
+Validated HTTP/1.1 chunked trailers and HTTP/2 trailing `HEADERS` frames are exposed on `$Response->trailers` (lowercased names, `string` or `array<int,string>` for repeated fields) and are **never** merged into `$Response->Header` / `$Response->headers`. Send `TE: trailers` on HTTP/2 requests to advertise trailer support:
+
+```php
+use Bootgly\WPI\Nodes\HTTP_Client_CLI\Request\Events as RequestEvents;
+
+$Response = $Client
+   ->on(RequestEvents::Receive, static function (string $chunk): void {
+      // handle response frames
+   })
+   ->request(
+      method: 'POST',
+      URI: '/rpc',
+      headers: ['TE' => 'trailers']
+   );
+
+$grpcStatus = $Response->trailers['grpc-status'] ?? null;
+```
+
+Framing, routing, authentication/cookie and connection-specific fields (`authorization`, `connection`, `content-length`, `host`, `keep-alive`, `proxy-authenticate`, `proxy-authorization`, `proxy-connection`, `set-cookie`, `te`, `trailer`, `transfer-encoding`, `upgrade`, `www-authenticate`), pseudo-headers, control bytes and obs-fold are rejected in trailers; secret trailer fields are redacted in debug dumps, and trailers count toward `maxResponseBytes` on both HTTP/1.1 and HTTP/2.
+
+### Per-call cancellation (`cancel()`)
+
+Cancel a single active call by passing its `Response` handle to `cancel()`:
+
+```php
+$Client->batch();
+$Slow = $Client->request(method: 'GET', URI: '/slow');
+$Fast = $Client->request(method: 'GET', URI: '/fast');
+
+// Cancel only $Slow — $Fast completes normally
+$Client->cancel($Slow);
+$Client->drain();
+```
+
+- On **HTTP/2**, `cancel()` sends `RST_STREAM(CANCEL)` for that stream while keeping the multiplexed connection and its connection-level flow-control window whole for sibling and subsequent calls.
+- On **HTTP/1.1**, `cancel()` closes only that call's connection without touching sibling or pooled connections.
+- Returns `true` when the call was active and cancelled (`code === 0`, `status === 'Cancelled'`); returns `false` if already completed, already cancelled, or unknown.
+
+### Consuming Server-Sent Events
+
+Combine `Request\Events::Receive` with the public WHATWG `text/event-stream` decoder `Bootgly\WPI\Modules\HTTP\Client\SSE` (the client-side mirror of `Bootgly\WPI\Modules\HTTP\Server\SSE`):
+
+```php
+use Bootgly\WPI\Modules\HTTP\Client\SSE;
+use Bootgly\WPI\Nodes\HTTP_Client_CLI;
+use Bootgly\WPI\Nodes\HTTP_Client_CLI\Configs;
+use Bootgly\WPI\Nodes\HTTP_Client_CLI\Request\Events as RequestEvents;
+
+
+$Client = new HTTP_Client_CLI;
+$Client->configure(new Configs(host: 'api.example.com', port: 443, secure: []));
+$Client->idleTimeout = 30.0;
+
+$Decoder = new SSE(maxEventBytes: 1_048_576);
+
+$Client
+   ->on(RequestEvents::Receive, static function (string $chunk) use ($Decoder): bool {
+      foreach ($Decoder->feed($chunk) as $Event) {
+         echo "[{$Event->event}] ({$Event->id}) {$Event->data}\n";
+         if ($Event->event === 'done') {
+            return false; // stop the stream early
+         }
+      }
+
+      return true;
+   }, key: 'sse')
+   ->request(
+      method: 'GET',
+      URI: '/events',
+      headers: ['Accept' => SSE::TYPE],
+      key: 'sse'
+   );
+$Decoder->finish();
+$Client->forget(key: 'sse');
+```
+
+`Client\SSE` handles arbitrary chunk boundaries (including 1-byte splits across the leading UTF-8 BOM and `\r\n`), `\r` / `\n` / `\r\n` endings, comments (`:...`), `event`, `data`, `id` (ignoring values with `U+0000`, committing on blank line, resetting on empty `id:`), ASCII-digit-only `retry`, and enforces `$maxEventBytes` (`OverflowException`) without counting comment heartbeats. Per WHATWG, an unterminated trailing event on EOF is discarded by `finish()`.
+
+> [!NOTE]
+> `Request\Events` streaming, `Generator` request bodies, and `$idleTimeout` are supported in synchronous, batch and embedded modes (HTTP/1.1 and HTTP/2) without turning on legacy event-driven mode (`HTTP_Client_CLI\Events`). Event-driven mode stays HTTP/1.1 buffered and throws `LogicException` if `Request\Events`, a `Generator` `$body`, or `$idleTimeout > 0` is used. Response compression decoding (`gzip`/`deflate`) is not performed automatically.
 
 ## Event-Driven Mode
 
@@ -809,7 +1012,7 @@ Adopts one Configs per concern — for this client, `HTTP_Client_CLI\Configs` �
 new Bootgly\WPI\Nodes\HTTP_Client_CLI\Configs(/* named arguments only */)
 ```
 
-The client target and its transport. Named arguments only — the constructor's first slot is the `Bootgly\ABI\Argument` guard, so a positional call raises a `TypeError`. `secure` takes SSL/TLS stream context options (`[]` for defaults; `peer_name` is auto-set from `host`). `pool` takes the connection pool bounds `['min' => N, 'max' => N]` (defaults: min `0`, max `1`); when omitted on a reconfigure, the previous bounds are kept. `enableHTTP2` selects the HTTP/2 negotiation mode (`null` = ALPN when `secure` is set; `true` = also h2c prior knowledge on cleartext; `false` = never); when omitted, the current property value is kept.
+The client target and its transport. Named arguments only — the constructor's first slot is the `Bootgly\ABI\Argument` guard, so a positional call raises a `TypeError`. `secure` takes SSL/TLS stream context options (`[]` for defaults; `peer_name` is auto-set from `host`, with brackets stripped for IPv6 literals). `pool` takes the connection pool bounds `['min' => N, 'max' => N]` (defaults: min `0`, max `1`); when omitted on a reconfigure, the previous bounds are kept. `enableHTTP2` selects the HTTP/2 negotiation mode (`null` = ALPN when `secure` is set; `true` = also h2c prior knowledge on cleartext; `false` = never); when omitted, the current property value is kept.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
@@ -821,15 +1024,41 @@ The client target and its transport. Named arguments only — the constructor's 
 | `enableHTTP2` | `null\|bool` | `null` | HTTP/2 negotiation mode. |
 
 ```php
+public function on (
+   Event & BackedEnum $Event,
+   Closure $Callback,
+   null|string $key = null
+): self
+```
+
+Registers either an event-driven lifecycle hook (`HTTP_Client_CLI\Events::*` — `$key` must be `null` or `InvalidArgumentException` is thrown) or a per-request streaming callback (`HTTP_Client_CLI\Request\Events::Receive` or `Request\Events::Send`, which never enables event-driven mode). When `$key` is `null` (default), `Request\Events` callbacks are one-shot and consumed by the next unkeyed `request()`; when `$key` is a non-empty string, they persist across `request(..., key: $key)` calls (including parallel `batch()` legs) until removed with `forget()`. Passing an empty string `$key` throws `InvalidArgumentException`; calling `on()` re-entrantly from inside a streaming callback throws `LogicException`.
+
+```php
+public function forget (
+   null|(Event & BackedEnum) $Event = null,
+   null|string $key = null
+): self
+```
+
+Removes registered `Request\Events` streaming callbacks: when `$key` is `null`, `forget()` clears all pending one-shot handlers and `forget($Event)` clears only that pending one-shot event (leaving keyed handlers untouched); when `$key` is given, `forget(key: $key)` removes every `Request\Events` handler under that key and `forget($Event, key: $key)` removes only that specific event under `$key`. Throws `InvalidArgumentException` for non-`Request\Events` enums or an empty string `$key`, and `LogicException` if called re-entrantly from inside a streaming callback.
+
+```php
 public function request (
    string $method = 'GET',
    string $URI = '/',
    array $headers = [],
-   mixed $body = null
+   mixed $body = null,
+   null|string $key = null
 ): self|Response
 ```
 
-Sends an HTTP request. `method` must be an HTTP token and `URI` must be origin-form (`/path?query`), or `*` with `OPTIONS`; raw spaces, controls, backslashes and fragments are rejected with `InvalidArgumentException` before any connection opens. In sync mode it blocks until the `Response` is complete (following redirects and running retries). In batch mode it returns a `Response` reference immediately — populated later by `drain()`. In event-driven mode it returns `self` and prepares the request that `connect()`, or the next answer, sends — see [One request after another](#one-request-after-another). On an adopted reactor the deferred Fiber parks until the `Response` is complete.
+Sends an HTTP request. `method` must be an HTTP token and `URI` must be origin-form (`/path?query`), or `*` with `OPTIONS`; raw spaces, controls, backslashes and fragments are rejected with `InvalidArgumentException` before any connection opens. `$body` accepts a `string`, `array`, or `Generator` (linear streamed upload sliced to peer flow-control budget; empty yielded `''` chunks are skipped). Passing a non-null `$body` together with a `Request\Events::Send` callback, an empty or unknown `$key`, or conflicting `Content-Length` + `Transfer-Encoding` with a streamed upload throws `InvalidArgumentException`. Using `Request\Events`, a `Generator` `$body`, or `$idleTimeout > 0` in event-driven mode, or calling `request()` re-entrantly from inside a streaming callback or `Generator`, throws `LogicException`. In sync mode it waits until the `Response` is complete (following redirects and running retries). In batch mode it returns a `Response` reference immediately — populated later by `drain()`. In event-driven mode it returns `self` and prepares the request that `connect()`, or the next answer, sends — see [One request after another](#one-request-after-another). On an adopted reactor the deferred Fiber parks per wait and runs streaming callbacks strictly on that Fiber.
+
+```php
+public function cancel (Response $Response): bool
+```
+
+Cancels one active request without affecting sibling calls. On HTTP/2 it sends `RST_STREAM(CANCEL)` while keeping the multiplexed connection and its connection-level flow-control window intact; on HTTP/1.1 it closes only that call's connection. Marks the response with `code = 0` and `status = 'Cancelled'`, withdraws timers and queue/retry entries, and wakes any parked drain episode. Returns `true` when the call was active and cancelled, or `false` if already completed, cancelled, or unknown.
 
 ```php
 public function batch (): void
@@ -892,10 +1121,22 @@ public null|bool $enableHTTP2 = null;
 HTTP/2 negotiation mode. `null` (default): offer `h2,http/1.1` via TLS-ALPN when `secure` is set — cleartext stays HTTP/1.1. `true`: also speak h2c prior knowledge on cleartext connections. `false`: never negotiate HTTP/2.
 
 ```php
+public int|float $idleTimeout = 0;
+```
+
+Peer-silence timeout in seconds (`0` = disabled; negative, `NAN`, or `INF` throws `InvalidArgumentException` on assignment). Runs independently of `$timeout`, pausing while streaming callbacks execute or while backpressure stalls the peer.
+
+```php
 public int $maxResponseBytes = 16_777_216;
 ```
 
-Maximum raw response bytes (headers + body) per request — 16 MiB by default. `0` = unbounded (an explicit opt-out). Exceeding it fails the request with code `0` and status `'Response Too Large'`, and it is never retried. Enforced on both HTTP/1.1 and HTTP/2. On HTTP/1.1, declared sizes fail fast: a `Content-Length` that, with the head, is past the limit, or a chunk whose declared size would push the decoded body past it, fails the request as soon as it is read, before the body is downloaded (HTTP/2 counts the bytes as they arrive). The response head has its own fixed cap of 64 KiB (`'Response Header Fields Too Large'`), whatever this allows.
+Maximum response bytes (headers + undelivered body) per request — 16 MiB by default. `0` = unbounded (an explicit opt-out). Exceeding it fails the request with code `0` and status `'Response Too Large'`, and it is never retried. Enforced consistently on both HTTP/1.1 and HTTP/2: on buffered calls, a declared `Content-Length` (or HTTP/1.1 chunk size) that with the head exceeds the cap fails fast before the body is downloaded; with `Request\Events::Receive`, delivered chunks free their undelivered charge so streams may exceed the cap while unconsumed buffers stay bounded. The response head has its own fixed cap of 64 KiB (`'Response Header Fields Too Large'`), whatever this allows.
+
+```php
+public int $maxWireBytes = 0;
+```
+
+Optional cumulative wire-byte cap (heads + raw body + trailers, including HTTP/2 frame headers, `HEADERS`/`DATA` padding and priority overhead, and HTTP/1.1 chunk framing with immediate fail-fast on declared chunk sizes exceeding the cap) per request leg, enforced even when streaming to `Request\Events::Receive` (`0` = disabled, default, allowing multi-GiB streamed downloads bounded only by `$maxResponseBytes` undelivered). Past it the request fails with code `0` and status `'Response Too Large'`.
 
 ```php
 public int $maxControlBytes = 1_048_576;
@@ -907,7 +1148,7 @@ Maximum bytes of answers an HTTP/2 server may make one connection owe it — SET
 public const int INTERIM_LIMIT = 64;
 ```
 
-Maximum interim (1xx) responses accepted before the final one, per HTTP/1.1 response. One more fails the request with code `0` and status `'Invalid Response'`, which is never retried. Counted per redirect leg and per retry; HTTP/2 interims are not counted.
+Maximum interim (1xx) responses accepted before the final one, per HTTP/1.1 or HTTP/2 response leg. One more fails the request with code `0` and status `'Invalid Response'`, which is never retried, and interim heads are charged to `maxResponseBytes`. Counted per redirect leg and per retry.
 
 ```php
 public const int TARGET_LIMIT = 8192;
@@ -1000,3 +1241,110 @@ public private(set) int $created = 0;
 ```
 
 Live pooled connections (attached minus dropped).
+
+### `Bootgly\WPI\Nodes\HTTP_Client_CLI\Request\Events`
+
+Backed string enum implementing `Bootgly\WPI\Event` for per-request streaming callbacks registered via `on()` and removed via `forget()`.
+
+| Case | Value | Signature | Description |
+|---|---|---|---|
+| `Receive` | `'receive'` | `Closure(string $chunk, Response $Response): mixed` | Receives decoded response body chunks on the caller's stack/Fiber; returning `false` stops the stream early while preserving response status and headers. |
+| `Send` | `'send'` | `Closure(int $budget): null\|string` | Supplies outbound request body bytes on the caller's stack/Fiber (`string` sends bytes, `''` waits without ending the stream, `null` signals EOF). |
+
+### `Bootgly\WPI\Nodes\HTTP_Client_CLI\Request\Response`
+
+```php
+public private(set) array $trailers = [];
+```
+
+Validated response trailer fields received on HTTP/1.1 chunked responses or HTTP/2 trailing `HEADERS` frames, keyed by lowercased field name (`string` or `array<int,string>` for repeated fields). Never merged into `$Header` or `$headers`.
+
+### `Bootgly\WPI\Modules\HTTP\Client\RetryAfter`
+
+```php
+public static function parse (null|string $value, null|int $now = null): null|int
+```
+
+Parses an RFC 9110 §10.2.3 `Retry-After` header value — non-negative ASCII delay-seconds or an HTTP-date (IMF-fixdate, RFC 850 with RFC 9110 §5.6.7 two-digit year window, or ANSI C `asctime()`) — into raw non-negative seconds without clamping. Past HTTP-dates clamp to `0`; `null`, empty, or malformed values return `null`. Optional `$now` overrides the current Unix timestamp for deterministic testing.
+
+### `Bootgly\WPI\Modules\HTTP\Client\SSE`
+
+```php
+public const string TYPE = 'text/event-stream';
+```
+
+Canonical WHATWG Server-Sent Events MIME type (for `Accept` headers or content-type checks).
+
+```php
+public int $maxEventBytes;
+```
+
+Maximum bytes buffered for a single incomplete line or uncommitted event (`0` = unbounded; default `1_048_576`). Comment keep-alive lines do not count toward this cap.
+
+```php
+public private(set) string $lastEventId = '';
+```
+
+The last committed event ID across the stream (for `Last-Event-ID` resume).
+
+```php
+public private(set) null|int $retry = null;
+```
+
+The latest valid `retry:` reconnection delay in milliseconds (`null` until received).
+
+```php
+public function __construct (int $maxEventBytes = 1_048_576)
+```
+
+Creates an incremental WHATWG `text/event-stream` decoder. `$maxEventBytes` bounds the memory of any single incomplete line or uncommitted event (`0` = unbounded); throws `InvalidArgumentException` when negative.
+
+```php
+public function feed (string $chunk): array
+```
+
+Feeds the next decoded byte slice and returns an array of dispatched `Bootgly\WPI\Modules\HTTP\Client\SSE\Event` instances in wire order. Throws `OverflowException` if a line or event exceeds `$maxEventBytes` (clearing in-progress buffers while preserving committed `$lastEventId`).
+
+```php
+public function finish (): array
+```
+
+Signals EOF, discarding any unterminated trailing event per WHATWG and returning `[]`.
+
+```php
+public function reconnect (): void
+```
+
+Prepares the decoder for a reconnected SSE stream leg per WHATWG §9.2.6: resets the UTF-8 BOM probe, line/event buffers, and `CR` carry-over while preserving committed `$lastEventId` and `$retry`.
+
+```php
+public function reset (): void
+```
+
+Resets all decoder state (`$lastEventId`, `$retry`, BOM probe, and in-progress buffers) for a fresh stream.
+
+### `Bootgly\WPI\Modules\HTTP\Client\SSE\Event`
+
+```php
+public private(set) string $data;
+```
+
+Joined `data:` payload lines for this event.
+
+```php
+public private(set) string $event;
+```
+
+Event type from `event:` (defaults to `'message'`).
+
+```php
+public private(set) null|string $id;
+```
+
+Active last-event ID at dispatch time (`null` when empty).
+
+```php
+public private(set) null|int $retry;
+```
+
+Per-event `retry:` delay in milliseconds (`null` when not set on this event).

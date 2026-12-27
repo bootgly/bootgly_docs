@@ -489,6 +489,10 @@ As opções de socket configuradas por padrão incluem:
 - `SO_KEEPALIVE`
 - `TCP_NODELAY`
 
+Dados urgentes do TCP (`MSG_OOB`) não têm suporte: o data handler em geral não recebe o byte urgente, mas o
+recebe como dado comum quando outro byte urgente chega depois dele antes de o servidor ler. No PHP
+8.6+ os bytes atrás dele [podem esperar pelos próximos do peer](/manual/WPI/Events/Poll/overview/#prontidao-edge-triggered-no-epoll).
+
 ## Event Loop e Conexões
 
 Cada worker adiciona o socket principal de escuta ao event loop com um evento de aceite/conexão. Os peers aceitos passam então a ser monitorados para leitura e escrita.

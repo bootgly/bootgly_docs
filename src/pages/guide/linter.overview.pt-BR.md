@@ -14,6 +14,7 @@ de IA — exige a mesma coisa.
 | `spacing` | Um espaço antes da lista de parâmetros de uma declaração, nenhum antes da de uma chamada | sim |
 | `casing` | Nomes de objeto e de coleção de objetos começam com maiúscula; siglas são maiúsculas | só checagem |
 | `sections` | Propriedades agrupadas sob `// * Config`, `// * Data`, `// * Metadata` | só checagem |
+| `relaxations` | Argumento fora do padrão ou dinâmico num parâmetro `#[Relaxation]` exige isenção com motivo | só checagem |
 
 É uma ferramenta de estilo, não um analisador estático. Ela nunca altera uma linha da sua lógica:
 uma regra corrigível reescreve exatamente a construção que reporta e nada mais, e uma regra só de
@@ -73,7 +74,8 @@ mesma linha barra um hook de commit ou uma lane de CI:
 bootgly lint check || exit 1
 ```
 
-Passe um arquivo ou diretório para checar só parte dos caminhos configurados:
+Passe um arquivo ou diretório para checar só parte dos caminhos configurados (no máximo um caminho
+por chamada — passar um segundo caminho falha a execução em vez de ignorá-lo):
 
 ```bash
 bootgly lint check app/Services/
@@ -424,6 +426,77 @@ uma propriedade Metadata gravável publicamente (restrinja com `private(set)`, `
 `readonly`). Em qual seção uma propriedade fica é julgamento seu — a regra só checa que a
 organização se mantém.
 
+## Relaxations
+
+A regra `relaxations` pega chamadas que relaxam um padrão de segurança sem um motivo registrado.
+Um parâmetro cujo valor fora do padrão enfraquece uma garantia padrão carrega o atributo
+`#[Relaxation]` (`Bootgly\ABI\Syntax\Relaxation`): o Bootgly marca `$anonymous` e `$origins` em
+`WS_Server_CLI\Upgrade::__construct()`.
+
+```php
+use Bootgly\WPI\Nodes\WS_Server_CLI\Upgrade;
+
+// ✓ omitido ou padrão seguro explícito — passa
+$Private = new Upgrade();
+$Explicit = new Upgrade(anonymous: false, origins: []);
+
+// ✗ literal fora do padrão, expressão dinâmica ou argumentos desempacotados — reportado
+$Echo = new Upgrade(anonymous: true);
+$Cross = new Upgrade(origins: ['*']);
+$Dynamic = new Upgrade(anonymous: $isPublic);
+$Spread = new Upgrade(...$options);
+```
+
+Quando relaxar o padrão é intencional, registre uma `Exemption` de `Rules::Relaxations` no
+`bootgly.Lint.php` nomeando o símbolo do parâmetro e o motivo:
+
+```php
+new Exemption(
+   rule: Rules::Relaxations,
+   path: 'App/routes/Echo.routes.php',
+   reason: 'Public unauthenticated echo endpoint — carries no user data or session cookies',
+   symbol: 'anonymous'
+),
+```
+
+- **Uma isenção cobre um arquivo para aquele parâmetro.** Como o Bootgly não tem comentários de
+  ignore inline, uma `Exemption` casa pelo caminho do arquivo e pelo símbolo do parâmetro
+  (`anonymous`, ou `ClassName::anonymous` dentro de uma classe), nunca por número de linha. Se um
+  arquivo tem duas chamadas `new Upgrade(anonymous: true)`, uma isenção cobre ambas — separe em
+  arquivos de rota ou classes distintos os endpoints que precisam de motivos separados.
+- **Varredura em duas passadas e proteção de kit.** Antes de analisar os arquivos, a passada 1
+  indexa declarações `#[Relaxation]` em todos os caminhos configurados (nunca estreitados) **mais**
+  o framework Bootgly em execução (`Bootgly/`) e as plataformas instaladas (`Console/`, `Web/`), em
+  modo somente leitura. Num kit cujo `projects/bootgly.Lint.php` lista apenas `projects/`, as
+  marcações do framework (como as de `Upgrade`) continuam valendo. Se zero declarações
+  `#[Relaxation]` forem encontradas em lugar nenhum (por exemplo, um caminho quebrado do
+  framework), a checagem recusa passar em silêncio e sai com código diferente de zero.
+- **O que a resolução estática enxerga — e o que não enxerga.** A passada 2 resolve `new X(...)`,
+  subclasses anônimas (`new class (...) extends X`), construtores herdados, mixins de traits via
+  `use` (incluindo aliases `as` e resoluções `insteadof`) e chamadas estáticas
+  (`X::method(...)`, `self::`, `static::`, `parent::`) através do `namespace` e dos `use` do
+  arquivo (incluindo aliases e `\FQCN`), tanto em arquivos com namespace quanto em arquivos globais
+  de rota ou teste. Ela checa argumentos nomeados, posicionais, expressões dinâmicas e
+  desempacotamento (`...$args` sempre que um parâmetro marcado não tiver sido fixado no padrão
+  seguro). Padrões dinâmicos que não podem ser atribuídos estaticamente — `new $class(...)`,
+  chamadas de instância (`$obj->method(...)`) e first-class callables (`X::method(...)`) — não são
+  resolvidos.
+- **Marque os seus próprios parâmetros.** Aplique `#[Relaxation]` (com uma string de descrição
+  opcional mostrada no relatório do lint) em qualquer parâmetro de construtor ou método estático do
+  seu projeto:
+
+```php
+use Bootgly\ABI\Syntax\Relaxation;
+
+class WebhookClient
+{
+   public function __construct (
+      #[Relaxation('disables TLS certificate verification')]
+      bool $verify = true
+   ) {}
+}
+```
+
 ## Os subcomandos por regra
 
 `bootgly lint imports`, `nullables`, `promotions` e `methods` continuam funcionando, com os mesmos
@@ -439,7 +512,7 @@ relatório humano:
 ```json
 {
    "command": "check",
-   "rules": ["imports", "nullables", "promotions", "methods", "spacing", "casing", "sections"],
+   "rules": ["imports", "nullables", "promotions", "methods", "spacing", "casing", "sections", "relaxations"],
    "config": "bootgly.Lint.php",
    "result": "failed",
    "agent": "1",
@@ -481,10 +554,13 @@ bootgly lint check [path]
 ```
 
 Roda toda regra que o `bootgly.Lint.php` mais próximo habilita sobre todo caminho que ele
-configura, ou sobre `path` — um arquivo ou diretório dentro deles, relativo ao diretório de
-trabalho. Sai com código diferente de zero quando sobra um issue ou uma isenção está obsoleta.
-Sem um `bootgly.Lint.php`, roda `imports`, `nullables`, `promotions` e `methods` sobre `Bootgly/`,
-ou dentro de um kit sobre o diretório sob `projects/` de onde é chamado.
+configura, ou sobre `path` — no máximo um arquivo ou diretório dentro deles, relativo ao diretório
+de trabalho (caminhos extras falham a execução explicitamente). Sai com código diferente de zero
+quando sobra um issue ou uma isenção está obsoleta. Numa execução estreitada, a obsolescência só é
+julgada para isenções cujo padrão é totalmente coberto pelo alvo varrido; globs mais amplos (como
+`Bootgly/**/tests/**`) são julgados numa execução completa. Sem um `bootgly.Lint.php`, roda
+`imports`, `nullables`, `promotions` e `methods` sobre `Bootgly/`, ou dentro de um kit sobre o
+diretório sob `projects/` de onde é chamado.
 
 ```bash
 --fix
@@ -537,3 +613,5 @@ Estes são os valores de `type` no relatório legível por máquina:
 | `section_order` | `sections` | Um cabeçalho de seção fora de ordem, ou repetido |
 | `config_hidden` | `sections` | Uma propriedade Config que não é legível publicamente |
 | `metadata_writable` | `sections` | Uma propriedade Metadata gravável publicamente |
+| `relaxed_default` | `relaxations` | Um valor fora do padrão ou dinâmico passado a um parâmetro `#[Relaxation]` |
+| `unpacked_relaxation` | `relaxations` | Argumentos desempacotados (`...$args`) numa chamada com parâmetro `#[Relaxation]` não fixado |

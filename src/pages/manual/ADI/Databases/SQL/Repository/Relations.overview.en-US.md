@@ -60,6 +60,9 @@ class Post
    #[Column]
    public string $title = '';
 
+   #[Column('published_at')]
+   public null|string $publishedAt = null;
+
    #[Relation(Relations::BelongsTo, User::class, 'user', 'id')]
    public null|User $Author = null;
 }
@@ -144,7 +147,8 @@ one query per relation for the whole batch, filtered by the parents' keys, and l
 await. `attach()` hydrates its rows as entities of the target class, writes each parent's share onto
 the relation property — an array, the entity or `null` — and returns those targets as a mapped
 result. The targets join the repository's identity map, so a post loaded twice is the same object.
-The query has no `ORDER BY`: sort the loaded entities in PHP when their order matters.
+Without `order:` on `#[Relation]`, the batch query emits no `ORDER BY`; pass `order:` when the
+database should sort the related rows (see [Ordered relations](#ordered-relations)).
 
 The key is absent when no parent in the batch carries the relation's local key — there is
 nothing to look up, so `load()` issues no query. Guard the lookup rather than indexing it
@@ -189,6 +193,68 @@ Relation names are single-level: a dotted path such as `Posts.Author` is not par
 as an unmapped name. Load the next level through the repository of the related class: pass the
 posts a first load attached to `$Database->map(Post::class)->load()`, then await and `attach()`
 through that repository.
+
+## Ordered relations
+
+Pass `order:` to `#[Relation]` to compile an `ORDER BY` clause into the relation's batch query.
+The order applies across every loading mode — eager, deferred, explicit `load()` and `lazy: true`
+— and works on direct (`HasMany`, `HasOne`, `BelongsTo`) and pivot (`BelongsToMany`) relations
+alike:
+
+```php
+use Bootgly\ADI\Databases\SQL\Builder\Auxiliaries\Nulls;
+use Bootgly\ADI\Databases\SQL\Builder\Auxiliaries\Orders;
+use Bootgly\ADI\Databases\SQL\Model\Auxiliaries\Relations;
+use Bootgly\ADI\Databases\SQL\Model\Relation;
+
+// Direct HasMany with NULLS LAST and deterministic tiebreak
+#[Relation(
+   Relations::HasMany,
+   Post::class,
+   'id',
+   'user',
+   order: [
+      'publishedAt' => [Orders::Desc, Nulls::Last],
+      'id' => Orders::Asc,
+   ]
+)]
+public array $Posts = [];
+
+// Deterministic HasOne: the first ordered row wins
+#[Relation(
+   Relations::HasOne,
+   Post::class,
+   'id',
+   'user',
+   order: ['id' => Orders::Desc]
+)]
+public null|Post $LatestPost = null;
+
+// BelongsToMany: pivot column first, then target property
+#[Relation(
+   Relations::BelongsToMany,
+   Group::class,
+   'id',
+   'id',
+   table: 'memberships',
+   pivotLocal: 'user_id',
+   pivotForeign: 'group_id',
+   order: [
+      'memberships.position' => Orders::Asc,
+      'name' => Orders::Asc,
+   ]
+)]
+public array $Groups = [];
+```
+
+- Each entry maps a column or mapped target property name to an `Orders` case (`Orders::Asc`,
+  `Orders::Desc`) or a `[Orders, Nulls]` pair (`Nulls::First`, `Nulls::Last`, emulated on MySQL).
+- Names prefixed with the target table (such as `'posts.publishedAt'`) resolve mapped properties in
+  both direct and `BelongsToMany` relations. In `BelongsToMany`, unqualified names are qualified
+  with the target table so they never collide with pivot columns, and names prefixed with the pivot
+  table (`'memberships.position'`) sort directly by the pivot. Unmapped column names are refused on
+  every engine (`ORM property is not mapped: <name>`).
+- Leaving `order:` empty emits no `ORDER BY`, keeping the exact SQL of an unordered batch query.
 
 ## Lazy policy
 
@@ -246,8 +312,8 @@ N+1 by hydrating related parents in one selection before touching lazy relations
 ### Lazy collections
 
 A plural lazy relation is a `LazyCollection`. It loads on first use, then reads as the list of the
-related entities, in the order the database returned them — insertion order here, since the
-relation query has no `ORDER BY`:
+related entities, in the order the database returned them — honoring any `order:` declared on
+`#[Relation]`, or engine order when none is given:
 
 ```php
 foreach ($Ada->Posts as $Post) {

@@ -65,8 +65,8 @@ $Builder = $Database
    ->limit(10, 5);
 
 $Query = $Builder->compile();
-$Query->SQL;        // SELECT "id", "name" FROM "users" WHERE "active" = $1 ORDER BY "name" ASC LIMIT 10 OFFSET 5
-$Query->parameters; // [true]
+$Query->SQL;        // SELECT "id", "name" FROM "users" WHERE "active" = $1 ORDER BY "name" ASC LIMIT 10 OFFSET $2
+$Query->parameters; // [true, 5]
 
 $rows = $Database->await($Database->query($Builder))->Result->rows;
 ```
@@ -74,9 +74,11 @@ $rows = $Database->await($Database->query($Builder))->Result->rows;
 `compile()` shows the statement the builder sends, here for PostgreSQL. MySQL quotes with backticks
 and writes `?` placeholders, SQLite writes `?1` (see
 **[Query dialects](/manual/ADI/Databases/SQL/Builder/Dialects/overview/)**). Every value you
-filter on is bound as a parameter, never written into the SQL text — an `Expression` is the one
-exception (see [Filters](#filters)). `query()` takes the builder, or the compiled `Query`, and
-`await()` returns the finished operation, whose `Result->rows` holds the rows keyed by column name
+filter on is bound as a parameter, never written into the SQL text, and so is the offset — the text of an
+`Expression` is the one exception (see [Filters](#filters)). The row count of `limit()`, always an
+integer, is written in the text on PostgreSQL and SQLite and bound on MySQL. `query()` takes
+the builder, or the compiled `Query`, and `await()` returns the finished operation, whose
+`Result->rows` holds the rows keyed by column name
 (see **[Read the outcome](/manual/ADI/Databases/SQL/overview/#read-the-outcome)**). With read
 replicas configured, a `SELECT` without a [row lock](#row-locks) can run on a replica (see
 **[Routing rules](/guide/database-read-replicas/overview/#routing-rules)**).
@@ -133,31 +135,55 @@ joined to the previous one with `AND` — for `OR`, see [OR and AND](#or-and-and
 decides the value:
 
 - `Equal`, `Unequal`, `Greater`, `GreaterOrEqual`, `Less` and `LessOrEqual` bind one value.
-- `Between` takes an array of exactly two values.
-- `In` takes a non-empty array, or a builder or compiled query that becomes a subquery (see
-  **[IN subqueries](/manual/ADI/Databases/SQL/Builder/Composing/overview/#in-subqueries)**).
+- `Between` and `NotBetween` take an array of exactly two values.
+- `In` and `NotIn` take a non-empty array, or a builder or compiled query that becomes a subquery
+  (see **[IN subqueries](/manual/ADI/Databases/SQL/Builder/Composing/overview/#in-subqueries)**).
 - `IsNull`, `IsNotNull`, `IsTrue` and `IsFalse` take no value.
 
-For `Between`, `In` and the `Is*` operators, a value that does not fit throws
-`InvalidArgumentException` from `filter()` itself, before anything compiles:
-`SQL BETWEEN filter requires exactly two values.`, `SQL IN filter requires a non-empty array value.`
-or `SQL literal filters do not accept values.` The single-value operators take any value, so one the
-driver cannot bind — an array, or an object it has no mapping for, such as a builder — fails only
-when the operation runs: `await()` throws `RuntimeException`
-(`PostgreSQL parameter must be scalar or null.` on PostgreSQL). What each driver binds is in
+A value that does not fit throws `InvalidArgumentException` from `filter()` itself, before anything
+compiles: `SQL BETWEEN filter requires exactly two values.`,
+`SQL IN filter requires a non-empty array value.` or `SQL literal filters do not accept values.` So
+does a builder or a compiled query given to any operator but `In` and `NotIn`:
+`SQL subquery requires Operators::In or Operators::NotIn.` An array, or another object the driver has
+no mapping for, given to a single-value operator fails only when the operation runs: `await()` throws
+`RuntimeException` (`PostgreSQL parameter must be scalar or null.` on PostgreSQL). What each driver binds is in
 **[Type mapping](/manual/ADI/Databases/SQL/Drivers/Types/overview/)**, and every operator and the SQL it
 compiles to are in
 **[Auxiliary enums](/manual/ADI/Databases/SQL/Builder/Dialects/overview/#auxiliary-enums)**.
 
 `NULL` is neither equal nor unequal to anything: `filter(Columns::City, Operators::Equal, null)`
-matches no row, and `Operators::Unequal` skips the rows whose value is `NULL`. Test for it with
-`IsNull` or `IsNotNull`.
+matches no row, and `Operators::Unequal`, `NotIn` and `NotBetween` skip the rows whose value is
+`NULL`. Test for it with `IsNull` or `IsNotNull`. A `NULL` in the list of a `NOT IN` matches no row
+at all, so `NotIn` refuses an array that holds one — but it cannot see inside a subquery: select a
+column that is never `NULL` there, or filter it with `IsNotNull`.
 
 An `Expression` value is not bound: its text takes the placeholder's place, which is how one column
 is compared with another. Its text reaches the database as written, so keep user input out of it
 and write names the way your engine reads them — MySQL, by default, reads `"city"` as the string
 `'city'`, while a lowercase name left unquoted, such as `city`, works on all three. See
 **[Trusted expressions](/manual/ADI/Databases/SQL/Builder/Composing/overview/#trusted-expressions)**.
+
+An `Expression` with no operator is a whole condition, which reaches what `filter()` has no operator
+for. The values it marks with `?` are bound:
+
+```php
+use Bootgly\ADI\Databases\SQL\Builder\Expression;
+
+$Query = $Database
+   ->table(Tables::Users)
+   ->select(Columns::Id)
+   ->filter(Columns::Active, Operators::IsTrue)
+   ->filter(new Expression('LENGTH(name) > ? OR LENGTH(city) > ?', [20, 30]))
+   ->compile();
+
+$Query->parameters; // [20, 30]
+```
+
+```sql
+SELECT "id" FROM "users" WHERE "active" IS TRUE AND (LENGTH(name) > $1 OR LENGTH(city) > $2)
+```
+
+The builder writes it in parentheses, so an `OR` inside it stays inside. `having()` takes one too.
 
 ## OR and AND
 
@@ -235,9 +261,10 @@ $Database
 SELECT "id" FROM "users" WHERE "name" = $1 OR ("active" IS TRUE AND "city" = $2)
 ```
 
-A group holds `WHERE` predicates only: the closure's `filter()`, `match()` and `nest()` calls enter
-it, and anything else it calls — `having()`, `select()`, `order()`, `limit()` — is dropped without
-an error, so there is no grouped `HAVING`. A closure that adds no predicate makes `nest()` throw
+A group holds `WHERE` predicates only: the closure may call `filter()`, `match()` and `nest()`.
+Anything else — `having()`, `select()`, `order()`, `limit()` — makes `nest()` throw, naming the call:
+`SQL group accepts only filter(), match() and nest(), not order().` For a grouped `HAVING`, pass
+`having()` a whole condition. A closure that adds no predicate throws
 `SQL nested filter requires at least one filter.` `compile()` calls the closure again whenever it
 replays the builder for another dialect (see
 **[Compile and run](/manual/ADI/Databases/SQL/Builder/overview/#compile-and-run)**), so keep it free
@@ -381,25 +408,45 @@ SELECT "users"."name", "posts"."title" FROM "users" LEFT JOIN "posts" ON "posts"
 ```
 
 `join()` adds a table and one `ON` comparison between two columns. Neither side is a value, so
-nothing is bound. Use a comparison operator — `Equal`, `Unequal`, `Greater`, `GreaterOrEqual`,
-`Less` or `LessOrEqual`: `join()` accepts any `Operators` case, and the others compile to SQL that
-no engine accepts. The last argument picks the join: `Joins::Inner`, the default, keeps the rows
-that match on both sides; `Joins::Left` keeps every row of the base table, `Joins::Right` every row
-of the joined table, and `Joins::Full` every row of both.
+nothing is bound. The operator compares the two — `Equal`, `Unequal`, `Greater`, `GreaterOrEqual`,
+`Less` or `LessOrEqual` — and any other throws
+`SQL join cannot compare two columns with IN: use a closure.`, with the operator's own name. The last
+argument picks the join: `Joins::Inner`, the default, keeps the rows that match on both sides;
+`Joins::Left` keeps every row of the base table, `Joins::Right` every row of the joined table, and
+`Joins::Full` every row of both.
+
+For more than one condition, pass a closure. It adds predicates as a `nest()` closure does, and
+inside it an enum case or an `Identifier` given as a value is a column, while anything else is bound:
+
+```php
+$Query = $Database
+   ->table(Tables::Users)
+   ->select(Columns::UsersName, Columns::PostsTitle)
+   ->join(Tables::Posts, function (Builder $On): void {
+      $On
+         ->filter(Columns::PostsUser, Operators::Equal, Columns::UsersId)
+         ->filter(Columns::PostsTitle, Operators::Unequal, 'Draft');
+   }, Join: Joins::Left)
+   ->compile();
+
+$Query->parameters; // ['Draft']
+```
+
+```sql
+SELECT "users"."name", "posts"."title" FROM "users" LEFT JOIN "posts" ON "posts"."user_id" = "users"."id" AND "posts"."title" <> $1
+```
+
+The place matters on an outer join: in `ON`, a user whose only post is a draft stays in the result
+with a `NULL` title, while the same predicate in `WHERE` removes that user.
 
 Rows are keyed by column name, so two selected columns with the same name — `users.id` and
 `posts.id`, say — come back as one key holding the later column's value. Alias one of them (see
 [Aliases](#aliases)).
 
 Not every engine runs every join. PostgreSQL runs all four. SQLite runs `RIGHT JOIN` and
-`FULL JOIN` from version 3.39.0 on, and an older SQLite rejects them.
-
-> [!WARNING]
-> MySQL has no `FULL JOIN`, and the builder does not stop `Joins::Full`. MySQL reads `FULL` as an
-> alias of the table before it. When the statement names that table again, it fails — with
-> `1054: Unknown column`, or with a `1064` syntax error once the table has an alias. When it does
-> not, the statement runs as an inner join and drops the unmatched rows of both tables without an
-> error. Do not use `Joins::Full` on MySQL.
+`FULL JOIN` from version 3.39.0 on, and an older SQLite rejects them. MySQL has no `FULL JOIN`:
+`join()` throws `SQL dialect does not support FULL JOIN.` there. Check
+`$Builder->Dialect->check(Capabilities::FullJoin)` in code that runs on more than one engine.
 
 ## Aliases
 
@@ -447,18 +494,15 @@ $Query = $Database
 SELECT "city" AS "town", UPPER(SUBSTR(name, 1, 1)) AS "initial" FROM "users" GROUP BY "town", "initial" ORDER BY "town" ASC
 ```
 
-The select list renders `AS`, and `GROUP BY`, `HAVING` and `ORDER BY` name the alias instead of the
-column or the expression. `WHERE` and `ON` keep the column, because SQL evaluates them before the
-select list. An expression alias belongs to the SQL text, so any `Expression` with the same text
-gets it.
+The select list renders `AS`, and `GROUP BY` and `ORDER BY` name the alias instead of the column or
+the expression. `WHERE`, `ON` and `HAVING` keep the column: SQL evaluates the first two before the
+select list, and PostgreSQL's `HAVING` sees no output names. MySQL is the other way round: its
+`HAVING` sees only what is selected or grouped, so there it names the alias, and
+`having($Distance, Operators::Less, 10)` filters a computed column with no group. An alias given to a column that is not
+in the select list names nothing, so `GROUP BY` and `ORDER BY` keep the column too. An expression
+alias belongs to the SQL text and its bound values, so any `Expression` equal in both gets it.
 
-For now they name the alias even when the column or expression is not in the select list, where no
-output column carries that name, so alias only what you select. Otherwise PostgreSQL and MySQL
-reject the statement — `column "town" does not exist`, `1054: Unknown column 'town'` — and SQLite
-reads `"town"` as a string and runs it without an error: the ordering is lost, and a grouping by it
-alone folds every row into one group.
-
-`HAVING` names the alias as well:
+`HAVING` works on the column under its alias:
 
 ```php
 $Database
@@ -470,19 +514,10 @@ $Database
 ```
 
 ```sql
-SELECT "city" AS "town" FROM "users" GROUP BY "town" HAVING "town" IS NOT NULL
+SELECT "city" AS "town" FROM "users" GROUP BY "town" HAVING "city" IS NOT NULL
 ```
 
-> [!WARNING]
-> For now, PostgreSQL rejects that statement with `column "town" does not exist`: its `HAVING`
-> sees no output names. MySQL and SQLite run it. Until the builder changes, do not filter an aliased
-> column or expression with `having()`. Filter a grouped column with `filter()` instead —
-> `WHERE "city" IS NOT NULL` keeps the same groups — and give an aggregate its alias through
-> `aggregate()` or `count()`, then filter it with an `Expression` of its SQL, as in
-> [Grouping, having and order](#grouping-having-and-order).
-
 ## Grouping, having and order
-
 ```php
 $Query = $Database
    ->table(Tables::Users)
@@ -608,25 +643,27 @@ $Database
 Compiles to:
 
 ```sql
-SELECT "id" FROM "users" ORDER BY "id" ASC LIMIT 25 OFFSET 50
+SELECT "id" FROM "users" ORDER BY "id" ASC LIMIT 25 OFFSET $1
 ```
 
-`limit($count, $offset)` sets the row count and the offset; `skip($offset)` sets only the offset.
-Order the rows before you slice them: without `ORDER BY`, the engine returns them in any order, and
-pages can overlap. `limit(0)` returns no rows, and `skip(0)` clears the offset. A negative number throws
+The parameters are `[50]`; on MySQL, which binds the row count too, `[25, 50]`.
+`limit($count)` sets the row count and `skip($offset)` the offset, in
+any order; `limit($count, $offset)` sets both. Order the rows before you slice them: without
+`ORDER BY`, the engine returns them in any order, and pages can overlap. `limit(0)` returns no rows.
+An offset you give is always written, `0` included. A negative number throws
 `SQL limit and offset must be non-negative integers.` from `limit()` and
 `SQL offset must be a non-negative integer.` from `skip()`.
 
-> [!WARNING]
-> For now, `limit($count)` also resets the offset to 0, so a `skip()` called before it is lost:
-> `->skip(50)->limit(25)` compiles `LIMIT 25` and returns the first page, without an error. Call
-> `skip()` after `limit()`, or pass both to `limit(25, 50)`.
+The offset is a parameter, so every page of one size has the same SQL text and the driver prepares it
+once. PostgreSQL still plans such a query on each run, since the best plan depends on the offset; one
+with `limit()` alone settles on a plan after five runs. `limit(25, 0)` for the first page has the text
+of the others, where `limit(25)` alone has no `OFFSET`. To take other pages of a query you compiled, without compiling it again, see
+**[Reuse a compiled query](/manual/ADI/Databases/SQL/Builder/overview/#reuse-a-compiled-query)**.
 
 Skipping without a limit is spelled differently by each dialect, and the builder handles that
 for you. Only PostgreSQL's grammar accepts a standalone `OFFSET n`; MySQL and SQLite require a
-row count before it, so the builder supplies the one each of them reads as "no limit" —
-`18446744073709551615` for MySQL, `-1` for SQLite. The two are not interchangeable: each
-engine rejects the other's. Write `skip(50)` and the same query runs everywhere.
+row count before it, so the builder gives the one that means "no limit" there —
+`9223372036854775807` on MySQL, `-1` on SQLite. Write `skip(50)` and the same query runs everywhere.
 
 To page through entities by page number or cursor, see
 **[ORM pagination](/manual/ADI/Databases/SQL/Repository/Pagination/overview/)**.
@@ -662,29 +699,57 @@ The `SELECT` compiles to `SELECT "id", "name" FROM "users" WHERE "id" = $1 FOR U
 `Locks::Update` appends `FOR UPDATE`: until the transaction ends, other transactions can neither
 change the selected rows nor lock them, so nobody changes the row between the read and the
 `UPDATE`. `Locks::Share` appends `FOR SHARE`, which stops other transactions from changing the rows
-but lets them take a share lock too. PostgreSQL and MySQL support both.
+but lets them take a share lock too. PostgreSQL and MySQL support both. PostgreSQL has two weaker
+ones: `Locks::NoKeyUpdate` (`FOR NO KEY UPDATE`) lets other transactions insert rows that reference
+the locked one, and `Locks::KeyShare` (`FOR KEY SHARE`) only stops the row from being deleted and its
+key from changing. A MySQL builder refuses them:
+`SQL dialect does not support FOR NO KEY UPDATE.`
 
 - Take the lock inside a transaction, as above: outside one, each statement commits on its own, and
   its lock ends with it (see **[Transactions](/manual/ADI/Databases/SQL/Transaction/overview/)**).
   Put the statements in a `try` and end the transaction in the `catch`, as
   **[Commit or roll back](/guide/database-transactions/overview/#commit-or-roll-back)** shows.
 - A locked `SELECT` always runs on the primary, even with read replicas configured.
-- SQLite has no row locks. The builder still appends the clause, and SQLite rejects the statement
-  with `Unable to prepare statement: near "FOR": syntax error`. Code that also runs on SQLite skips
-  `lock()` there:
+- SQLite has no row locks: `lock()` throws `SQL dialect does not support row locks.` there. Code that
+  also runs on SQLite asks the dialect first:
 
 ```php
-use Bootgly\ADI\Databases\SQL\Builder\Dialects\SQLite;
+use Bootgly\ADI\Databases\SQL\Builder\Auxiliaries\Capabilities;
 
 $Builder = $Transaction
    ->table(Tables::Users)
    ->select(Columns::Id, Columns::Name)
    ->filter(Columns::Id, Operators::Equal, 1);
 
-if ($Builder->Dialect instanceof SQLite === false) {
+if ($Builder->Dialect->check(Capabilities::Lock)) {
    $Builder->lock(Locks::Update);
 }
 ```
+
+By default, the statement waits for a row another transaction holds. The second argument changes
+that: `Waits::Skip` leaves the held rows out of the result, and `Waits::Never` fails the statement at
+once. With `Waits::Skip`, workers that share a table each take a different row of it:
+
+```php
+use Bootgly\ADI\Databases\SQL\Builder\Auxiliaries\Waits;
+
+$Next = $Transaction
+   ->table(Tables::Users)
+   ->select(Columns::Id)
+   ->filter(Columns::Active, Operators::IsFalse)
+   ->order(Orders::Asc, Columns::Id)
+   ->limit(1)
+   ->lock(Locks::Update, Waits::Skip);
+```
+
+```sql
+SELECT "id" FROM "users" WHERE "active" IS FALSE ORDER BY "id" ASC LIMIT 1 FOR UPDATE SKIP LOCKED
+```
+
+A row skipped is not reported, so use it for a queue and not for a listing. With a join, the third
+argument names the tables to lock, and the rows of the others stay free:
+`lock(Locks::Update, Tables: [Tables::Users])` compiles `FOR UPDATE OF "users"`. PostgreSQL requires
+it to lock one side of an outer join.
 
 ## Reference
 
@@ -711,12 +776,14 @@ distinct (): static
 Switches to SELECT mode and emits `SELECT DISTINCT`, which removes duplicate result rows.
 
 ```php
-filter (BackedEnum|Stringable $Column, Operators $Operator, mixed $value = null, Junctions $Junction = Junctions::And): static
+filter (BackedEnum|Stringable $Column, null|Operators $Operator = null, mixed $value = null, Junctions $Junction = Junctions::And): static
 ```
 
 Appends one `WHERE` predicate. The value is bound, unless it is an `Expression`, and checked at once:
-`Between` needs an array of two values, `In` a non-empty array or a builder or compiled query, and
-the `Is*` operators no value — otherwise it throws `InvalidArgumentException`. `$Junction` joins the
+`Between` and `NotBetween` need an array of two values, `In` and `NotIn` a non-empty array or a
+builder or compiled query, and the `Is*` operators no value — otherwise it throws
+`InvalidArgumentException`. Without an operator, `$Column` must be an `Expression`, written in
+parentheses as a whole condition. `$Junction` joins the
 predicate to the previous one, and is ignored on the first: leave it to `->or` and `->and`.
 
 ```php
@@ -724,8 +791,9 @@ nest (Closure $Group, Junctions $Junction = Junctions::And): static
 ```
 
 Calls `$Group` with a new builder of the same dialect and appends the `filter()`, `match()` and
-`nest()` predicates the closure added as one predicate in parentheses; the closure's other calls are
-dropped. A closure that adds none throws `SQL nested filter requires at least one filter.`
+`nest()` predicates the closure added as one predicate in parentheses. A closure that calls anything
+else throws `SQL group accepts only filter(), match() and nest(), not order().`, with the name of the
+call, and one that adds no predicate `SQL nested filter requires at least one filter.`
 `compile($Dialect)` calls the closure again when it replays the builder, so keep it free of side
 effects. `$Junction` joins the group to the previous predicate, and is ignored on the first: leave
 it to `->or` and `->and`.
@@ -746,11 +814,14 @@ or lowercase expression — and using `LOWER(...) LIKE LOWER(...) ESCAPE '!'` on
 `SQL text match value must be a string.`
 
 ```php
-join (BackedEnum|Stringable $Table, BackedEnum|Stringable $Left, Operators $Operator, BackedEnum|Stringable $Right, Joins $Join = Joins::Inner): static
+join (BackedEnum|Stringable $Table, BackedEnum|Stringable|Closure $Left, null|Operators $Operator = null, null|BackedEnum|Stringable $Right = null, Joins $Join = Joins::Inner): static
 ```
 
-Appends a join of `$Table` on `$Left $Operator $Right`, two identifiers. Neither the operator nor the
-dialect's support for `$Join` is checked.
+Appends a join of `$Table` on `$Left $Operator $Right`, two identifiers and an operator that compares
+them. With a closure as `$Left`, the `ON` clause is what its `filter()`, `match()` and `nest()` calls
+add, and `$Operator` and `$Right` stay out; `compile($Dialect)` calls the closure again when it
+replays the builder. Throws `SQL dialect does not support FULL JOIN.` for `Joins::Full` when the
+dialect lacks `Capabilities::FullJoin`.
 
 ```php
 alias (BackedEnum|Stringable $Identifier, BackedEnum|Stringable $Alias): static
@@ -785,46 +856,51 @@ a `LEFT JOIN` produces for an unmatched parent. To count a column's non-`NULL` v
 group (BackedEnum|Stringable ...$Columns): static
 ```
 
-Appends `GROUP BY` columns. An aliased column or expression is named by its alias — for now even
-when it is not selected (see [Aliases](#aliases)).
+Appends `GROUP BY` columns. A selected column or expression that has an alias is named by it (see
+[Aliases](#aliases)).
 
 ```php
-having (BackedEnum|Stringable $Column, Operators $Operator, mixed $value = null, Junctions $Junction = Junctions::And): static
+having (BackedEnum|Stringable $Column, null|Operators $Operator = null, mixed $value = null, Junctions $Junction = Junctions::And): static
 ```
 
-Appends one `HAVING` predicate, with the values and checks of `filter()`. For now an aliased column
-or expression is named by its alias, which PostgreSQL rejects (see [Aliases](#aliases)).
+Appends one `HAVING` predicate, with the values and checks of `filter()`. An aliased column or
+expression is written as itself, except on MySQL, where a selected one is named by its alias (see
+[Aliases](#aliases)).
 
 ```php
 order (Orders $Order, BackedEnum|Stringable $Column, null|Nulls $Nulls = null): static
 ```
 
-Appends one `ORDER BY` term; an aliased column or expression is named by its alias, for now even
-when it is not selected (see [Aliases](#aliases)). `$Nulls` places the `NULL` values — natively on
+Appends one `ORDER BY` term; a selected column or expression that has an alias is named by it (see
+[Aliases](#aliases)). `$Nulls` places the `NULL` values — natively on
 PostgreSQL and SQLite, through an `IS NULL` sort on MySQL. A `Nulls` case given as the column
 throws `SQL order requires a column identifier.`
 
 ```php
-limit (int $count, int $offset = 0): static
+limit (int $count, null|int $offset = null): static
 ```
 
-Sets `LIMIT` and the offset. For now it always sets the offset, so a one-argument call resets an
-earlier `skip()` to 0. A negative value throws `SQL limit and offset must be non-negative integers.`
+Sets the row count, and the bound offset when you give one; without it, the offset `skip()` set
+stays. A negative value throws `SQL limit and offset must be non-negative integers.`
 
 ```php
 skip (int $offset): static
 ```
 
-Sets the offset only. Without a `limit()`, PostgreSQL writes `OFFSET` alone, and MySQL and SQLite
-add the row count they read as "no limit". A negative value throws
+Sets the bound offset only; `0` is written too. Without a `limit()`, PostgreSQL writes `OFFSET`
+alone, and MySQL and SQLite add the row count they read as "no limit". A negative value throws
 `SQL offset must be a non-negative integer.`
 
 ```php
-lock (Locks $Lock): static
+lock (Locks $Lock, null|Waits $Wait = null, array $Tables = []): static
 ```
 
-Appends `FOR UPDATE` or `FOR SHARE` to a `SELECT` and keeps the statement on the primary. The dialect
-is not checked: SQLite rejects the clause.
+Appends the row lock of `$Lock` to a `SELECT` and keeps the statement on the primary. `$Wait` says
+what to do with a row another transaction holds — wait for it when `null` — and `$Tables` limits the
+lock to those tables. A second call replaces the first. Throws
+`SQL dialect does not support row locks.` when the dialect lacks `Capabilities::Lock`, and
+`SQL dialect does not support FOR NO KEY UPDATE.` or `… FOR KEY SHARE.` when it lacks
+`Capabilities::KeyLock`.
 
 ### Enums on this page
 
@@ -835,10 +911,12 @@ the SQL it compiles to, is in
 | Enum | Cases used here |
 | --- | --- |
 | `Aggregates` | `Count`, `Maximum` |
+| `Capabilities` | `FullJoin`, `KeyLock`, `Lock` |
 | `Joins` | `Full`, `Inner`, `Left`, `Right` |
 | `Junctions` | `And`, `Or` |
-| `Locks` | `Share`, `Update` |
+| `Locks` | `KeyShare`, `NoKeyUpdate`, `Share`, `Update` |
 | `Matches` | `Contains`, `ContainsInsensitive`, `EndsWith`, `EndsWithInsensitive`, `Insensitive`, `Like`, `StartsWith`, `StartsWithInsensitive`, `Text` |
 | `Nulls` | `First`, `Last` |
-| `Operators` | `Between`, `Equal`, `Greater`, `GreaterOrEqual`, `In`, `IsFalse`, `IsNotNull`, `IsNull`, `IsTrue`, `Less`, `LessOrEqual`, `Unequal` |
+| `Operators` | `Between`, `Equal`, `Greater`, `GreaterOrEqual`, `In`, `IsFalse`, `IsNotNull`, `IsNull`, `IsTrue`, `Less`, `LessOrEqual`, `NotBetween`, `NotIn`, `Unequal` |
 | `Orders` | `Asc`, `Desc` |
+| `Waits` | `Never`, `Skip` |

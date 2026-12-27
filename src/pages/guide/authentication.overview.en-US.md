@@ -178,6 +178,11 @@ Session and remember cookies ship with `Secure; HttpOnly; SameSite=Lax`
 (framework-owned policy — php.ini cannot downgrade it). Browsers treat
 `localhost` as a secure context, so the demo works over plain-HTTP localhost.
 
+For multi-host deployments, switch sessions from the local cache store to SQL
+with `migrate create --template=sessions` and
+`Session\Handlers\Database` — see
+[Database-backed sessions](/manual/WPI/HTTP/HTTP_Server_CLI/Request/overview/#database-backed-sessions).
+
 ## Mail setup
 
 `projects/Demo/Auth/Mails.php` picks one of three delivery lanes from the `mail`

@@ -267,8 +267,8 @@ $Client->Resolution = new DNS_Client_CLI()->resolve(...);
 
 [`HTTP_Client_CLI`](/manual/WPI/HTTP/HTTP_Client_CLI/overview/#discando-um-nome) e `WS_Client_CLI` instalam esse resolvedor por padrão. Com ele, `connect()`:
 
-- disca um literal IP — `192.0.2.10`, `[2001:db8::1]`, um `2001:db8::1` sem colchetes — como foi dado, sem perguntar ao resolvedor;
-- resolve um nome e disca `tcp://{endereço}:{porta}` (um endereço IPv6 entre colchetes), enquanto o TLS continua verificando o nome: com `secure` definido, `peer_name` assume `host` por padrão, então o nome de servidor enviado (SNI) e o nome que o certificado precisa ter são o nome configurado, nunca o endereço;
+- disca um literal IP — `192.0.2.10`, `[2001:db8::1]`, um `2001:db8::1` sem colchetes — como foi dado, sem perguntar ao resolvedor, a menos que `$Client->resolveLiterals = true` inclua literais IP em `$Resolution`;
+- resolve um nome (e, quando `$resolveLiterals` for `true`, um literal IP) e disca `tcp://{endereço}:{porta}` (um endereço IPv6 entre colchetes), enquanto o TLS continua verificando o nome: com `secure` definido, `peer_name` assume `host` por padrão (sem colchetes para literais IPv6), então o nome de servidor enviado (SNI) e o nome que o certificado precisa ter são o host configurado, nunca outro endereço resolvido;
 - tenta os endereços na ordem do resolvedor com as famílias alternando (IPv6, IPv4, IPv6, …), e passa ao próximo endereço quando um recusa, não é alcançável ou fica em silêncio durante a sua fatia do orçamento; uma falha de TLS, o orçamento esgotado ou uma falha local (um bridge que parou de suspender, um reactor que recusou o socket, um hook `Events::ClientConnect` que fechou a conexão que recebeu) encerra a discagem — o hook roda uma vez por discagem, e nenhum endereço é rebaixado por causa dele;
 - tenta por último, nas discagens dos próximos 10 segundos, um endereço que falhou (uma memória por processo, por endereço e porta; uma discagem que o alcança o limpa) — rebaixado, nunca pulado;
 - gasta um único orçamento na discagem inteira: `connectTimeout` (estreitado por `$deadline` e `$monotonicDeadline`) é tomado antes do lookup, o connect TCP de cada endereço recebe o tempo restante dividido pelos endereços restantes, no mínimo 2 segundos, e o handshake TLS recebe o que sobra.
@@ -278,31 +278,49 @@ Um nome não resolvido, ou um lookup que gastou o orçamento, falha a discagem s
 `$Resolution` aceita qualquer closure com a forma do resolvedor — uma tabela fixa num teste, por exemplo:
 
 ```php
-$Client->Resolution = static fn (string $host, null|Closure $Wait, null|int $deadline, object $Reactor): array
-	=> ['192.0.2.10'];
+$Client->Resolution = static fn (
+	string $host,
+	null|Closure $Wait,
+	null|int $deadline,
+	object $Reactor,
+	int $port
+): array => ['192.0.2.10'];
 ```
 
-Ela recebe o nome configurado; o wait bridge, só quando a própria discagem faria park (um reactor adotado, um bridge instalado por `schedule()`, uma Fiber) e `null` caso contrário; o deadline da discagem no relógio monotônico (nanossegundos de `hrtime(true)`, `null` = nenhum); e o reactor do cliente. Ela devolve os endereços a tentar, em ordem; o que na resposta não for um literal IP é descartado, e duplicados são discados uma vez. Uma exceção que ela lança — o `Timeout` de um deferral entregue a um lookup em park — se propaga para fora de `connect()`.
+Ela recebe o host configurado; o wait bridge, só quando a própria discagem faria park (um reactor adotado, um bridge instalado por `schedule()`, uma Fiber) e `null` caso contrário; o deadline da discagem no relógio monotônico (nanossegundos de `hrtime(true)`, `null` = nenhum); o reactor do cliente; e a porta TCP de destino (`int`). Ela devolve os endereços a tentar, em ordem; o que na resposta não for um literal IP é descartado, e duplicados são discados uma vez. Uma exceção que ela lança — o `Timeout` de um deferral entregue a um lookup em park, ou uma recusa de política — se propaga para fora de `connect()`.
 
-Quando o nome vem de alguém em quem você não confia — uma URL enviada por um usuário — cada endereço que o DNS dele responde é discado por vez, os internos incluídos, então uma única requisição pode sondar vários hosts da sua rede. Filtre a resposta na sua própria `$Resolution` antes que ela chegue à discagem:
+Quando a URL vem de alguém em quem você não confia — uma URL enviada por um usuário — habilite `$resolveLiterals = true` e filtre nomes, literais IP e portas de destino via [`Resolver::classify()`](/manual/ABI/IO/Resolver/overview/) (`Scopes::Public`) antes que qualquer coisa chegue à discagem:
 
 ```php
+use Closure;
+
+use Bootgly\ABI\IO\Resolver;
+use Bootgly\ABI\IO\Resolver\Scopes;
 use Bootgly\WPI\Nodes\DNS_Client_CLI;
 
 
 $DNS = new DNS_Client_CLI();
-$Client->Resolution = static fn (string $host, null|Closure $Wait, null|int $deadline, object $Reactor): array
-	=> array_values(array_filter(
-		$DNS->resolve($host, $Wait, $deadline, $Reactor),
-		static fn (string $address): bool => filter_var(
-			$address,
-			FILTER_VALIDATE_IP,
-			FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
-		) !== false
+$Client->resolveLiterals = true;
+// Configure também TLS (`secure: []`) — checar `$port !== 443` restringe a porta, não a segurança de transporte sozinha.
+$Client->Resolution = static function (
+	string $host,
+	null|Closure $Wait,
+	null|int $deadline,
+	object $Reactor,
+	int $port
+) use ($DNS): array {
+	if ($port !== 443) {
+		return [];
+	}
+
+	return array_values(array_filter(
+		$DNS->resolve($host, $Wait, $deadline, $Reactor, $port),
+		static fn (string $address): bool => Resolver::classify($address) === Scopes::Public
 	));
+};
 ```
 
-O filtro só vê nomes: um `host` que é um literal IP — `http://169.254.169.254/`, `http://[fd00::1]/` — é discado como foi dado e nunca chega à `$Resolution`, então confira o host que você configura com a mesma regra antes de `configure()`. Trate as flags como ponto de partida: elas deixam passar faixas que são internas em muitas redes, como `100.64.0.0/10` (NAT de operadora), `198.18.0.0/15` e `64:ff9b::/96` (NAT64).
+Com `$resolveLiterals = true`, literais IP configurados pelo chamador de qualquer forma — `169.254.169.254`, `[::1]`, `[::ffff:127.0.0.1]`, `fe80::1%lo` — passam por `$Resolution` junto com nomes de host e portas, e `Resolver::classify($address) === Scopes::Public` recusa loopback, RFC 1918, CGNAT (`100.64.0.0/10`), link-local, ULA (`fc00::/7`), multicast, documentação/benchmarking, SIIT e endereços não públicos embutidos em NAT64. No `HTTP_Client_CLI`, cada salto de redirect entre origens fornecido pelo servidor (e qualquer salto que redisca outra origem) sempre passa por `$Resolution` — incluindo redirects para literais IP — mesmo quando `$resolveLiterals` é `false`; retornar à origem configurada pelo chamador restaura o ajuste de `$resolveLiterals`.
 
 ## SSL/TLS
 
@@ -430,10 +448,16 @@ public private(set) null|Closure $Wait = null;
 O bridge de parking instalado por `schedule()`, ou `null` quando nenhum foi instalado. Só é honrado em um reactor adotado e apenas de dentro de uma Fiber.
 
 ```php
+public bool $resolveLiterals = false;
+```
+
+Opt-in para conferir literais IP configurados pelo chamador por `$Resolution`. Quando `false` (padrão), literais IP configurados pelo chamador são discados como foram dados sem chamar `$Resolution` (redirects entre origens fornecidos pelo servidor no `HTTP_Client_CLI` ainda conferem literais IP por `$Resolution` sempre). Quando `true` e `$Resolution` está definida, literais IP (IPv4, IPv6 com ou sem colchetes, IPv4 mapeado em IPv6, com zona) passam por `$Resolution` junto com nomes de host e a porta `$port`. Herdada por `HTTP_Client_CLI` e `WS_Client_CLI` (e exposta no `MCP_Client_CLI` como `resolveLiterals:`).
+
+```php
 public null|Closure $Resolution = null;
 ```
 
-O lookup pelo qual passa uma discagem por nome, ou `null` para discar o nome do jeito do PHP (um lookup bloqueante, só o primeiro endereço). Sua forma é `Closure(string $host, null|Closure $Wait, null|int $deadline, object $Reactor): list<string>` — veja [Discando um nome](#discando-um-nome). `null` num cliente raw; `HTTP_Client_CLI` e `WS_Client_CLI` a definem como `DNS_Client_CLI::resolve()`. Literais IP nunca chegam a ela.
+O lookup pelo qual passa uma discagem, ou `null` para discar o host do jeito do PHP (um lookup bloqueante, só o primeiro endereço). Sua forma é `Closure(string $host, null|Closure $Wait, null|int $deadline, object $Reactor, int $port): list<string>` — veja [Discando um nome](#discando-um-nome). `null` num cliente raw; `HTTP_Client_CLI` e `WS_Client_CLI` a definem como `DNS_Client_CLI::resolve()`. Literais IP configurados pelo chamador chegam a ela apenas quando `$resolveLiterals` é `true`, enquanto literais IP em redirects fornecidos pelo servidor no `HTTP_Client_CLI` sempre passam por ela.
 
 ```php
 public protected(set) int $origin = 0;
