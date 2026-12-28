@@ -36,6 +36,7 @@ e os nomes de driver que um array aceita, estão em
 | TLS | sim (modos `secure`) | sim (modos `secure`) | — |
 | Autenticação | cleartext, MD5, SCRAM-SHA-256 (cleartext/MD5, ou SCRAM abaixo de 4096 iterações, exigem TLS ou `disable` num host que não é loopback sob `prefer`) | `mysql_native_password`, `caching_sha2_password` (full auth via TLS ou chave RSA pinada) | — |
 | Prepared statements | protocolo estendido + cache LRU | protocolo binário + cache LRU | `SQLite3Stmt` + cache LRU |
+| Parâmetros `array` 1D (`= ANY($n)`) | sim (formato texto `{...}`, OID inferido pelo servidor) | recusados — use `Operators::Any` para expandir em `IN` | recusados — use `Operators::Any` para expandir em `IN` |
 | Parâmetros `DateTimeInterface` | recusados — formate o valor antes | vinculados como `Y-m-d H:i:s.u` | vinculados como `Y-m-d H:i:s.u` |
 | `RETURNING` | sim | não — `Result->inserted` no lugar | não — a extensão `sqlite3` executaria 2 vezes |
 | Chaves geradas | linhas do `RETURNING` | `Result->inserted` (pacote OK) | `Result->inserted` (`lastInsertRowID`) |
@@ -230,7 +231,7 @@ Cada driver monta o `error` do seu jeito:
   desconhecida — compartilha o `1`.
 
 Uma falha levantada pelo driver ou pelo pool, e não pelo banco, não traz `code`: um parâmetro que o
-driver não consegue vincular (`PostgreSQL parameter must be scalar or null.`), o `RETURNING` recusado
+driver não consegue vincular (`PostgreSQL parameter must be scalar, array or null.`), o `RETURNING` recusado
 do SQLite, um prazo vencido, uma recusa do pool (veja
 **[Erros do pool](/manual/ADI/Database/Pool/overview/#erros)**). No SQLite, um parâmetro posicional
 além do último placeholder do statement é recusado pelo engine, não pelo driver, e por isso traz

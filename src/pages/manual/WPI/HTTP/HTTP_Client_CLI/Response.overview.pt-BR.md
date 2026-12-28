@@ -26,6 +26,18 @@ $Response->code; // 200
 $Response->status; // 'OK'
 ```
 
+`refusal` :version="v1.6.0";: Motivo determinístico de recusa de política (`null|Bootgly\WPI\Nodes\HTTP_Client_CLI\Guard\Reasons`). Populado junto com `code === 0` apenas quando uma requisição ou redirect foi recusado por política (nunca retentado por `maxRetries`); permanece `null` em respostas normais e falhas transitórias de DNS/TCP/TLS.
+
+```php
+$Response->refusal; // null, ou Reasons::Address / Reasons::Taint / Reasons::Hops / ...
+```
+
+`address` :version="v1.6.0";: Endereço IP remoto realmente conectado (canônico, sem porta nem colchetes), populado assim que uma conexão de transporte é estabelecida para carregar a requisição em HTTP/1.1 ou HTTP/2 tanto em conexões novas quanto em reuso do pool — inclusive se o peer fechar sem enviar resposta (`''` quando nunca conectou ou foi recusado antes da conexão).
+
+```php
+$Response->address; // '93.184.216.34' ou '::1'
+```
+
 ### Valores de status especiais
 
 `code === 0` significa que nenhuma resposta HTTP foi produzida; `status` diz o motivo:
@@ -39,6 +51,7 @@ $Response->status; // 'OK'
 | `0` | `'Response Header Fields Too Large'` | O head da resposta passou do teto de 64 KiB. |
 | `0` | `'Invalid Response'` | A status line, um campo de header, o `Content-Length` ou o `Transfer-Encoding` não são framing HTTP/1.x válido, ou mais de 64 respostas intermediárias (1xx) vieram antes da final (HTTP/1.1). |
 | `0` | `'Invalid Chunked Encoding'` | O framing chunked não é válido. |
+| `0` | `'Address Refused'` / `'Host Refused'` / `'Port Refused'` / `'Scheme Refused'` / `'Credentials Refused'` / `'Mixed Address Refused'` / `'Taint Refused'` / `'Redirect Refused'` / `'Insecure Redirect'` / `'Too Many Redirects'` | Recusa determinística de política (`$Response->refusal` guarda o case exato de `Guard\Reasons`; nunca retentada). |
 
 Uma status line sem reason phrase (`HTTP/1.1 200`) é válida: `code` é `200` e `status` é `''`. Um código de 600 a 999 é tratado como erro do servidor: a resposta é enquadrada normalmente e `code` mantém o valor que o upstream enviou.
 
@@ -158,6 +171,10 @@ Toda decodificação é transparente — `$Response->body` sempre contém o body
 
 Todo body é coletado leitura a leitura e seu head é lido uma única vez, então um body grande com `Content-Length` ou close-delimited custa mais ou menos o mesmo que um chunked. Um body com `Content-Length` ou close-delimited que nunca se completa — truncado, com timeout — ainda informa os bytes que chegaram em `Body->raw` e `Body->downloaded`, com `Body->waiting` mantido `true`.
 
+Em **HTTPS sobre HTTP/1.1**, uma resposta close-delimited (sem `Content-Length` e sem `Transfer-Encoding: chunked`) só é considerada completa quando o servidor encerra o TLS de forma limpa com um alerta `close_notify` (RFC 9112 §9.8). Se o servidor envia o corpo e fecha apenas a conexão TCP sem `close_notify`, a requisição falha com `code === 0` e `status === 'Connection Lost'` (os bytes já recebidos permanecem acessíveis em `$Response->Body->raw`).
+
+Tanto em **HTTP/1.1 quanto em HTTP/2**, receber mais de `HTTP_Client_CLI::INTERIM_LIMIT` (`64`) respostas intermediárias `1xx` antes da resposta final falha a perna com `code === 0` e `status === 'Invalid Response'`.
+
 ## Reset
 
 Reseta a resposta para seu estado padrão para reutilização:
@@ -167,6 +184,8 @@ $Response->reset();
 // protocol = 'HTTP/1.1'
 // code = 0
 // status = ''
+// refusal = null
+// address = ''
 // closeConnection = false
 // Headers e Body também são resetados.
 ```

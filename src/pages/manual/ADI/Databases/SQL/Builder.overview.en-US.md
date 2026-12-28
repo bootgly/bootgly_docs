@@ -226,7 +226,7 @@ call that sets one wins:
 
 | Mode | Set by | Compiles | Built from |
 | --- | --- | --- | --- |
-| `Modes::Select` (the default) | `select()`, `distinct()`, `count()`, `aggregate()` | `SELECT` | columns, joins, filters, `group()`, `having()`, `order()`, `limit()`, `skip()`, `lock()` |
+| `Modes::Select` (the default) | `select()`, `project()`, `distinct()`, `count()`, `aggregate()` | `SELECT` | columns, scalar subquery projections, joins, filters, `group()`, `having()`, `order()`, `limit()`, `skip()`, `lock()` |
 | `Modes::Insert` | `insert()`, `upsert()`, `reconcile()` | `INSERT` | `set()` values, the conflict handling of `upsert()` or `reconcile()`, `output()` |
 | `Modes::Update` | `update()` | `UPDATE` | `set()` values, filters, `output()` |
 | `Modes::Delete` | `delete()` | `DELETE` | filters, `output()` |
@@ -283,7 +283,7 @@ Thrown by `compile()`:
 | `SQL builder requires a table.` | No `table()` call — only a builder made with `new Builder` can lack one |
 | `SQL derived tables are only valid for SELECT.` | A derived table with `insert()`, `update()`, `delete()` or `upsert()` |
 | `SQL insert/update requires at least one set value.` | `insert()`, `upsert()` or `update()` without `set()` |
-| `SQL update/delete requires at least one filter.` | `update()` or `delete()` without `filter()`, `match()` or `nest()` |
+| `SQL update/delete requires at least one filter.` | `update()` or `delete()` without `exist()`, `filter()`, `match()` or `nest()` |
 | `SQL insert set columns must have the same value count.` | `set()` calls with different value counts, made before `upsert()` switched the builder to `INSERT`; after `insert()`, `set()` throws it at once |
 | `SQL insert/update/delete table cannot be an expression with bound values.` | `table()` with such an `Expression`, on a statement that writes |
 | `SQL update/delete does not take limit().` | A reading clause on an `update()` or a `delete()`; the message names it: `join()`, `group()`, `having()`, `order()`, `limit()`, `skip()` or `lock()` |
@@ -291,6 +291,7 @@ Thrown by `compile()`:
 | `SQL expression marks have no number: write ? instead of ?1.` | A numbered mark in an `Expression` with values |
 | `SQL dialect reads every bare ? as a placeholder: ?? cannot write one.` | `??` in an `Expression` with values, on MySQL or SQLite |
 | `SQL placeholders could not be rewritten.` | PHP's regular-expression engine failed while numbering the placeholders of an embedded statement or an `Expression` — not expected in practice |
+| `SQL subquery cannot carry follow-up statements.` | An embedded `Query` (in `table()`, `define()`, `project()`, `exist()` or `filter()`) carries non-empty `$Followers` |
 
 `compile($Dialect)` also re-runs every call through that dialect, so a call it refuses throws from
 `compile()` with the call's own message.
@@ -307,15 +308,20 @@ Thrown by the call:
 | `SQL aggregate cannot take *: use count() for COUNT(*).` | `aggregate()` | `*` as the column |
 | `SQL filter requires an operator: only an Expression can be a whole condition.` | `filter()`, `having()` | A column without an operator |
 | `SQL whole condition takes no value: bind it in the Expression.` | `filter()`, `having()` | A value with an `Expression` and no operator |
+| `SQL ANY filter requires an array value.` | `filter()`, `having()` | `Operators::Any` or `NotAny` with a non-array value; the message names the operator |
+| `SQL ANY filter accepts only scalar or null elements.` | `filter()`, `having()` | A nested array, object or resource inside an `Operators::Any` or `NotAny` list; the message names the operator |
+| `SQL NOT ANY filter cannot hold null: no row would ever match.` | `filter()`, `having()` | A `null` inside the array of `Operators::NotAny` |
 | `SQL BETWEEN filter requires exactly two values.` | `filter()`, `having()` | `Operators::Between` or `NotBetween` without an array of two values; the message names the operator |
 | `SQL IN filter requires a non-empty array value.` | `filter()`, `having()` | `Operators::In` or `NotIn` with neither a non-empty array nor a builder or compiled query; the message names the operator |
 | `SQL NOT IN filter cannot hold null: no row would ever match.` | `filter()`, `having()` | A `null` in the array of `Operators::NotIn` |
-| `SQL subquery requires Operators::In or Operators::NotIn.` | `filter()`, `having()` | A builder or a compiled query as the value of another operator |
+| `SQL subquery requires Operators::In, Operators::NotIn, Operators::Distinct or Operators::NotDistinct.` | `filter()`, `having()` | A builder or a compiled query as the value of another operator |
 | `SQL IN filter cannot hold a subquery in its list.` | `filter()`, `having()` | A builder or a compiled query inside an array; the message names the operator |
 | `SQL set value cannot be a subquery.` | `set()` | A builder or a compiled query as a value |
 | `SQL literal filters do not accept values.` | `filter()`, `having()` | A value with `Operators::IsNull`, `IsNotNull`, `IsTrue` or `IsFalse` |
-| `SQL nested filter requires at least one filter.` | `nest()`, `join()` | The closure added no `filter()`, `match()` or `nest()` |
-| `SQL group accepts only filter(), match() and nest(), not order().` | `nest()`, `join()` | The closure called anything else; the message names it |
+| `SQL nested filter requires at least one filter.` | `nest()`, `join()` | The closure added no `exist()`, `filter()`, `match()` or `nest()` |
+| `SQL group accepts only exist(), filter(), match() and nest(), not order().` | `nest()`, `join()` | The closure called anything else; the message names it |
+| `SQL dialect does not support DISTINCT ON.` | `distinct()` | Passing columns/expressions to `distinct()` on a MySQL or SQLite builder |
+| `SQL select already uses DISTINCT; cannot combine with DISTINCT ON.` | `distinct()` | Calling `distinct($Column)` after bare `distinct()` (or vice versa) |
 | `SQL dialect does not support FULL JOIN.` | `join()` | `Joins::Full` on a MySQL builder |
 | `SQL join cannot compare two columns with IN: use a closure.` | `join()` | An operator that does not compare two columns; the message names it |
 | `SQL join requires an operator and a right side, or a closure.` | `join()` | One column without the operator or the other column |
@@ -329,10 +335,14 @@ Thrown by the call:
 | `SQL dialect does not support upsert handling.` | `upsert()` | A dialect whose `check(Capabilities::Upsert)` is `false` — none of the three shipped ones |
 | `SQL upsert requires at least one conflict column.` | `upsert()` | No column |
 | `SQL dialect has no conflict target: pass null to answer any unique key.` | `reconcile()` | `$Targets` on a MySQL builder |
-| `SQL dialect requires a conflict target to update.` | `reconcile()` | Updates without `$Targets` on a PostgreSQL builder |
+| `SQL dialect requires a conflict target to update.` | `reconcile()` | Updates without `$Targets` or `$Constraint` on a PostgreSQL builder |
 | `SQL conflict target cannot be empty: pass null to answer any unique key.` | `reconcile()` | `[]` as `$Targets` |
+| `SQL conflict constraint cannot be combined with conflict targets or a target predicate.` | `reconcile()` | `$Constraint` combined with `$Targets` or `$Predicate` |
+| `SQL dialect does not support ON CONFLICT ON CONSTRAINT.` | `reconcile()` | `$Constraint` on a MySQL or SQLite builder |
 | `SQL conflict predicate requires a conflict target.` | `reconcile()` | `$Predicate` without `$Targets` |
 | `SQL conflict predicate cannot have bound values: write them in its text.` | `reconcile()` | A `$Predicate` with values |
+| `SQL dialect does not support DO UPDATE WHERE conditions.` | `reconcile()` | `$Condition` on a MySQL builder |
+| `SQL conflict update condition requires at least one column update.` | `reconcile()` | `$Condition` with an empty `$Updates` (`DO NOTHING`) |
 | `SQL insert already has upsert() handling.` | `reconcile()` | Both on one builder; `upsert()` after `reconcile()` throws the mirror of it |
 | `SQL dialect does not support row locks.` | `lock()` | A SQLite builder |
 | `SQL dialect does not support FOR NO KEY UPDATE.` | `lock()` | `Locks::NoKeyUpdate` or `Locks::KeyShare` on a MySQL builder; the message names it |
@@ -342,7 +352,7 @@ Thrown by the call:
 | `SQL object identifiers must render to non-empty strings.` | The call that receives the object | A `Stringable` whose string is `''` |
 | `SQL identifier cannot be a compiled query.` | The call that receives the name | A `Query` where a column or a table goes |
 | `SQL identifier cannot hold a NUL byte.` | The call that receives the name | A name or an `Expression` with a NUL byte |
-| `SQL name cannot be an expression with bound values.` | `set()`, `alias()`, `upsert()`, `reconcile()`, `define()`, `lock()` | An `Expression` with values where only a name fits |
+| `SQL name cannot be an expression with bound values.` | `set()`, `alias()`, `project()`, `upsert()`, `reconcile()`, `define()`, `lock()` | An `Expression` with values where only a name fits |
 | `SQL expression cannot be empty.` | `new Expression()` | An empty fragment |
 | `SQL expression values must be scalar, null or DateTimeInterface.` | `new Expression()` | A value no driver binds |
 | `SQL expression with bound values cannot be rendered as text.` | A cast to `string` | An `Expression` with values, outside the builder |
@@ -410,15 +420,13 @@ compiled query — or `null`.
 public private(set) bool $distinct = false
 ```
 
-Whether `distinct()` was called, so the statement starts with `SELECT DISTINCT`.
+Whether `distinct()` was called, so the statement starts with `SELECT DISTINCT` or `SELECT DISTINCT ON (...)`.
 
 ```php
 public private(set) array $columns = []
 ```
 
-The select list in call order, as quoted text: the columns of `select()` and the expressions
-`count()` and `aggregate()` wrote, with the alias given to them. `alias()` and table aliases are
-applied when the builder compiles.
+The select list in call order, as quoted text: the columns of `select()`, the scalar subquery slots of `project()`, and the expressions `count()` and `aggregate()` wrote, with the alias given to them. `alias()` and table aliases are applied when the builder compiles.
 
 ```php
 public private(set) array $joins = []
@@ -478,7 +486,7 @@ seed Runner reads it to move identity sequences on PostgreSQL.
 public Conjunction $and
 ```
 
-Returns a new `Bootgly\ADI\Databases\SQL\Builder\Conjunction` whose `filter()`, `nest()`,
+Returns a new `Bootgly\ADI\Databases\SQL\Builder\Conjunction` whose `exist()`, `filter()`, `nest()`,
 `match()` and `having()` add the next predicate joined with `AND`, and return the builder. Reading
 the property changes nothing.
 
@@ -574,12 +582,12 @@ the SQL it compiles to, is in
 
 | Enum | Cases used here |
 | --- | --- |
-| `Capabilities` | `Output`, `Upsert` |
+| `Capabilities` | `ConflictCondition`, `ConflictConstraint`, `DistinctOn`, `Output`, `Upsert` |
 | `Joins` | `Full` |
 | `Locks` | `KeyShare`, `NoKeyUpdate` |
 | `Modes` | `Delete`, `Insert`, `Select`, `Update` |
 | `Nulls` | `Last` |
-| `Operators` | `Between`, `Equal`, `In`, `IsFalse`, `IsNotNull`, `IsNull`, `IsTrue`, `NotBetween`, `NotIn` |
+| `Operators` | `Any`, `Between`, `Distinct`, `Equal`, `In`, `IsFalse`, `IsNotNull`, `IsNull`, `IsTrue`, `NotAny`, `NotBetween`, `NotDistinct`, `NotIn` |
 | `Orders` | `Asc`, `Desc` |
 
 Next: **[Reading rows](/manual/ADI/Databases/SQL/Builder/Reading/overview/)**,

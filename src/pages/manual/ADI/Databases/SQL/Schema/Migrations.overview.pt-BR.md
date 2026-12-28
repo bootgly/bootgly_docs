@@ -313,8 +313,9 @@ pega nenhum.
    `projects/<Name>/storage/locks/migrations/<name>.lock`, com uma `/` do nome do projeto escrita como `~`
    e um `.` como `%2E` — `Demo/HTTP_Server_CLI` trava `Demo~HTTP_Server_CLI.lock`. O runner cria
    a pasta, escreve o PID dele no arquivo e apaga o arquivo ao soltar; o arquivo `<lock>.guard`
-   ao lado continua lá, por design. Um arquivo de lock cujo PID não roda mais é retomado. Um
-   preso por um processo vivo — ou um sem a linha `pid=` — para a execução com
+   ao lado continua lá, por design. Um arquivo de lock cujo PID não roda mais — ou um arquivo
+   vazio de 0 byte deixado por uma escrita interrompida — é retomado automaticamente. Um preso por
+   um processo vivo — ou um não vazio sem a linha `pid=` — para a execução com
    `Migration lock is already active.`: apague-o à mão só quando nenhuma execução estiver em
    andamento.
 2. **Um advisory lock**, no PostgreSQL (`pg_try_advisory_lock`) e no MySQL (`GET_LOCK`); o

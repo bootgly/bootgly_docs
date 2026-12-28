@@ -90,7 +90,10 @@ The parameters are `[1, 'Ada']` on all three. How each engine treats the conflic
 | Placeholders | `$1`, `$2` | `?`, `?` | `?1`, `?2` |
 | [`output()`](/manual/ADI/Databases/SQL/Builder/Writing/overview/#returning-output) | `RETURNING` | rejected | rejected (the `sqlite3` extension would run it twice) |
 | [`upsert()`](/manual/ADI/Databases/SQL/Builder/Writing/overview/#upsert) | `ON CONFLICT` | `ON DUPLICATE KEY UPDATE` | `ON CONFLICT` |
-| [`reconcile()`](/manual/ADI/Databases/SQL/Builder/Writing/overview/#choose-what-an-upsert-updates) | `ON CONFLICT`, with a target to update | `ON DUPLICATE KEY UPDATE`, never with a target | `ON CONFLICT` |
+| [`reconcile()`](/manual/ADI/Databases/SQL/Builder/Writing/overview/#choose-what-an-upsert-updates) | `ON CONFLICT`, target or `ON CONSTRAINT`, optional `DO UPDATE ... WHERE` | `ON DUPLICATE KEY UPDATE`, never target, constraint or `WHERE` | `ON CONFLICT`, target and optional `DO UPDATE ... WHERE`, never `ON CONSTRAINT` |
+| [`distinct(...$Columns)`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#distinct-on-postgresql) | `SELECT DISTINCT ON (...)` | rejected | rejected |
+| [`Operators::Distinct`, `NotDistinct`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#filters) | `IS [NOT] DISTINCT FROM` | `NOT (a <=> b)` / `a <=> b` | `IS [NOT] DISTINCT FROM` (SQLite ≥ 3.39) |
+| [`Operators::Any`, `NotAny`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#filters) | `= ANY($n)` / `NOT (col = ANY($n))` (1 array param, even for `[]`) | `IN` / `NOT IN`, or `1 = 0` / `1 = 1` for `[]` | `IN` / `NOT IN`, or `1 = 0` / `1 = 1` for `[]` |
 | [`skip()` without `limit()`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#limit-and-offset) | `OFFSET $1` | `LIMIT ? OFFSET ?`, with `9223372036854775807` as the count | `LIMIT -1 OFFSET ?1` |
 | [`lock()`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#row-locks) | `FOR UPDATE`, `FOR NO KEY UPDATE`, `FOR SHARE`, `FOR KEY SHARE` | `FOR UPDATE`, `FOR SHARE` | rejected |
 | [`Joins::Full`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#joins) | `FULL JOIN` | rejected | `FULL JOIN` |
@@ -125,6 +128,9 @@ inside `compile($Dialect)` when a builder that used `output()` replays into one 
 | Capability | What it covers | PostgreSQL | MySQL | SQLite |
 | --- | --- | --- | --- | --- |
 | `Alias` | `having()` names a selected column by its alias | no | yes | no |
+| `ConflictCondition` | `reconcile(..., Condition:)` (`DO UPDATE SET ... WHERE`) | yes | no | yes |
+| `ConflictConstraint` | `reconcile(..., Constraint:)` (`ON CONFLICT ON CONSTRAINT`) | yes | no | no |
+| `DistinctOn` | `distinct(...$Columns)` (`SELECT DISTINCT ON (...)`) | yes | no | no |
 | `FullJoin` | `Joins::Full` | yes | no | yes |
 | `KeyLock` | `Locks::KeyShare`, `Locks::NoKeyUpdate` | yes | no | no |
 | `Lock` | `lock()` | yes | yes | no |
@@ -205,8 +211,8 @@ Run it through `query()` on a PostgreSQL facade: with the bios `Databases and en
 - **The hooks** — `Dialect` declares eight abstract methods — `quote()`, `mark()`, `rebase()`,
   `order()`, `slice()`, `upsert()`, `match()` and `output()` — plus `check()`, which reports every
   capability as supported until you override it. A `false` makes the call that needs the capability
-throw. The others have a body you may override too: `bind()`, `express()`, `lock()`, `paginate()` and
-`reconcile()`. A dialect that overrides `slice()` keeps it: the builder binds the row count and the
+throw. The others have a body you may override too: `bind()`, `contain()`, `differ()`, `express()`,
+`lock()`, `paginate()` and `reconcile()`. A dialect that overrides `slice()` keeps it: the builder binds the row count and the
 offset through `paginate()` only when `paginate()` is declared in the same class as `slice()` or
 below it. To have them bound, override `paginate()`. The protected helpers `segment()` and
   `resolve()` quote a dotted name and build an `ON CONFLICT` clause. Each one is in the
@@ -273,6 +279,21 @@ your own answers the ones it knows and leaves the others to `parent::check($Capa
 answers `false` by default refuses the call that needs it.
 
 ```php
+contain (string|Closure $column, array $values, array &$parameters, bool $not = false): string
+```
+Writes a membership predicate for `Operators::Any` / `Operators::NotAny`. The base expands non-empty
+lists to `IN` / `NOT IN` and folds `[]` to `1 = 0` / `1 = 1` (calling a `$column` closure only when
+rendered so bound left-hand expressions leak no parameters); `PostgreSQL` binds one array parameter
+as `= ANY($n)` / `NOT (... = ANY($n))`.
+
+```php
+differ (string $column, string $right, bool $not = false): string
+```
+Writes a null-safe comparison for `Operators::Distinct` / `Operators::NotDistinct`:
+`IS [NOT] DISTINCT FROM` in the base (`PostgreSQL`, `SQLite`), and `NOT (col <=> rhs)` /
+`col <=> rhs` on `MySQL`.
+
+```php
 bind (mixed $value, array &$parameters): string
 ```
 Appends one value to `$parameters` and returns its placeholder.
@@ -297,11 +318,20 @@ it. A `null` offset is
 one nobody asked for; with no row count either, the builder writes no clause and does not call it. The base returns what `slice()` does.
 
 ```php
-reconcile (array $assignments, array $targets, array $updates, null|string $predicate, array &$parameters): string
+reconcile (
+   array $assignments,
+   array $targets,
+   array $updates,
+   null|string $predicate,
+   array &$parameters,
+   null|string $constraint = null,
+   null|array $condition = null
+): string
 ```
 Writes the conflict clause of `reconcile()`. `$updates` maps each quoted column to `null`, for the
 incoming value, or to an expression as `['SQL' => …, 'values' => […]]`. `$predicate` is the text
-of a partial index's predicate.
+of a partial index's predicate, `$constraint` a quoted unique constraint name (`ON CONSTRAINT`), and
+`$condition` an optional `['SQL' => …, 'values' => […]]` for `DO UPDATE SET ... WHERE`.
 
 ```php
 public bool $paginated { get; }
@@ -390,13 +420,13 @@ compiles to, where that SQL is fixed:
 | Enum | Cases |
 |------|-------|
 | `Aggregates` | `Average` (`AVG`), `Count` (`COUNT`, since 1.0.3), `Maximum` (`MAX`), `Minimum` (`MIN`), `Sum` (`SUM`) |
-| `Capabilities` | `FullJoin`, `KeyLock`, `Lock`, `Output`, `Target`, `Untargeted`, `Upsert` — see [Capabilities](#capabilities) |
+| `Capabilities` | `Alias`, `ConflictCondition`, `ConflictConstraint`, `DistinctOn`, `FullJoin`, `KeyLock`, `Lock`, `Output`, `Target`, `Untargeted`, `Upsert` — see [Capabilities](#capabilities) |
 | `Joins` | `Full` (`FULL JOIN`), `Inner` (`JOIN`), `Left` (`LEFT JOIN`), `Right` (`RIGHT JOIN`) |
 | `Junctions` | `And` (`AND`), `Or` (`OR`) |
 | `Locks` | `KeyShare` (`FOR KEY SHARE`), `NoKeyUpdate` (`FOR NO KEY UPDATE`), `Share` (`FOR SHARE`), `Update` (`FOR UPDATE`) |
 | `Matches` | `Contains`, `ContainsInsensitive`, `EndsWith`, `EndsWithInsensitive`, `Insensitive`, `Like`, `StartsWith`, `StartsWithInsensitive`, `Text` — each dialect writes its own, see [Differences that matter](#differences-that-matter) |
 | `Modes` | `Delete`, `Insert`, `Select`, `Update` |
 | `Nulls` | `First` (`NULLS FIRST`), `Last` (`NULLS LAST`) — MySQL writes an `IS NULL` sort instead |
-| `Operators` | `Between` (`BETWEEN … AND …`), `Equal` (`=`), `Greater` (`>`), `GreaterOrEqual` (`>=`), `In` (`IN (…)`), `IsFalse` (`IS FALSE`), `IsNotNull` (`IS NOT NULL`), `IsNull` (`IS NULL`), `IsTrue` (`IS TRUE`), `Less` (`<`), `LessOrEqual` (`<=`), `NotBetween` (`NOT BETWEEN … AND …`), `NotIn` (`NOT IN (…)`), `Unequal` (`<>`) |
+| `Operators` | `Any` (`ANY`), `Between` (`BETWEEN … AND …`), `Distinct` (`IS DISTINCT FROM` / `NOT (<=>)`), `Equal` (`=`), `Greater` (`>`), `GreaterOrEqual` (`>=`), `In` (`IN (…)`), `IsFalse` (`IS FALSE`), `IsNotNull` (`IS NOT NULL`), `IsNull` (`IS NULL`), `IsTrue` (`IS TRUE`), `Less` (`<`), `LessOrEqual` (`<=`), `NotAny` (`NOT ANY`), `NotBetween` (`NOT BETWEEN … AND …`), `NotDistinct` (`IS NOT DISTINCT FROM` / `<=>`), `NotIn` (`NOT IN (…)`), `Unequal` (`<>`) |
 | `Orders` | `Asc` (`ASC`), `Desc` (`DESC`) |
 | `Waits` | `Never` (`NOWAIT`), `Skip` (`SKIP LOCKED`) |

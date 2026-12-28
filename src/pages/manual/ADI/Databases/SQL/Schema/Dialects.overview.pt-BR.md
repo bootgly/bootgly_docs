@@ -111,9 +111,9 @@ estrangeiras junto com a tabela.
 | `SmallInteger` | `SMALLINT` | `SMALLINT` | `INTEGER` |
 | `String` | `VARCHAR(n)` | `VARCHAR(n)` | `TEXT` |
 | `Text` | `TEXT` | `LONGTEXT` | `TEXT` |
-| `Time` | `TIME` | `TIME` | `TEXT` |
-| `Timestamp` | `TIMESTAMP` | `TIMESTAMP` (ou `DATETIME` com `datetime: true`) | `TEXT` |
-| `Timestamptz` | `TIMESTAMPTZ` | `TIMESTAMP` | `TEXT` |
+| `Time` | `TIME` / `TIME(n)` | `TIME` / `TIME(n)` | `TEXT` (valida `size(0..6)`) |
+| `Timestamp` | `TIMESTAMP` / `TIMESTAMP(n)` | `TIMESTAMP` / `TIMESTAMP(n)` (ou `DATETIME` / `DATETIME(n)` com `datetime: true`) | `TEXT` (valida `size(0..6)`) |
+| `Timestamptz` | `TIMESTAMPTZ` / `TIMESTAMPTZ(n)` | `TIMESTAMP` / `TIMESTAMP(n)` | `TEXT` (valida `size(0..6)`) |
 | `Uuid` | `UUID` | `CHAR(36)` | `TEXT` |
 
 - **`String`** tira o seu `n` do `limit()`, `255` sem ele. O SQLite ignora o tamanho: um valor
@@ -140,6 +140,16 @@ estrangeiras junto com a tabela.
 - **`Json` e `JsonB`** continuam distintos no PostgreSQL; as outras engines mapeiam os dois para o
   seu tipo JSON.
 - Uma coluna adicionada sem tipo é `Types::Text`.
+
+### Frações de segundo em colunas temporais :version="v1.6.0";
+
+Chamar `->size(0)` até `->size(6)` (com escala `0`) em `Types::Time`, `Types::Timestamp` ou
+`Types::Timestamptz` emite `TIME(n)`, `TIMESTAMP(n)` (ou `DATETIME(n)` no MySQL com
+`datetime: true`) e `TIMESTAMPTZ(n)` no PostgreSQL (`TIMESTAMP(n)` no MySQL) tanto em `create()`
+quanto em `alter()`/`change()`. O SQLite valida os mesmos limites `0`–`6` e `scale === 0` e compila
+para `TEXT`. Omitir `->size()` mantém o tipo SQL sem precisão inalterado (`TIME`,
+`TIMESTAMP`/`DATETIME`, `TIMESTAMPTZ`); precisão fora de `0`–`6` ou escala diferente de `0` lança
+`InvalidArgumentException`.
 
 ## Timestamps além de 2038 no MySQL
 

@@ -90,7 +90,7 @@ $Request->Header->build(); // "Content-Type: application/json\r\nAccept: text/ht
 | `remove` | `remove(string $name): void` | Remove a header. |
 | `build` | `build(): string` | Build the raw header string from fields. |
 
-Header names and values are validated against HTTP grammar (RFC 9110). Invalid names or values containing CR/LF (CRLF injection) will throw `InvalidArgumentException`.
+Header names and values are validated against HTTP grammar (RFC 9110). Invalid names or values containing CR, LF, NUL, or any C0/DEL control character (`0x00–0x1F`, `0x7F`) other than horizontal tab (`HTAB`, `0x09`) throw `InvalidArgumentException`.
 
 ## Body
 

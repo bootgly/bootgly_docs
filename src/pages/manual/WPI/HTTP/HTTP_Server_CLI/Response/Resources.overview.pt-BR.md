@@ -1143,7 +1143,7 @@ com definição é reconstruído a cada deferral e nunca atravessa contextos.
 ## Métodos do HTTP
 
 ```php
-__construct (string $host, null|int $port = null, null|array $secure = null, null|array $pool = null, int|float $timeout = 30, int|float $connectTimeout = 30, int $maxRedirects = 10, int $maxRetries = 0, null|bool $enableHTTP2 = null, null|int $maxResponseBytes = null, int|float $idleTimeout = 0)
+__construct (string $host, null|int $port = null, null|array $secure = null, null|array $pool = null, int|float $timeout = 30, int|float $connectTimeout = 30, int $maxRedirects = 10, int $maxRetries = 0, null|bool $enableHTTP2 = null, null|int $maxResponseBytes = null, int|float $idleTimeout = 0, null|Guard $Guard = null)
 ```
 
 Constrói o resource e o `HTTP_Client_CLI` novo que ele embarca no reactor do worker. `$host` é o
@@ -1155,7 +1155,7 @@ sozinho limita o lookup do nome, a discagem **e** o handshake TLS (`0` = sem tim
 seguimento de redirects, que fica dentro da origem do upstream (`0` = desabilitado); `$maxRetries` limita as retentativas em falha de
 conexão/timeout (`0` = desabilitado); `$enableHTTP2` escolhe a negociação HTTP/2 (`null` = ALPN
 quando secure; `true` = também h2c; `false` = nunca); `$maxResponseBytes` limita os bytes raw de
-cada resposta do upstream (`null` = o default do client, 16 MiB; `0` = ilimitado); e `$idleTimeout` limita o silêncio do peer em segundos (`0` = desabilitado). Lança `RuntimeException` quando construído
+cada resposta do upstream (`null` = o default do client, 16 MiB; `0` = ilimitado); `$idleTimeout` limita o silêncio do peer em segundos (`0` = desabilitado); e `$Guard` anexa uma política opcional `HTTP_Client_CLI\Guard` de SSRF de saída e veto por salto ao client embarcado (mantendo `pin()` ativo a menos que `$Client->Redirection` seja substituído). Lança `RuntimeException` quando construído
 fora do reactor do servidor HTTP.
 
 ```php

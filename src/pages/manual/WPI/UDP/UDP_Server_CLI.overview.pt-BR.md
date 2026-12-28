@@ -417,6 +417,12 @@ encerrar o worker. Desde a 1.0.12.
   [Select](/manual/WPI/Events/Select/overview/)).
 - No modo `Interactive`, um worker recriado enquanto o servidor está pausado começa pausado e volta no
   próximo resume.
+- Desde a v1.6.0, um reload (`SIGUSR2` / `reload`) executa uma checagem de preflight isolada e
+  somente-leitura até `start()` antes de parar os workers — validando sintaxe, configuração,
+  registro de handler, resolução de host e escrita da pasta de estado sem abrir a porta de serviço
+  nem rodar callbacks `register_shutdown_function()` da aplicação (limitado por
+  `UDP_Server_CLI::$preflightTimeout`, padrão `10` segundos; veja [Reload](/guide/reload/overview/)).
+  Se o preflight falhar, o reload é abortado e os workers em execução seguem atendendo.
 - Um sinal de parada (`SIGTERM`, `SIGINT`, `SIGQUIT`, `SIGHUP`) que chega durante um reload para o
   servidor, em vez de se perder no master reexecutado.
 - Como PID 1 — um container cujo entrypoint roda o servidor sem um init — o master também colhe os
@@ -468,6 +474,14 @@ return new Project(
 ## Referência
 
 ### `UDP_Server_CLI`
+
+```php
+public static int $preflightTimeout = 10;
+```
+
+Tempo máximo em segundos que o master aguarda o processo filho de preflight do reload chegar a
+`start()` (limitado entre `1` e `86400` segundos). Citado no registro `Reload aborted` quando o prazo
+expira. Desde a v1.6.0.
 
 ```php
 public function __construct (

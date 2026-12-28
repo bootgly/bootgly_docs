@@ -230,7 +230,7 @@ DELETE FROM "users" WHERE "id" = $1
 $Database->await($Database->query($Delete))->Result->affected; // 1
 ```
 
-`update()` e `delete()` exigem pelo menos um `filter()`, `match()` ou `nest()` — `having()` não
+`update()` e `delete()` exigem pelo menos um `exist()`, `filter()`, `match()` ou `nest()` — `having()` não
 conta. Sem um, o `compile()` lança `InvalidArgumentException` com
 `SQL update/delete requires at least one filter.`, e o `query()` também, já que ele compila o
 builder antes de qualquer envio (veja
@@ -363,7 +363,7 @@ O que o segundo argumento pode ser depende da engine:
 | `$Targets` | PostgreSQL | MySQL | SQLite |
 | --- | --- | --- | --- |
 | As colunas de uma chave única | sim | lança: o upsert dele responde a qualquer chave única | sim |
-| `null`, com algo a atualizar | lança: `ON CONFLICT DO UPDATE` precisa de um alvo | sim | sim, a partir da versão 3.35.0 |
+| `null`, com algo a atualizar | lança salvo se `$Constraint` for informado: `ON CONFLICT DO UPDATE` precisa de alvo ou constraint | sim | sim, a partir da versão 3.35.0 |
 | `null`, com uma lista vazia | sim | sim | sim |
 
 Então no MySQL você diz isso: `reconcile([Columns::Active])` atualiza a linha dona de *qualquer uma*
@@ -372,6 +372,35 @@ argumento: `reconcile([Columns::Name], [Columns::Email], new Expression('active'
 `ON CONFLICT ("email") WHERE active DO UPDATE SET …`. Escreva os valores dele no texto: a engine acha o
 índice comparando os predicados, e um parâmetro não casa com nenhum, então uma `Expression` com valores
 lança.
+
+No PostgreSQL (`Capabilities::ConflictConstraint`), passe `Constraint:` para mirar uma constraint
+única nomeada em vez de listar colunas (mutuamente exclusivo com `$Targets` e `$Predicate`, válido
+tanto para `DO UPDATE SET` quanto para `DO NOTHING`):
+
+```php
+use Bootgly\ADI\Databases\SQL\Builder\Identifier;
+
+$Database
+   ->table(Tables::Users)
+   ->insert()
+   ->set(Columns::Name, 'Ada')
+   ->set(Columns::Email, 'ada@example.com')
+   ->reconcile(
+      [Columns::Name],
+      Constraint: new Identifier('uq_users_email'),
+      Condition: new Expression('users.active = ?', [true])
+   );
+```
+
+PostgreSQL:
+
+```sql
+INSERT INTO "users" ("name", "email") VALUES ($1, $2) ON CONFLICT ON CONSTRAINT "uq_users_email" DO UPDATE SET "name" = EXCLUDED."name" WHERE users.active = $3
+```
+
+`Condition:` adiciona uma cláusula `WHERE` ao final do `DO UPDATE SET` no PostgreSQL e no SQLite
+(`Capabilities::ConflictCondition`; recusado no MySQL e quando `$Updates` está vazio). Os
+parâmetros vinculados dele são adicionados na ordem do SQL logo após os bindings do `SET`.
 
 Um builder aceita `upsert()` ou `reconcile()`, não os dois.
 
@@ -442,15 +471,26 @@ Lança `SQL dialect does not support upsert handling.` quando o dialeto não tem
 `Capabilities::Upsert`, e `SQL upsert requires at least one conflict column.` sem colunas.
 
 ```php
-reconcile (array $Updates, null|array $Targets = null, null|Expression $Predicate = null): static
+reconcile (
+   array $Updates,
+   null|array $Targets = null,
+   null|Expression $Predicate = null,
+   null|BackedEnum|Stringable $Constraint = null,
+   null|Expression $Condition = null
+): static
 ```
 Muda para o modo INSERT e atualiza, em um conflito, só o que `$Updates` lista: uma coluna recebe o
 valor que chega, e um par `'coluna' => Expression` o da expressão. Uma lista vazia não atualiza nada.
 `$Targets` são as colunas da chave única a que ele responde, ou `null` para qualquer chave única;
-`$Predicate` é o predicado de um índice único parcial. Substitui um `reconcile()` anterior. Lança
-`InvalidArgumentException` para um alvo que o dialeto não sabe nomear ou de que não pode prescindir
-(`Capabilities::Target`, `Capabilities::Untargeted`), uma coluna listada duas vezes, uma `Expression`
-sem a coluna dela, ou um builder que já tem `upsert()`.
+`$Predicate` é o predicado de um índice único parcial. `$Constraint` mira uma constraint única
+nomeada (`ON CONFLICT ON CONSTRAINT`, somente PostgreSQL — `Capabilities::ConflictConstraint`,
+mutuamente exclusivo com `$Targets` e `$Predicate`, suportado em `DO UPDATE` e `DO NOTHING`).
+`$Condition` adiciona um `WHERE` ao final de `DO UPDATE SET` no PostgreSQL e no SQLite
+(`Capabilities::ConflictCondition`, aceita valores vinculados, recusado quando `$Updates` está
+vazio). Substitui um `reconcile()` anterior. Lança `InvalidArgumentException` quando falta uma
+capability do dialeto (`Capabilities::Target`, `Capabilities::Untargeted`,
+`Capabilities::ConflictConstraint`, `Capabilities::ConflictCondition`), há argumentos conflitantes,
+uma coluna listada duas vezes, uma `Expression` sem a coluna dela, ou um builder que já tem `upsert()`.
 
 ```php
 set (BackedEnum|Stringable $Column, mixed $value, mixed ...$values): static
@@ -477,5 +517,5 @@ SQL para o qual ele compila, está em
 
 | Enum | Cases usados aqui |
 | --- | --- |
-| `Capabilities` | `Output`, `Target`, `Untargeted`, `Upsert` |
+| `Capabilities` | `ConflictCondition`, `ConflictConstraint`, `Output`, `Target`, `Untargeted`, `Upsert` |
 | `Operators` | `Equal`, `In` |

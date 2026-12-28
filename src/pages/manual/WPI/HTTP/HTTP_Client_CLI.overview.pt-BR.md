@@ -24,6 +24,7 @@ O HTTP Client CLI é o cliente HTTP nativo do Bootgly PHP Framework. Ele é cons
 | **Event-Driven** | Modo async via hooks `on()` com rastreamento de requisição por socket |
 | **SSL/TLS** | Suporte completo a HTTPS |
 | **Redirects** | Seguidos até um limite configurável, sob uma política de destino por salto |
+| **Guard SSRF de Saída** | Pinning de IP em lookup DNS único, validação pré/pós-DNS de escopos (`Guard`), `$Veto` por salto, taint público → privado e `Response::$refusal` / `$address` tipados |
 | **Timeouts** | Timeout de conexão e de resposta |
 | **Retries** | Backoff exponencial com jitter, retry HTTP opt-in honrando `Retry-After` |
 | **Multi-Worker** | Geração de carga baseada em fork para benchmarking |
@@ -124,6 +125,7 @@ Passar duas instâncias da mesma classe de Configs em uma mesma chamada de `conf
 |---|---|---|---|
 | `maxRedirects` | `int` | `10` | Máximo de redirects a seguir; passado dele a requisição falha com `'Too Many Redirects'` (0 = desabilitado). |
 | `Redirection` | `null\|Closure` | `null` | Política de destino consultada em cada salto de redirect (veja Tratamento de Redirects). |
+| `Guard` | `null\|Guard` | `null` | Guard de SSRF de saída e veto por salto de redirect (veja Guard SSRF de Saída). |
 | `crossOriginHeaders` | `array` | `['accept', 'accept-encoding', 'accept-language', 'user-agent']` | Headers da requisição que um redirect leva para outra origem. |
 | `allowInsecureRedirect` | `bool` | `false` | Seguir um redirect que rebaixa de `https` para `http`. |
 | `connectTimeout` | `int\|float` | `30` | Timeout de conexão em segundos, por tentativa de discagem — o lookup do nome, o connect a cada um dos seus endereços e o handshake TLS juntos. Em um reactor adotado, eles fazem park em vez de bloquear o loop do host (0 = sem timeout). |
@@ -391,7 +393,67 @@ $Client->pin();
 
 A política roda no event loop do cliente: mantenha-a como uma decisão rápida, nunca bloqueie nem
 chame o cliente dentro dela. Ela julga o host como o `Location` o nomeia, antes do DNS — um nome
-ainda pode resolver para um endereço privado.
+ainda pode resolver para um endereço privado. Para restringir escopos de IP resolvidos, evitar DNS
+rebinding e inspecionar endereços resolvidos em cada salto, anexe um [`Guard`](#guard-ssrf-de-saída-e-veto-por-salto-de-redirect).
+
+### Guard SSRF de saída e veto por salto de redirect :version="v1.6.0";
+
+Anexe uma instância de `Bootgly\WPI\Nodes\HTTP_Client_CLI\Guard` em `$Client->Guard` sempre que
+requisições de saída atingirem hosts não confiáveis, webhooks ou URLs fornecidas por usuários:
+
+```php
+use Bootgly\ABI\IO\Resolver\Scopes;
+use Bootgly\WPI\Nodes\HTTP_Client_CLI;
+use Bootgly\WPI\Nodes\HTTP_Client_CLI\Configs;
+use Bootgly\WPI\Nodes\HTTP_Client_CLI\Guard;
+use Bootgly\WPI\Nodes\HTTP_Client_CLI\Guard\Hop;
+use Bootgly\WPI\Nodes\HTTP_Client_CLI\Guard\Reasons;
+
+
+$Client = new HTTP_Client_CLI;
+$Client->configure(
+   new Configs(host: 'webhooks.example.com', port: 443, secure: [])
+);
+
+$Client->Guard = new Guard(
+   ports: [443],
+   scopes: [Scopes::Public],
+   secureOnly: true,
+   taint: true,
+   mixed: false,
+   Veto: static fn (Hop $Hop): bool => $Hop->hop <= 3 && $Hop->public
+);
+
+$Response = $Client->request(method: 'POST', URI: '/deliver', body: ['event' => 'order.paid']);
+
+if ($Response->code === 0 && $Response->refusal !== null) {
+   // Recusa determinística de política (nunca retentada por maxRetries):
+   // $Response->refusal é um case de Guard\Reasons (Address, Host, Port, Taint, ...)
+   echo "Recusado pela política ({$Response->refusal->value}): {$Response->status}\n";
+}
+else if ($Response->code === 0) {
+   // Erro transitório de rede / DNS / TLS — seguro para retentar em filas de jobs
+   echo "Erro transitório de transporte: {$Response->status}\n";
+}
+else {
+   // IP remoto conectado (canônico, sem porta nem colchetes)
+   echo "Entregue para {$Response->address} com HTTP {$Response->code}\n";
+}
+```
+
+Como o `Guard` impõe a fronteira de saída em cada salto (sync, `batch()`/`drain()`, streaming `Request\Events`, HTTP/1.1, HTTP/2 e `Response\Resources\HTTP` embarcado):
+
+- **Triagem pré-DNS** — executa antes de qualquer consulta DNS ou abertura de socket tanto na requisição inicial quanto em cada `Location` de redirect:
+  - Credenciais na autoridade (`user:pass@`) são recusadas com `Reasons::Credentials`.
+  - Alvos não-HTTPS são recusados com `Reasons::Scheme` quando `secureOnly: true`.
+  - Formas obscuras ou não canônicas de IPv4 (`2130706433`, `0177.0.0.1`, `0x7f.1`, `127.1`, ponto final) e hosts malformados são **sempre** recusados com `Reasons::Host`, mesmo quando `Scopes::Loopback` é permitido.
+  - Nomes internos (`localhost` / `*.localhost` salvo se `Scopes::Loopback` estiver em `$scopes`; `*.local`, `*.internal` e nomes de rótulo único salvo se `Scopes::Private` estiver em `$scopes`) são recusados com `Reasons::Host`. Literais IP canônicos (`127.0.0.1`, `::1`, `[::1]`) ignoram as regras de hostname e seguem direto para `Resolver::classify()`.
+  - Portas de destino fora de `$ports` são recusadas com `Reasons::Port`. O padrão de `$ports` é `[443]` quando `secureOnly: true`, senão `[80, 443]`; passe `[]` para aceitar qualquer porta válida `1..65535`.
+- **Pinning de IP com resolução DNS única** — quando `$Client->Guard` está definido, toda discagem (inclusive literais IP, sem mutar `$Client->resolveLiterals`) resolve **estritamente uma vez** via `$Client->Resolution` (por padrão `DNS_Client_CLI::resolve()`). O cliente disca diretamente o(s) IP(s) aprovados mantendo `Host` / `:authority` e o `peer_name` TLS (SNI) no hostname original.
+- **Validação pós-DNS de IP e proteção contra RRset misto** — todo IP resolvido é classificado via `Bootgly\ABI\IO\Resolver::classify()` (cobrindo IPv4-mapped IPv6 e NAT64 `64:ff9b::/96`). Sob o padrão `mixed: false`, qualquer resposta DNS que misture endereços `Scopes::Public` e não públicos — ou contenha qualquer escopo proibido junto a um permitido — é recusada em fail-closed com `Reasons::Mixed`. Defina `mixed: true` para filtrar apenas os endereços permitidos (recusando com `Reasons::Address` se nenhum restar).
+- **Taint de redirect público → não público (`taint: true`)** — assim que qualquer salto na cadeia responde a partir de um IP `Scopes::Public`, qualquer salto de redirect seguinte que resolva para um IP não público é recusado com `Reasons::Taint` mesmo quando `$scopes` também inclui `Scopes::Private` ou `Scopes::Loopback`. O taint é rastreado por requisição, sem vazar entre chamadas independentes no mesmo cliente.
+- **Callback `$Veto` por salto** — `Closure(Hop $Hop): bool` roda após a validação de IP e antes do connect TCP (e na reutilização de conexão do pool / redirects keep-alive na mesma origem usando o IP conectado sem re-resolver DNS). Retornar qualquer coisa diferente de `true` estrito, ou lançar exceção, recusa o salto com `Reasons::Redirect`. Se `$Client->Guard` e `$Client->Redirection` (como `pin()`) estiverem ambos definidos, ambos precisam aprovar o salto.
+- **Recusas tipadas vs erros transitórios** — recusas determinísticas de política definem `$Response->code = 0` e `$Response->refusal` (`Guard\Reasons`) e **nunca** são retentadas por `maxRetries`. Recusas padrão de redirect também populam `$Response->refusal` mesmo quando `$Client->Guard` é `null` (`Hops`, `Downgrade`, `Credentials`, `Redirect`), enquanto `maxRedirects = 0` continua devolvendo o `3xx` bruto com `$Response->refusal === null`. Erros transitórios de DNS (`NXDOMAIN`, `SERVFAIL`, timeout de lookup) e falhas de TCP/TLS mantêm `$Response->refusal === null`.
 
 ### O que uma perna de redirect carrega
 
@@ -497,7 +559,7 @@ Um único `connectTimeout` cobre a discagem inteira, lookup incluído: ele é to
 
 Num worker, dentro de `defer()`, o lookup faz park como o resto da discagem (veja [O que faz park](#o-que-faz-park)). Em qualquer outro lugar o lookup pergunta ao resolvedor do sistema — a resposta que a própria discagem do PHP teria — e bloqueia, como a discagem sempre fez. Fora de um worker, um nome que o resolvedor do sistema não resolveu é perguntado de novo na próxima discagem; num worker a falha dele é guardada por 5 segundos, para que um nome que não resolve não bloqueie toda requisição.
 
-O lookup é a closure `$Resolution` do cliente, herdada de [`TCP_Client_CLI`](/manual/WPI/TCP/TCP_Client_CLI/overview/#discando-um-nome), onde o seu contrato de 5 argumentos (incluindo a porta `$port` de destino) é descrito. Definir `$Client->resolveLiterals = true` inclui também literais IP configurados pelo chamador em `$Resolution`. Cada salto de redirect entre origens fornecido pelo servidor sempre passa por `$Resolution` — incluindo redirects para literais IP ou portas não permitidas — mesmo quando `$resolveLiterals` é `false`, para que um cabeçalho `Location` remoto não consiga contornar `$Resolution` apontando para um IP literal (retornar à origem configurada restaura `$resolveLiterals`). Definir `$Resolution` como `null` disca o nome do jeito do PHP: um lookup bloqueante, e só o primeiro endereço.
+O lookup é a closure `$Resolution` do cliente, herdada de [`TCP_Client_CLI`](/manual/WPI/TCP/TCP_Client_CLI/overview/#discando-um-nome), onde o seu contrato de 5 argumentos (incluindo a porta `$port` de destino) é descrito. Definir `$Client->resolveLiterals = true` inclui também literais IP configurados pelo chamador em `$Resolution`. Cada salto de redirect entre origens fornecido pelo servidor sempre passa por `$Resolution` — incluindo redirects para literais IP ou portas não permitidas — mesmo quando `$resolveLiterals` é `false`, para que um cabeçalho `Location` remoto não consiga contornar `$Resolution` apontando para um IP literal (retornar à origem configurada restaura `$resolveLiterals`). Definir `$Resolution` como `null` disca o nome do jeito do PHP: um lookup bloqueante, e só o primeiro endereço (quando `$Guard` é `null`; quando `$Guard` está definido, `$Resolution = null` recorre a `DNS_Client_CLI::resolve()` para que o pinning de IP não possa ser contornado).
 
 ## Timeouts
 
@@ -566,7 +628,7 @@ Regras de retry:
 - **Backoff**: `retryDelay` dobra a cada tentativa, limitado por `retryMaxDelay`, mais um jitter proporcional de até `retryJitter` × delay.
 - **Orçamento da campanha**: `retryTimeout` (padrão `60.0`; `0` = ilimitado) é um orçamento wall-clock por requisição — um retry cuja espera excederia o orçamento é vetado e a requisição permanece falhada.
 - **Retries por falha de rede** (conexão recusada/reset, timeout) aplicam-se apenas a métodos idempotentes: GET, HEAD, PUT, DELETE, OPTIONS, TRACE. Métodos não-idempotentes (POST, PATCH) só são retentados quando a requisição comprovadamente nunca foi enviada.
-- **Falhas determinísticas nunca são retentadas**: `'Cancelled'`, `'Response Too Large'`, `'Control Flood'`, `'Response Header Fields Too Large'`, `'Invalid Response'`, `'Invalid Chunked Encoding'`, `'Request Header Fields Too Large'`, `'Insecure Redirect'`, `'Redirect Failed'`, `'Redirect Refused'` e `'Too Many Redirects'` — a mesma resposta voltaria. `'Truncated Response'`, `'Connection Lost'` e `'Timeout'` são falhas de rede e seguem as regras acima. Nada é retentado depois que um chunk foi entregue ao `Request\Events::Receive` ou depois que um body de requisição em stream (`Generator` ou `Request\Events::Send`) começou a produzir bytes.
+- **Falhas determinísticas nunca são retentadas**: qualquer recusa de política (`$Response->refusal !== null`), além de `'Cancelled'`, `'Response Too Large'`, `'Control Flood'`, `'Response Header Fields Too Large'`, `'Invalid Response'`, `'Invalid Chunked Encoding'`, `'Request Header Fields Too Large'`, `'Insecure Redirect'`, `'Redirect Failed'`, `'Redirect Refused'` e `'Too Many Redirects'` — a mesma resposta voltaria. `'Truncated Response'`, `'Connection Lost'` e `'Timeout'` são falhas de rede (com `$Response->refusal === null`) e seguem as regras acima. Nada é retentado depois que um chunk foi entregue ao `Request\Events::Receive` ou depois que um body de requisição em stream (`Generator` ou `Request\Events::Send`) começou a produzir bytes.
 - **Retries em nível HTTP** (`retryOn`) são solicitados pelo servidor e aplicam-se a **qualquer** método. `Retry-After` é honrado nas formas delta-seconds e HTTP-date, limitado a 300 segundos (`MAX_RETRY_AFTER`); ele pode estender a espera de backoff computada, nunca encurtá-la.
 - `retryOn` exige `maxRetries > 0` — o mesmo orçamento limita os dois tipos de retry.
 - O backoff é **agendado no event loop** — esperar pela próxima tentativa nunca bloqueia o processo.
@@ -647,6 +709,8 @@ $Upload = $Client->request(
 ```
 
 Para trocas **ping-pong** full-duplex onde os chunks de saída dependem das respostas de entrada, registre `Request\Events::Send` (`Closure(int $budget): null|string`) junto com `Request\Events::Receive` (pareando pela mesma `$key` ou one-shot; passar um `$body` não-nulo junto com `Request\Events::Send` lança `InvalidArgumentException`). No HTTP/1.1, uploads em stream usam `Transfer-Encoding: chunked` automaticamente, a menos que você forneça um `Content-Length` explícito correspondente ao total de bytes emitidos; no HTTP/2, os chunks viram frames `DATA` respeitando o controle de fluxo do peer.
+
+Se um servidor enviar uma resposta final `2xx` antecipada enquanto o corpo da requisição (`string`, `Generator` ou `Request\Events::Send`, em HTTP/1.1 ou HTTP/2) ainda está sendo enviado e parar de ler o restante do payload, o cliente aguarda o término do envio em vez de entregar um `2xx` prematuro sobre um upload truncado. Quando o envio trava além de `$timeout`, a chamada falha em fail-closed com `code === 0` e `status === 'Timeout'` (com `$maxRetries > 0`, uploads bufferizados idempotentes como `PUT` seguem as regras de retry por falha de rede, enquanto uma fonte em stream `Generator` ou `Request\Events::Send` que já começou a produzir bytes nunca é retentada).
 
 `Request\Events::Send` tem três valores de retorno distintos:
 
@@ -1108,7 +1172,13 @@ Máximo de redirects a seguir por requisição. Passado dele, a requisição fal
 public null|Closure $Redirection = null;
 ```
 
-Política de destino para redirects: `Closure(string $host, int $port, bool $secure): bool`, consultada em cada salto — inclusive na mesma origem — com o host do alvo (em minúsculas; um literal IPv6 sem colchetes, sem ponto final). Qualquer coisa diferente de `true`, ou uma exceção, faz a requisição falhar com código `0` e status `'Redirect Refused'`. `null` segue qualquer alvo http(s).
+Política de destino para redirects: `Closure(string $host, int $port, bool $secure): bool`, consultada em cada salto — inclusive na mesma origem — com o host do alvo (em minúsculas; um literal IPv6 sem colchetes, sem ponto final). Qualquer coisa diferente de `true`, ou uma exceção, faz a requisição falhar com código `0` e status `'Redirect Refused'` (`$Response->refusal === Reasons::Redirect`). `null` segue qualquer alvo http(s).
+
+```php
+public null|Guard $Guard = null;
+```
+
+Guard SSRF de saída e veto por salto de redirect (`null` = desabilitado). Aplica checagens pré-DNS de host/porta/esquema/credenciais, pinning de IP em lookup DNS único via `$Resolution`, validação pós-DNS de escopo/misto/taint e `Guard::$Veto` por salto antes do connect TCP ou reuso no pool. Compõe em mão única com `$Redirection` (`pin()`): quando ambos estão definidos, ambos precisam aprovar o salto.
 
 ```php
 public array $crossOriginHeaders = ['accept', 'accept-encoding', 'accept-language', 'user-agent'];
@@ -1256,10 +1326,126 @@ Enum backed de string que implementa `Bootgly\WPI\Event` para callbacks de strea
 ### `Bootgly\WPI\Nodes\HTTP_Client_CLI\Request\Response`
 
 ```php
+public null|Reasons $refusal = null;
+```
+
+Motivo determinístico de recusa de política (`Bootgly\WPI\Nodes\HTTP_Client_CLI\Guard\Reasons`) populado junto com `code = 0` quando uma requisição ou redirect é recusado por política (nunca retentado por `$maxRetries`). Sempre `null` em respostas HTTP normais e falhas transitórias de DNS/TCP/TLS. Resetado para `null` em `Response::reset()`.
+
+```php
+public string $address = '';
+```
+
+Endereço IP remoto realmente conectado (canônico, sem porta nem colchetes, ex.: `'127.0.0.1'` ou `'::1'`), populado assim que uma conexão de transporte é estabelecida para carregar a requisição em HTTP/1.1 ou HTTP/2 tanto em conexões novas quanto em reuso do pool (inclusive se o peer fechar sem enviar resposta), ou `''` quando nunca conectou ou foi recusado antes da conexão. Resetado para `''` em `Response::reset()`.
+
+```php
 public private(set) array $trailers = [];
 ```
 
 Campos de trailer validados recebidos em respostas HTTP/1.1 chunked ou frames `HEADERS` finais de HTTP/2, indexados pelo nome em minúsculas (`string` ou `array<int,string>` para campos repetidos). Nunca misturados em `$Header` ou `$headers`.
+
+### `Bootgly\WPI\Nodes\HTTP_Client_CLI\Guard` :version="v1.6.0";
+
+Value object de política imutável e `Redactable`. A configuração é exposta via propriedades `public private(set)`:
+
+| Propriedade | Tipo | Descrição |
+|---|---|---|
+| `ports` | `array<int,int>` | Portas de destino permitidas normalizadas (`1..65535`); `[]` permite qualquer porta válida. |
+| `scopes` | `array<int,Scopes>` | Lista não vazia deduplicada de cases `Resolver\Scopes` permitidos. |
+| `secureOnly` | `bool` | Se HTTPS é obrigatório no salto inicial e em todo salto de redirect. |
+| `taint` | `bool` | Se um salto `Scopes::Public` anterior proíbe redirecionar para um IP não público. |
+| `mixed` | `bool` | `false` recusa em fail-closed respostas DNS mistas ou com escopo proibido; `true` filtra para endereços permitidos. |
+| `Veto` | `null\|Closure(Hop):bool` | Closure opcional de veto por salto (`#[Secret]`, mascarada em dumps de depuração). |
+
+```php
+public function __construct (
+   null|array $ports = null,
+   array $scopes = [Scopes::Public],
+   bool $secureOnly = false,
+   bool $taint = true,
+   bool $mixed = false,
+   null|callable $Veto = null
+)
+```
+
+Cria um guard imutável de SSRF de saída e veto por salto de redirect. Lança `InvalidArgumentException` em portas não inteiras ou fora de `1..65535`, `$scopes` vazio ou entradas fora de `Scopes`. `$ports = null` usa `[443]` quando `$secureOnly === true`, senão `[80, 443]`; passe `[]` para permitir qualquer porta válida `1..65535`. `$Veto` é normalizado via `Closure::fromCallable()` e marcado com `#[Secret]` (`Redactable`).
+
+```php
+public function screen (
+   string $host,
+   int $port,
+   bool $secure,
+   bool $credentials = false
+): null|Reasons
+```
+
+Executa a validação pré-DNS do destino (credenciais, esquema, host canônico / IPv4 obscuro / nomes internos, porta). Retorna `null` quando permitido ou o case determinístico de `Reasons` quando recusado.
+
+```php
+public function vet (array $addresses, bool $tainted = false): array
+```
+
+Valida endereços IP canônicos resolvidos contra `$scopes`, `$mixed` e `$taint`. Retorna `[null, list<string>, bool]` (`[null, $admitted, $allPublic]`) na admissão ou `[Reasons, [], false]` na recusa.
+
+```php
+public function approve (Hop $Hop): bool
+```
+
+Invoca `$Veto($Hop)` em fail-closed: retorna `true` quando `$Veto === null` ou `$Veto($Hop) === true`; retorna `false` em qualquer outro retorno ou `Throwable` lançado.
+
+```php
+public function probe (string $IP): bool
+```
+
+Retorna `true` quando `$IP` classifica como `Scopes::Public` (usado para armar o taint de redirect por requisição a partir do IP conectado).
+
+```php
+public static function normalize (string $host): string
+```
+
+Canonicaliza um host para forma de comparação em minúsculas (IPv6 na forma mais curta sem colchetes, sem ponto final).
+
+### `Bootgly\WPI\Nodes\HTTP_Client_CLI\Guard\Hop` :version="v1.6.0";
+
+Value object `final readonly` imutável entregue a `Guard::$Veto`:
+
+| Propriedade | Tipo | Descrição |
+|---|---|---|
+| `host` | `string` | Host alvo canônico em minúsculas (IPv6 sem colchetes, sem ponto final). |
+| `port` | `int` | Porta alvo (`1..65535`). |
+| `secure` | `bool` | `true` para HTTPS, `false` para HTTP em texto claro. |
+| `URI` | `string` | Request-target (caminho e query opcional). |
+| `method` | `string` | Método HTTP efetivo deste salto. |
+| `code` | `int` | `0` no salto inicial; `301`/`302`/`303`/`307`/`308` em saltos de redirect. |
+| `hop` | `int` | `0` no salto inicial; `1..N` em saltos de redirect. |
+| `same` | `bool` | `true` no salto inicial e redirects na mesma origem; `false` em redirects cross-origin. |
+| `originHost` | `string` | Host canônico em minúsculas da origem inicial da requisição. |
+| `originPort` | `int` | Porta da origem inicial da requisição. |
+| `originSecure` | `bool` | Se a origem inicial da requisição usava HTTPS. |
+| `addresses` | `array<int,string>` | Endereço(s) IP resolvidos aprovados para este salto, ou IP do peer conectado em reuso de pool. |
+| `public` | `bool` | `true` quando todo endereço em `$addresses` classifica como `Scopes::Public`. |
+
+### `Bootgly\WPI\Nodes\HTTP_Client_CLI\Guard\Reasons` :version="v1.6.0";
+
+Enum backed de string com recusas determinísticas de política populadas em `Response::$refusal`:
+
+| Case | Valor | Significado |
+|---|---|---|
+| `Address` | `'address'` | Escopo do IP resolvido não é permitido por `Guard::$scopes`. |
+| `Credentials` | `'credentials'` | URL ou `Location` contém userinfo na autoridade (`user:pass@`). |
+| `Downgrade` | `'downgrade'` | Rebaixamento de redirect HTTPS → HTTP recusado. |
+| `Hops` | `'hops'` | Quantidade de redirects excedeu `HTTP_Client_CLI::$maxRedirects`. |
+| `Host` | `'host'` | Host vazio/inválido, IPv4 obscuro/não canônico ou hostname interno proibido. |
+| `Mixed` | `'mixed'` | Resposta DNS misturou endereços públicos e não públicos (ou escopos proibidos sob `mixed: false`). |
+| `Port` | `'port'` | Porta de destino fora de `Guard::$ports`. |
+| `Redirect` | `'redirect'` | Recusado por `Guard::$Veto` / `$Redirection`, `Location` inválido, esquema não-http(s) ou alvo acima de `TARGET_LIMIT`. |
+| `Scheme` | `'scheme'` | Esquema não-HTTPS recusado sob `Guard::$secureOnly`. |
+| `Taint` | `'taint'` | Origem/salto público redirecionou para endereço não público sob `Guard::$taint`. |
+
+```php
+public function describe (bool $redirect = false): string
+```
+
+Mapeia este motivo de recusa para o texto legível de `Response::$status` (`'Address Refused'`, `'Credentials Refused'` ou `'Redirect Refused'` quando `$redirect === true`, `'Insecure Redirect'`, `'Too Many Redirects'`, `'Host Refused'`, `'Mixed Address Refused'`, `'Port Refused'`, `'Redirect Refused'`, `'Scheme Refused'`, `'Taint Refused'`).
 
 ### `Bootgly\WPI\Modules\HTTP\Client\RetryAfter`
 

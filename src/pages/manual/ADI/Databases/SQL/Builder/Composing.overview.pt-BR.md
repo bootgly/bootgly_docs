@@ -255,10 +255,73 @@ ou uma [CTE](#common-table-expressions) — segue as mesmas regras:
 - Um builder embutido continua vivo: uma mudança feita depois que o builder externo compilou alcança o
   próximo `compile()` ou `query()` dele. Uma `Query` compilada não muda.
 
-Só `Operators::In` e `Operators::NotIn` aceitam uma subquery: qualquer outro operador, uma lista e o
-`set()` lançam na chamada, como
-**[Filtros](/manual/ADI/Databases/SQL/Builder/Reading/overview/#filtros)** descreve. Para comparar com
-uma subquery, escreva a condição inteira como uma `Expression`.
+`Operators::In`, `Operators::NotIn`, `Operators::Distinct` e `Operators::NotDistinct` aceitam um
+builder ou uma `Query` compilada no lugar de um array ou escalar, em `filter()` e em `having()`.
+Qualquer outro operador, uma lista e o `set()` lançam na chamada, como
+**[Filtros](/manual/ADI/Databases/SQL/Builder/Reading/overview/#filtros)** descreve. Para predicados
+`EXISTS`, use [`exist()`](#subqueries-exists), e para subqueries escalares na lista do `SELECT`,
+use [`project()`](#projeções-de-subquery-escalar).
+
+## Subqueries EXISTS :version="v1.6.0";
+
+O `exist()` embute um builder ou `Query` compilada como predicado `EXISTS (...)` ou
+`NOT EXISTS (...)` no nível superior do `WHERE`, dentro de `nest()`, em closures de `join()` `ON`,
+ou encadeado com `->or` / `->and`:
+
+```php
+$HasPost = $Database
+   ->table(new Identifier('posts'))
+   ->select(new Expression('1'))
+   ->filter(new Identifier('posts.user_id'), Operators::Equal, new Expression('"users"."id"'))
+   ->filter(new Identifier('posts.status'), Operators::Equal, 'live');
+
+$Query = $Database
+   ->table(Tables::Users)
+   ->select(Columns::Id)
+   ->filter(Columns::Active, Operators::Equal, true)
+   ->exist($HasPost)
+   ->compile();
+```
+
+PostgreSQL:
+
+```sql
+SELECT "id" FROM "users" WHERE "active" = $1 AND EXISTS (SELECT 1 FROM "posts" WHERE "posts"."user_id" = "users"."id" AND "posts"."status" = $2)
+```
+
+Passe `not: true` para `NOT EXISTS (...)`. Os placeholders são renumerados na ordem do texto SQL,
+builders embutidos vivos invalidam o cache de compilação ao mutar, objetos `Query` com `$Followers`
+são recusados, e subqueries que travam ou têm efeitos roteiam a query externa para o primário.
+
+## Projeções de subquery escalar :version="v1.6.0";
+
+O `project()` adiciona uma subquery escalar com alias obrigatório na posição exata na lista do
+`SELECT` em relação a `select()`, `aggregate()` e `count()` (mantendo `select($Query)` recusado):
+
+```php
+$LivePosts = $Database
+   ->table(new Identifier('posts'))
+   ->count()
+   ->filter(new Identifier('posts.user_id'), Operators::Equal, new Expression('"users"."id"'))
+   ->filter(new Identifier('posts.status'), Operators::Equal, 'live');
+
+$Query = $Database
+   ->table(Tables::Users)
+   ->select(Columns::Id)
+   ->project($LivePosts, new Identifier('live_posts'))
+   ->filter(Columns::Active, Operators::Equal, true)
+   ->compile();
+```
+
+PostgreSQL:
+
+```sql
+SELECT "id", (SELECT COUNT(*) FROM "posts" WHERE "posts"."user_id" = "users"."id" AND "posts"."status" = $1) AS "live_posts" FROM "users" WHERE "active" = $2
+```
+
+Os parâmetros dentro de `project()` são renumerados antes de `FROM`, `JOIN` e `WHERE` na ordem
+estrita do SQL (`['live', true]` acima). `$Alias` é validado na chamada (`naming: true`), e o
+roteamento de leitura/escrita propaga a partir da subquery embutida.
 
 ## Tabelas derivadas
 
@@ -441,4 +504,4 @@ SQL para o qual ele compila, está em
 
 | Enum | Cases usados aqui |
 | --- | --- |
-| `Operators` | `Between`, `Equal`, `Greater`, `In`, `NotIn` |
+| `Operators` | `Between`, `Distinct`, `Equal`, `Greater`, `In`, `NotDistinct`, `NotIn` |

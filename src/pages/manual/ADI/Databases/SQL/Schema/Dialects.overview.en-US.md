@@ -108,9 +108,9 @@ foreign keys with the table.
 | `SmallInteger` | `SMALLINT` | `SMALLINT` | `INTEGER` |
 | `String` | `VARCHAR(n)` | `VARCHAR(n)` | `TEXT` |
 | `Text` | `TEXT` | `LONGTEXT` | `TEXT` |
-| `Time` | `TIME` | `TIME` | `TEXT` |
-| `Timestamp` | `TIMESTAMP` | `TIMESTAMP` (or `DATETIME` with `datetime: true`) | `TEXT` |
-| `Timestamptz` | `TIMESTAMPTZ` | `TIMESTAMP` | `TEXT` |
+| `Time` | `TIME` / `TIME(n)` | `TIME` / `TIME(n)` | `TEXT` (validates `size(0..6)`) |
+| `Timestamp` | `TIMESTAMP` / `TIMESTAMP(n)` | `TIMESTAMP` / `TIMESTAMP(n)` (or `DATETIME` / `DATETIME(n)` with `datetime: true`) | `TEXT` (validates `size(0..6)`) |
+| `Timestamptz` | `TIMESTAMPTZ` / `TIMESTAMPTZ(n)` | `TIMESTAMP` / `TIMESTAMP(n)` | `TEXT` (validates `size(0..6)`) |
 | `Uuid` | `UUID` | `CHAR(36)` | `TEXT` |
 
 - **`String`** takes its `n` from `limit()`, `255` without it. SQLite ignores the length: a longer
@@ -136,6 +136,16 @@ foreign keys with the table.
   (`false`) until v2.0.0, when it flips to `DATETIME` (`true`).
 - **`Json` and `JsonB`** stay distinct on PostgreSQL; the other engines map both to their JSON type.
 - A column added without a type is `Types::Text`.
+
+### Temporal fractional seconds :version="v1.6.0";
+
+Calling `->size(0)` through `->size(6)` (with scale `0`) on `Types::Time`, `Types::Timestamp`, or
+`Types::Timestamptz` emits `TIME(n)`, `TIMESTAMP(n)` (or `DATETIME(n)` on MySQL with
+`datetime: true`), and `TIMESTAMPTZ(n)` on PostgreSQL (`TIMESTAMP(n)` on MySQL) in both `create()`
+and `alter()`/`change()`. SQLite validates the same `0`–`6` precision and `scale === 0` bounds and
+compiles to `TEXT`. Leaving `->size()` off keeps the bare SQL type unchanged (`TIME`,
+`TIMESTAMP`/`DATETIME`, `TIMESTAMPTZ`); any precision outside `0`–`6` or non-zero scale throws
+`InvalidArgumentException`.
 
 ## Timestamps beyond 2038 on MySQL
 

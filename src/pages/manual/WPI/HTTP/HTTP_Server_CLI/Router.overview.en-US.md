@@ -86,6 +86,14 @@ yield $Router->route('/data', function ($Request, $Response) {
 }, [GET, POST]);
 ```
 
+### Automatic `HEAD` fallback :version="v1.6.0";
+
+Per RFC 9110 §9.3.2, a `HEAD` request automatically falls back to a matching `GET` route across root (`/`), static, `serve()`, dynamic (`:param`), and nested group routes on both HTTP/1.1 and HTTP/2. The response preserves the `GET` route's status code, middlewares, and exact `Content-Length` while emitting zero body bytes on the wire.
+
+- Explicit `HEAD` routes and method-less routes always take precedence over `GET` fallback (regardless of registration order).
+- `HEAD` on a non-`GET` route (such as `POST`-only, `PUT`-only, or `DELETE`-only) or an unmatched path still returns `404`.
+- `$Router->Routes` keeps the methods exactly as registered (e.g. `['GET']`).
+
 ## Fixed-body routes
 
 `serve()` registers a route that always answers with the same string — there is no handler. It is the shortest and fastest way to publish a constant response, such as a health check or a fixed page:
@@ -236,7 +244,7 @@ yield $Router->route('/page/:*', function () use ($Router) {
 
 ### Generic catch-all (404 fallback) :updated="v1.6.0";
 
-When a Router holds at least one route, no route matches the request, and the handler leaves `$Response` untouched, the server automatically responds with `404` through the middlewares registered via `$Router->intercept()` on the root scope (a void handler that intends an explicit empty `200` alongside registered routes must return `$Response` or call `$Response->send()` / `$Response->end()`). Register a `/*` route when you want to customize the 404 body or headers:
+When a Router holds at least one route, no route matches the request, and the handler leaves `$Response` untouched, the server automatically responds with `404` through the middlewares registered via `$Router->intercept()` on the root scope — even when a global pre-handler middleware such as `RequestId` adds headers before routing. A void handler that intends an explicit empty `200` alongside registered routes may return `$Response`, invoke `$Response(code: 200)` / `$Response->code(200)`, or call `$Response->send()` / `$Response->end()`. Register a `/*` route when you want to customize the 404 body or headers:
 
 ```php
 yield $Router->route('/*', function ($Request, $Response) {
@@ -260,18 +268,18 @@ yield $Router->route('/search/:query*', function ($Request, $Response) {
 
 ## Route Caching
 
-The Router automatically caches all route definitions on the **first request**. Subsequent requests resolve routes from the cache without re-executing the Generator.
+The Router caches all route definitions once per worker — during worker boot for declarative `yield` (`Generator`) handlers, or on the **first request** for non-generator handlers. Subsequent requests resolve routes from the cache without re-executing the route registrations.
 
 ### How it works
 
-1. **First request**: the Generator is fully iterated, each `yield $Router->route(...)` populates the cache tables.
+1. **Worker boot / first request**: since v1.6.0, workers pre-warm declarative `yield` (`Generator`) request handlers once during worker boot (`HTTP_Server_CLI::wire()`) with an empty `Request` (`method` and `URI` blank) before the first connection arrives — so opt-in HTTP/2 streamed routes (`stream: true`) are active on stream 1. Avoid side effects or request-dependent logic before yielding routes. Non-generator handlers that register routes via direct `$Router->route(...)` calls warm on the first request.
 2. **Subsequent requests**: the `resolve()` method performs a direct lookup:
-   - **Static routes** — O(1) hash-table lookup by URL + method.
-   - **Dynamic routes** — O(1) first-segment index + O(m) regex match within the segment bucket.
+   - **Static routes** — O(1) hash-table lookup by URL + method (with automatic `HEAD` → `GET` fallback).
+   - **Dynamic routes** — O(1) first-segment index + O(m) regex match within the segment bucket (with automatic `HEAD` → `GET` fallback).
    - **Catch-all** — fallback after all specific routes are checked.
 3. **Nested groups** are flattened into the cache during warmup (e.g., `/admin/:*` → `/admin/dashboard`, `/admin/settings`).
 
-The cache is per-worker (each worker process warms its own cache on the first request).
+The cache is per-worker (each worker process warms its own cache once at boot for declarative `yield` handlers, or on the first request for non-generator handlers).
 
 ### Cache status
 

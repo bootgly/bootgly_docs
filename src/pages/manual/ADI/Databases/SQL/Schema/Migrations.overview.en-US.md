@@ -307,8 +307,9 @@ both when they return or throw; `report()`, behind `migrate status`, takes none.
    `projects/<Name>/storage/locks/migrations/<name>.lock`, with a `/` of the project name written as
    `~` and a `.` as `%2E` — `Demo/HTTP_Server_CLI` locks `Demo~HTTP_Server_CLI.lock`. The runner
    creates the folder, writes its PID into the file and deletes the file on release; the
-   `<lock>.guard` file beside it stays by design. A lock file whose PID no longer runs is taken
-   over. One held by a live process — or one without a `pid=` line — stops the run with
+   `<lock>.guard` file beside it stays by design. A lock file whose PID no longer runs — or an
+   empty 0-byte lock file left by an interrupted write — is reclaimed automatically. One held by a
+   live process — or a non-empty one without a `pid=` line — stops the run with
    `Migration lock is already active.`: delete it by hand only when no run is in progress.
 2. **An advisory lock**, on PostgreSQL (`pg_try_advisory_lock`) and MySQL (`GET_LOCK`); SQLite
    has none. Its key comes from the migrations path — the first 15 hex digits of its SHA-256 —

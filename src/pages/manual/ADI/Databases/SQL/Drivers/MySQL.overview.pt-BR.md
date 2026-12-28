@@ -215,8 +215,10 @@ binário; nos dois, elas são convertidas pelo tipo da coluna:
 - `TINYINT` — `BOOLEAN` incluído —, `SMALLINT`, `MEDIUMINT`, `INT`, `BIGINT` e `YEAR` → `int`; um
   `BIGINT UNSIGNED` além de `PHP_INT_MAX` → uma `string` decimal exata;
 - `FLOAT` e `DOUBLE` → `float`; `DECIMAL` → `string`, então nenhum dígito se perde;
-- `DATE`, `DATETIME` e `TIMESTAMP` → `DateTimeImmutable`; uma data zero (`0000-00-00`) continua
-  string;
+- `DATE`, `DATETIME` e `TIMESTAMP` → `DateTimeImmutable`; datas zero e parcialmente zero (quando
+  ano, mês ou dia é `0`, como `'0000-00-00'`, `'1980-00-00'`, `'1980-05-00'`, `'0000-05-10'` e
+  valores `DATETIME`/`TIMESTAMP` como `'1980-05-00 00:00:00.123456'`) continuam strings brutas
+  exatas nos protocolos de texto e binário em vez de recuar a data;
 - `TIME` → `string`, já que uma duração pode passar de 24 horas (`'838:59:59'`);
 - qualquer outro tipo, como `JSON`, `ENUM`, `SET` ou texto → uma `string`; `BIT` e `BLOB` → os bytes
   raw.

@@ -300,8 +300,8 @@ $Schema->create('members', function (Blueprint $Table): void {
 | Verdadeiro / falso | `Types::Boolean` |
 | Dinheiro / decimal exato | `Types::Decimal` + `->size(p, s)` |
 | Número fracionário | `Types::Float` |
-| Data / hora | `Types::Date`, `Types::Time`, `Types::Timestamp` |
-| Instante com fuso horário | `Types::Timestamptz` |
+| Data / hora | `Types::Date`, `Types::Time` (+ `->size(0..6)` opcional), `Types::Timestamp` (+ `->size(0..6)` opcional) |
+| Instante com fuso horário | `Types::Timestamptz` (+ `->size(0..6)` opcional) |
 | Documento JSON | `Types::Json`, `Types::JsonB` |
 | UUID | `Types::Uuid` |
 
@@ -325,6 +325,22 @@ Dois deles se comportam diferente de uma engine para outra:
   como `DATETIME` (`1000`–`9999`, sem fuso) enquanto `Timestamptz` continua `TIMESTAMP` — veja
   **[Timestamps além de 2038 no MySQL](/manual/ADI/Databases/SQL/Schema/Dialects/overview/#timestamps-além-de-2038-no-mysql)**
   (o padrão passa para `DATETIME` na v2.0.0). O SQLite guarda os dois como `TEXT`.
+
+### Frações de segundo em colunas temporais :version="v1.6.0";
+
+Chame `->size(0)` até `->size(6)` (com escala `0`) em `Types::Time`, `Types::Timestamp` ou
+`Types::Timestamptz` — em `create()` ou `alter()`/`change()` — para emitir precisão de frações de
+segundo (`TIME(n)`, `TIMESTAMP(n)` ou `DATETIME(n)` no MySQL com `'datetime' => true`, e
+`TIMESTAMPTZ(n)` no PostgreSQL / `TIMESTAMP(n)` no MySQL). O SQLite valida a mesma faixa `0`–`6`
+(e `scale === 0`) e compila para `TEXT`. Omitir `->size()` mantém exatamente o tipo SQL sem precisão
+(`TIME`, `TIMESTAMP`/`DATETIME`, `TIMESTAMPTZ`). Precisão fora de `0`–`6` ou escala diferente de
+`0` lança `InvalidArgumentException` de forma uniforme nos três dialetos:
+
+```php
+$Table->add('duration', Types::Time)->size(3);            // TIME(3) (PG/MySQL), TEXT (SQLite)
+$Table->add('recorded_at', Types::Timestamp)->size(6);    // TIMESTAMP(6) / DATETIME(6) / TEXT
+$Table->add('seen_at', Types::Timestamptz)->size(6);      // TIMESTAMPTZ(6) / TIMESTAMP(6) / TEXT
+```
 
 ## Alterando uma tabela depois
 
@@ -383,10 +399,11 @@ O `change()` sempre nomeia o tipo da coluna, mas se o tipo muda depende do que m
 - Chame também `limit()`, `size()`, `cast()` ou `generate()` — antes ou depois das atribuições — e
   o tipo muda também.
 
-O `limit()` define o tamanho de um `String` e o `size()` a precisão e a escala de um `Decimal`; nos
-outros tipos os argumentos deles não são usados. Por enquanto, retipar um desses outros tipos
-enquanto você também muda a nulidade ou o default dele ainda exige uma das quatro chamadas — o
-`size()` num `Integer` que vira `BigInteger`, por exemplo, ou o `cast()` no PostgreSQL:
+O `limit()` define o tamanho de um `String` ou `Char`, e o `size()` define a precisão e a escala
+de um `Decimal` ou a precisão de frações de segundo (`0`–`6`, escala `0`) de `Time`, `Timestamp` e
+`Timestamptz`; nos outros tipos os argumentos deles não são usados. Por enquanto, retipar um desses
+outros tipos enquanto você também muda a nulidade ou o default dele ainda exige uma das quatro
+chamadas — o `size()` num `Integer` que vira `BigInteger`, por exemplo, ou o `cast()` no PostgreSQL:
 
 ```php
 $Age = $Table->change('age', Types::BigInteger)->size(20);  // size() keeps the type change
@@ -705,13 +722,19 @@ O tamanho de `String` ou `Char` que o `limit()` define.
 public private(set) int $precision = 0
 ```
 
-A precisão de `Decimal` que o `size()` define; `0` significa nenhuma.
+A precisão de `Decimal` ou de frações de segundo (`0`–`6`) que o `size()` define.
 
 ```php
 public private(set) int $scale = 0
 ```
 
-A escala de `Decimal` que o `size()` define.
+A escala de `Decimal` que o `size()` define (deve ser `0` em `Time`, `Timestamp` e `Timestamptz`).
+
+```php
+public private(set) bool $sized = false
+```
+
+Se o `size()` foi chamado explicitamente (distingue tipos temporais sem precisão de `->size(0)` explícito).
 
 ```php
 public private(set) null|Reference $Reference = null
@@ -736,12 +759,13 @@ nos três dialetos). Os outros tipos, e o SQL emitido pelo SQLite, não o usam.
 size (int $precision, int $scale = 0): self
 ```
 
-Define a precisão e a escala de uma coluna `Decimal`: `NUMERIC(p, s)` no PostgreSQL,
-`DECIMAL(p, s)` no MySQL. Obrigatório nos três dialetos (MySQL, PostgreSQL e SQLite) — omitir
-`size()` (`$precision <= 0`) ou passar `$scale < 0` ou `$scale > $precision` lança
-`InvalidArgumentException` na compilação. O SQLite compila `Types::Decimal` para `TEXT` para
-preservar precisão decimal exata (validando precisão e escala sem emiti-las no tipo SQL). Os
-outros tipos não os usam.
+Define a precisão e a escala de uma coluna `Decimal` — `NUMERIC(p, s)` no PostgreSQL,
+`DECIMAL(p, s)` no MySQL, `TEXT` no SQLite — ou a precisão de frações de segundo (`0`–`6`, com
+`$scale === 0`) de uma coluna `Time`, `Timestamp` ou `Timestamptz` (`TIME(p)`,
+`TIMESTAMP(p)`/`DATETIME(p)`, `TIMESTAMPTZ(p)`; `TEXT` no SQLite). Obrigatório em `Types::Decimal`
+(`$precision <= 0`, `$scale < 0` ou `$scale > $precision` lança `InvalidArgumentException`).
+Opcional para tipos temporais; quando chamado, `$precision` fora de `0`–`6` ou `$scale !== 0` lança
+`InvalidArgumentException` nos três dialetos. Os outros tipos não os usam.
 
 ```php
 generate (bool $always = false): self
@@ -866,13 +890,19 @@ O tamanho de `String` ou `Char` que o `limit()` define.
 public private(set) int $precision = 0
 ```
 
-A precisão de `Decimal` que o `size()` define; `0` significa nenhuma.
+A precisão de `Decimal` ou de frações de segundo (`0`–`6`) que o `size()` define.
 
 ```php
 public private(set) int $scale = 0
 ```
 
-A escala de `Decimal` que o `size()` define.
+A escala de `Decimal` que o `size()` define (deve ser `0` em `Time`, `Timestamp` e `Timestamptz`).
+
+```php
+public private(set) bool $sized = false
+```
+
+Se o `size()` foi chamado explicitamente (distingue tipos temporais sem precisão de `->size(0)` explícito).
 
 ```php
 limit (int $length): self
@@ -885,9 +915,11 @@ para `Types::Char`.
 size (int $precision, int $scale = 0): self
 ```
 
-Define a precisão e a escala de `Decimal` e mantém a mudança de tipo. Obrigatório no MySQL e no
-PostgreSQL ao mudar o tipo de uma coluna para `Types::Decimal` (`$precision <= 0`, `$scale < 0` ou
-`$scale > $precision` lança `InvalidArgumentException`).
+Define a precisão e a escala de `Decimal`, ou a precisão de frações de segundo (`0`–`6`,
+`$scale === 0`) em `Time`, `Timestamp` e `Timestamptz`, e mantém a mudança de tipo. Obrigatório no
+MySQL e no PostgreSQL ao mudar o tipo de uma coluna para `Types::Decimal` (`$precision <= 0`,
+`$scale < 0` ou `$scale > $precision` lança `InvalidArgumentException`), e validado (`0`–`6`,
+`$scale === 0`) quando chamado em `Time`, `Timestamp` ou `Timestamptz`.
 
 ```php
 generate (bool $always = false): self

@@ -93,10 +93,10 @@ $Database->table(Tables::Users)->select(Columns::Id, Columns::Name); // SELECT "
 $Database->table(Tables::Users)->distinct()->select(Columns::City);  // SELECT DISTINCT "city" FROM "users"
 ```
 
-Um builder lê por padrão: sem colunas, ele seleciona `*`. O `distinct()` remove linhas duplicadas
-do resultado.
+Um builder lê por padrão: sem colunas, ele seleciona `*`. O `distinct()` sem argumentos remove
+linhas duplicadas (`SELECT DISTINCT`).
 
-`select()`, `count()` e `aggregate()` adicionam projeções na ordem das chamadas:
+`select()`, `project()`, `count()` e `aggregate()` adicionam projeções na ordem das chamadas:
 
 ```php
 use Bootgly\ADI\Databases\SQL\Builder\Auxiliaries\Aggregates;
@@ -113,6 +113,34 @@ Compila para:
 ```sql
 SELECT MAX("id") AS "total", "name" FROM "users" GROUP BY "name"
 ```
+
+### Distinct on (PostgreSQL) :version="v1.6.0";
+
+Passar uma ou mais colunas ou `Expression`s ao `distinct()` emite `SELECT DISTINCT ON (...)` no
+PostgreSQL (recusado no MySQL e no SQLite, que não têm `Capabilities::DistinctOn`):
+
+```php
+use Bootgly\ADI\Databases\SQL\Builder\Expression;
+
+$Locale = new Expression("lower(replace(coalesce(city, ''), '_', '-'))");
+
+$Query = $Database
+   ->table(Tables::Users)
+   ->distinct($Locale)
+   ->select(Columns::Id, $Locale)
+   ->order(Orders::Asc, $Locale)
+   ->order(Orders::Desc, Columns::Id)
+   ->compile();
+```
+
+```sql
+SELECT DISTINCT ON (lower(replace(coalesce(city, ''), '_', '-'))) "id", lower(replace(coalesce(city, ''), '_', '-')) FROM "users" ORDER BY lower(replace(coalesce(city, ''), '_', '-')) ASC, "id" DESC
+```
+
+`Expression`s com valores vinculados dentro de `distinct()` fazem bind antes das colunas do `SELECT`
+e do `WHERE`, e compartilham os números de placeholder com expressões idênticas no `SELECT` e no
+`ORDER BY` no PostgreSQL. Chamadas repetidas a `distinct($Coluna)` acumulam; combinar `distinct()`
+sem argumentos com `distinct($Coluna)` lança `InvalidArgumentException`.
 
 ## Filtros
 
@@ -135,18 +163,30 @@ Os parâmetros são `[1, 10, 'London', 'Paris']`. Cada `filter()` adiciona um pr
 ligado ao anterior com `AND` — para `OR`, veja [OR e AND](#or-e-and). O operador decide o valor:
 
 - `Equal`, `Unequal`, `Greater`, `GreaterOrEqual`, `Less` e `LessOrEqual` fazem bind de um valor.
+- `Distinct` e `NotDistinct` fazem comparação null-safe (`IS [NOT] DISTINCT FROM` no PostgreSQL e no
+  SQLite; `NOT (col <=> rhs)` e `col <=> rhs` no MySQL) e aceitam `null`, escalares, `Expression`s,
+  referências de coluna em closures de `join()` `ON` e subqueries escalares `Builder` / `Query`.
 - `Between` e `NotBetween` recebem um array de exatamente dois valores.
 - `In` e `NotIn` recebem um array não vazio, ou um builder ou query compilada, que vira uma subquery
   (veja **[Subqueries em IN](/manual/ADI/Databases/SQL/Builder/Composing/overview/#subqueries-em-in)**).
+- `Any` e `NotAny` recebem um array 1D de escalares (e `null` em `Any`; `[]` vazio é permitido): o
+  PostgreSQL vincula o array inteiro como um único parâmetro (`= ANY($n)` / `NOT (col = ANY($n))`),
+  mantendo um só prepared statement em cache para qualquer tamanho de lista; MySQL e SQLite expandem
+  listas não vazias para `IN` / `NOT IN` e dobram `[]` para `1 = 0` / `1 = 1` com zero parâmetros.
+  Sob a lógica SQL de três valores, `NotAny([])` mantém linhas `NULL` (`1 = 1` e
+  `NOT (NULL = ANY('{}'))` avaliam para `TRUE`), enquanto `NotAny(['a'])` exclui linhas `NULL`
+  (`NOT (NULL = ANY('{a}'))` e `NULL NOT IN ('a')` avaliam para `NULL`); `NotAny` recusa `null` na
+  lista exatamente como `NotIn`.
 - `IsNull`, `IsNotNull`, `IsTrue` e `IsFalse` não recebem valor.
 
 Um valor que não serve lança `InvalidArgumentException` no próprio `filter()`, antes de qualquer
 compilação: `SQL BETWEEN filter requires exactly two values.`,
-`SQL IN filter requires a non-empty array value.` ou `SQL literal filters do not accept values.` Um
-builder ou uma query compilada passados a qualquer operador que não seja `In` ou `NotIn` também:
-`SQL subquery requires Operators::In or Operators::NotIn.` Um array, ou outro objeto para o qual o
-driver não tem mapeamento, passado a um operador de valor único só falha quando a operação roda: o
-`await()` lança `RuntimeException` (`PostgreSQL parameter must be scalar or null.` no PostgreSQL). O
+`SQL IN filter requires a non-empty array value.`, `SQL ANY filter requires an array value.` ou
+`SQL literal filters do not accept values.` Um builder ou uma query compilada passados a qualquer
+operador além de `In`, `NotIn`, `Distinct` e `NotDistinct` também:
+`SQL subquery requires Operators::In, Operators::NotIn, Operators::Distinct or Operators::NotDistinct.`
+Um objeto para o qual o driver não tem mapeamento passado a um operador de valor único só falha
+quando a operação roda: o `await()` lança `RuntimeException` (`PostgreSQL parameter must be scalar, array or null.` no PostgreSQL). O
 que cada driver vincula está em
 **[Mapeamento de tipos](/manual/ADI/Databases/SQL/Drivers/Types/overview/)**, e todos os operadores e o SQL
 para o qual compilam estão em
@@ -206,8 +246,8 @@ SELECT "id" FROM "users" WHERE "active" IS TRUE OR "name" = $1
 
 O `->or` liga com `OR` o predicado que vem depois dele, e só esse: o próximo predicado volta a ser
 ligado com `AND`. O `->and` escreve o padrão por extenso. Os dois são propriedades somente leitura
-que retornam um proxy com quatro métodos — `filter()`, `match()`, `having()` e `nest()` —, então
-`->or->match(...)` e `->or->having(...)` funcionam do mesmo jeito. O `WHERE` e o `HAVING` têm cada
+que retornam um proxy com cinco métodos — `exist()`, `filter()`, `match()`, `having()` e `nest()` —, então
+`->or->exist(...)`, `->or->match(...)` e `->or->having(...)` funcionam do mesmo jeito. O `WHERE` e o `HAVING` têm cada
 um o seu primeiro predicado, que não tem nada a que se ligar: um `->or` antes dele é ignorado, e
 `->filter(...)->or->having(...)` começa o `HAVING` sem `OR`.
 
@@ -264,16 +304,16 @@ $Database
 SELECT "id" FROM "users" WHERE "name" = $1 OR ("active" IS TRUE AND "city" = $2)
 ```
 
-Um grupo guarda só predicados do `WHERE`: o closure pode chamar `filter()`, `match()` e `nest()`.
+Um grupo guarda só predicados do `WHERE`: o closure pode chamar `exist()`, `filter()`, `match()` e `nest()`.
 Qualquer outra coisa — `having()`, `select()`, `order()`, `limit()` — faz o `nest()` lançar, com o
-nome da chamada: `SQL group accepts only filter(), match() and nest(), not order().` Para um `HAVING`
+nome da chamada: `SQL group accepts only exist(), filter(), match() and nest(), not order().` Para um `HAVING`
 agrupado, passe uma condição inteira ao `having()`. Um closure que não adiciona nenhum predicado lança
 `SQL nested filter requires at least one filter.` O `compile()`
 chama o closure de novo sempre que reexecuta o builder para outro dialeto (veja
 **[Compile e execute](/manual/ADI/Databases/SQL/Builder/overview/#compile-e-execute)**), então
 mantenha-o sem efeitos colaterais.
 
-`filter()`, `match()`, `having()` e `nest()` terminam com um parâmetro
+`exist()`, `filter()`, `match()`, `having()` e `nest()` terminam com um parâmetro
 `Junctions $Junction = Junctions::And`. É ele que `->or` e `->and` passam por você, então escreva a
 forma com o proxy em vez de passá-lo.
 
@@ -413,7 +453,7 @@ SELECT "users"."name", "posts"."title" FROM "users" LEFT JOIN "posts" ON "posts"
 ```
 
 O `join()` adiciona uma tabela e uma comparação `ON` entre duas colunas. Nenhum dos lados é um
-valor, então nada recebe bind. O operador compara as duas — `Equal`, `Unequal`, `Greater`,
+valor, então nada recebe bind. O operador compara as duas — `Equal`, `Unequal`, `Distinct`, `NotDistinct`, `Greater`,
 `GreaterOrEqual`, `Less` ou `LessOrEqual` — e qualquer outro lança
 `SQL join cannot compare two columns with IN: use a closure.`, com o nome do operador. O último
 argumento escolhe o join: `Joins::Inner`, o padrão, mantém as linhas com correspondência dos dois
@@ -778,10 +818,31 @@ Muda para o modo SELECT e adiciona as colunas à lista do select, depois das pro
 adicionadas. Um builder sem colunas seleciona `*`.
 
 ```php
-distinct (): static
+project (self|Query $Query, BackedEnum|Stringable $Alias): static
 ```
 
-Muda para o modo SELECT e emite `SELECT DISTINCT`, que remove linhas duplicadas do resultado.
+Muda para o modo SELECT e adiciona uma projeção de subquery escalar `(<query>) AS <alias>` na
+posição exata em relação a `select()`, `aggregate()` e `count()`. A renumeração posiciona os
+parâmetros dela antes de `FROM`, `JOIN` e `WHERE`. Valida `$Alias` na chamada (`naming: true`) e
+preserva o roteamento para o primário quando `$Query` trava ou tem efeitos colaterais. Desde a 1.6.0.
+
+```php
+distinct (BackedEnum|Stringable ...$Columns): static
+```
+
+Muda para o modo SELECT. Sem argumentos, emite `SELECT DISTINCT`. Com uma ou mais colunas ou
+`Expression`s, emite `SELECT DISTINCT ON (...)` no PostgreSQL (`Capabilities::DistinctOn`; recusado
+no MySQL e no SQLite), acumulando entre chamadas e recusando combinações contraditórias com
+`distinct()` sem argumentos. Desde a 1.6.0 para `$Columns`.
+
+```php
+exist (self|Query $Query, bool $not = false, Junctions $Junction = Junctions::And): static
+```
+
+Adiciona um predicado `EXISTS (<query>)` ou `NOT EXISTS (<query>)` (`not: true`) ao `WHERE`,
+renumerando placeholders aninhados e preservando o roteamento para o primário no `Classifier`.
+Aceito no nível superior e dentro de closures de `nest()` / `join()`; também acessível por
+`->and->exist()` / `->or->exist()`. Desde a 1.6.0.
 
 ```php
 filter (BackedEnum|Stringable $Column, null|Operators $Operator = null, mixed $value = null, Junctions $Junction = Junctions::And): static
@@ -789,18 +850,20 @@ filter (BackedEnum|Stringable $Column, null|Operators $Operator = null, mixed $v
 
 Adiciona um predicado ao `WHERE`. O valor recebe bind, a menos que seja uma `Expression`, e é
 verificado na hora: `Between` e `NotBetween` precisam de um array de dois valores, `In` e `NotIn` de
-um array não vazio ou de um builder ou query compilada, e os operadores `Is*` de nenhum valor — senão
-lança `InvalidArgumentException`. Sem operador, `$Column` precisa ser uma `Expression`, escrita entre
-parênteses como uma condição inteira. `$Junction` liga o predicado ao anterior e é ignorado no primeiro:
-deixe-o com `->or` e `->and`.
+um array não vazio ou de um builder ou query compilada, `Distinct` e `NotDistinct` aceitam `null`,
+escalares, `Expression`s, referências de coluna em closures de `ON` ou uma subquery escalar
+`Builder`/`Query`, `Any` e `NotAny` precisam de um array 1D de escalares/`null` (`null` recusado em
+`NotAny`), e os operadores `Is*` de nenhum valor — senão lança `InvalidArgumentException`. Sem
+operador, `$Column` precisa ser uma `Expression`, escrita entre parênteses como uma condição inteira.
+`$Junction` liga o predicado ao anterior e é ignorado no primeiro: deixe-o com `->or` e `->and`.
 
 ```php
 nest (Closure $Group, Junctions $Junction = Junctions::And): static
 ```
 
-Chama `$Group` com um builder novo do mesmo dialeto e adiciona os predicados de `filter()`,
+Chama `$Group` com um builder novo do mesmo dialeto e adiciona os predicados de `exist()`, `filter()`,
 `match()` e `nest()` que o closure criou como um único predicado entre parênteses. Um closure que
-chama qualquer outra coisa lança `SQL group accepts only filter(), match() and nest(), not order().`,
+chama qualquer outra coisa lança `SQL group accepts only exist(), filter(), match() and nest(), not order().`,
 com o nome da chamada, e um que não adiciona predicado lança
 `SQL nested filter requires at least one filter.` O `compile($Dialect)` chama o closure de novo
 quando reexecuta o builder, então mantenha-o sem efeitos colaterais. `$Junction` liga o grupo ao
@@ -825,10 +888,11 @@ join (BackedEnum|Stringable $Table, BackedEnum|Stringable|Closure $Left, null|Op
 ```
 
 Adiciona um join de `$Table` em `$Left $Operator $Right`, dois identificadores e um operador que os
-compara. Com um closure em `$Left`, a cláusula `ON` é o que as chamadas dele a `filter()`, `match()` e
-`nest()` adicionam, e `$Operator` e `$Right` ficam de fora; o `compile($Dialect)` chama o closure de
-novo quando reexecuta o builder. Lança `SQL dialect does not support FULL JOIN.` para `Joins::Full`
-quando o dialeto não tem `Capabilities::FullJoin`.
+compara. Com um closure em `$Left`, a cláusula `ON` é o que as chamadas dele a `exist()`,
+`filter()`, `match()` e `nest()` adicionam, e `$Operator` e `$Right` ficam de fora; o
+`compile($Dialect)` chama o closure de novo quando reexecuta o builder. Lança
+`SQL dialect does not support FULL JOIN.` para `Joins::Full` quando o dialeto não tem
+`Capabilities::FullJoin`.
 
 ```php
 alias (BackedEnum|Stringable $Identifier, BackedEnum|Stringable $Alias): static
@@ -918,12 +982,12 @@ SQL para o qual ele compila, está em
 | Enum | Cases usados aqui |
 | --- | --- |
 | `Aggregates` | `Count`, `Maximum` |
-| `Capabilities` | `FullJoin`, `KeyLock`, `Lock` |
+| `Capabilities` | `DistinctOn`, `FullJoin`, `KeyLock`, `Lock` |
 | `Joins` | `Full`, `Inner`, `Left`, `Right` |
 | `Junctions` | `And`, `Or` |
 | `Locks` | `KeyShare`, `NoKeyUpdate`, `Share`, `Update` |
 | `Matches` | `Contains`, `ContainsInsensitive`, `EndsWith`, `EndsWithInsensitive`, `Insensitive`, `Like`, `StartsWith`, `StartsWithInsensitive`, `Text` |
 | `Nulls` | `First`, `Last` |
-| `Operators` | `Between`, `Equal`, `Greater`, `GreaterOrEqual`, `In`, `IsFalse`, `IsNotNull`, `IsNull`, `IsTrue`, `Less`, `LessOrEqual`, `NotBetween`, `NotIn`, `Unequal` |
+| `Operators` | `Any`, `Between`, `Distinct`, `Equal`, `Greater`, `GreaterOrEqual`, `In`, `IsFalse`, `IsNotNull`, `IsNull`, `IsTrue`, `Less`, `LessOrEqual`, `NotAny`, `NotBetween`, `NotDistinct`, `NotIn`, `Unequal` |
 | `Orders` | `Asc`, `Desc` |
 | `Waits` | `Never`, `Skip` |

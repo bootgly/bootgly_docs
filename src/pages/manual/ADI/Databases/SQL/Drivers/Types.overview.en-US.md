@@ -157,7 +157,7 @@ numbers, not text.
 
 PostgreSQL returns `date`, `time` and `timestamp` columns as `DateTimeImmutable`, but its driver
 refuses a `DateTimeInterface` parameter for now: the operation fails with
-`PostgreSQL parameter must be scalar or null.` before anything is sent — also when the SQL casts
+`PostgreSQL parameter must be scalar, array or null.` before anything is sent — also when the SQL casts
 the placeholder (`$1::timestamptz`), and when the value comes from a Query Builder `filter()`.
 Format the value first. `Y-m-d H:i:s.uP` suits every date and time type, and each one keeps what it
 needs of `'2026-11-05 09:30:00.123456-03:00'`:
@@ -208,12 +208,13 @@ with its own error. Values from a Query Builder are sent the same way.
 | `string` | No type: the server infers one from the SQL | `VAR_STRING` | `TEXT` |
 | `null` | `NULL`, typed by a cast on its placeholder or by the SQL | `NULL` | `NULL` |
 | `DateTimeInterface` | Refused | `VAR_STRING`: `Y-m-d H:i:s.u` | `TEXT`: `Y-m-d H:i:s.u` |
-| `array`, enum, any other object | Refused | Refused | Refused |
+| 1D `array` (scalars/`null`) | No type (text-format `{...}`, backend-inferred array OID) | Refused | Refused |
+| Nested `array`, enum, any other object | Refused | Refused | Refused |
 
 A refused value fails the operation and is never sent. The operation's `code` is `null`, and
 `await()` throws its `error` as a `RuntimeException`:
 
-- PostgreSQL: `PostgreSQL parameter must be scalar or null.`
+- PostgreSQL: `PostgreSQL parameter must be scalar, array or null.` (or `PostgreSQL array parameter elements must be scalar or null.` / `PostgreSQL array string element must not contain a NUL byte.` for invalid array elements)
 - MySQL: `MySQL cannot bind the parameter at position 0.` — the value's index in the array,
   counted from `0`
 - SQLite: `SQLite cannot bind the parameter "0".` — the value's key in the array: its index, or the
@@ -258,6 +259,26 @@ Declared types make PostgreSQL stricter than the other two drivers, which conver
 - A `float` written to a `numeric` column becomes a `float8` first, which the server rounds to 15
   significant digits: `0.1 + 0.2` is stored as `0.3`, while the string `'0.30000000000000004'` is
   stored exactly. Bind decimals as strings.
+
+### PostgreSQL array parameters :version="v1.6.0";
+
+A 1D PHP `array` of scalars and `null` travels as a canonical PostgreSQL text-format array literal
+(`{...}`) with OID `0` (even when the SQL casts `$1::bigint[]`, `$1::char(64)[]` or
+`$1::integer ARRAY`, for both array and `null` values), so the backend infers `_int8`, `_bpchar`,
+`_text`, `_uuid`, `_varchar` and other array types automatically and every list length (including
+`[]` as `{}`) shares one prepared statement. Sparse integer keys from `array_filter()` iterate in
+order; string elements are double-quoted with `\` and `"` escaped (keeping `""`, literal `"NULL"`,
+commas, braces, whitespace and Unicode unambiguous), and floats always use a `.` decimal point
+regardless of `LC_NUMERIC`. Nested arrays, objects, resources and raw NUL bytes (`\0`) inside string
+elements are refused fail-closed. Pair with `Operators::Any` / `Operators::NotAny` in the Query
+Builder for portable queries across MySQL and SQLite:
+
+```php
+$Rows = $Database->await($Database->query(
+   'SELECT id FROM items WHERE id = ANY($1) AND tag = ANY($2)',
+   [[9_000_000_000_001, 9_000_000_000_002], ['alpha', 'a,b"c', 'NULL']]
+))->Result->rows;
+```
 
 ### MySQL parameters
 
@@ -380,9 +401,13 @@ the same PHP types:
 - `DECIMAL` is a string, and so is every expression of that type: `SUM()` over an `INT` column,
   `AVG()` and a literal such as `1.5`.
 - `DATE`, `DATETIME` and `TIMESTAMP` are `DateTimeImmutable` in PHP's default time zone, built from
-  the wall-clock time the server sends — for a `TIMESTAMP`, in the session's `time_zone`. Zero
-  dates stay strings in both protocols: `'0000-00-00'` for `DATE`, and `'0000-00-00 00:00:00'`
-  (with `.000…` matching the column's fractional precision) for `DATETIME` and `TIMESTAMP`.
+  the wall-clock time the server sends — for a `TIMESTAMP`, in the session's `time_zone`. Zero and
+  partial-zero dates — where year, month, or day is `0`, such as `'0000-00-00'`, `'1980-00-00'`,
+  `'1980-05-00'`, `'0000-05-10'`, and `DATETIME`/`TIMESTAMP` values like `'1980-00-00 12:34:56'` or
+  `'1980-05-00 00:00:00.123456'` (accepted by MariaDB under default `sql_mode`) — stay exact raw
+  wire strings in both text and binary protocols instead of rolling back to an earlier calendar
+  date in `DateTimeImmutable` (preserving fractional digits matching the column's declared
+  precision).
 - `TIME` is a string, since it holds a duration that can pass 24 hours or be negative:
   `'-838:59:59'`. Both protocols format fractional seconds to the column's declared precision —
   `09:30:00.5` in a `TIME(1)` column reads as `'09:30:00.5'` with or without parameters.

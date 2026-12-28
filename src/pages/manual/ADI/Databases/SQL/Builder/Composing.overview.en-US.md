@@ -252,10 +252,73 @@ Every statement embedded in another — an `IN` subquery, a [derived table](#der
 - An embedded builder stays live: a change made after the outer builder compiled reaches its next
   `compile()` or `query()`. A compiled `Query` does not change.
 
-Only `Operators::In` and `Operators::NotIn` take a subquery: any other operator, a list and `set()`
-throw at the call, as
-**[Filters](/manual/ADI/Databases/SQL/Builder/Reading/overview/#filters)** describes. To compare with
-a subquery, write the whole condition as an `Expression`.
+`Operators::In`, `Operators::NotIn`, `Operators::Distinct` and `Operators::NotDistinct` take a
+builder or a compiled `Query` in place of a value array/scalar, in `filter()` and in `having()`.
+Any other operator, a list and `set()` throw at the call, as
+**[Filters](/manual/ADI/Databases/SQL/Builder/Reading/overview/#filters)** describes. For `EXISTS`
+predicates use [`exist()`](#exists-subqueries), and for scalar subqueries in the `SELECT` list use
+[`project()`](#scalar-subquery-projections).
+
+## EXISTS subqueries :version="v1.6.0";
+
+`exist()` embeds a builder or compiled `Query` as an `EXISTS (...)` or `NOT EXISTS (...)` predicate
+at the top level of `WHERE`, inside `nest()`, inside `join()` `ON` closures, or chained with `->or`
+/ `->and`:
+
+```php
+$HasPost = $Database
+   ->table(new Identifier('posts'))
+   ->select(new Expression('1'))
+   ->filter(new Identifier('posts.user_id'), Operators::Equal, new Expression('"users"."id"'))
+   ->filter(new Identifier('posts.status'), Operators::Equal, 'live');
+
+$Query = $Database
+   ->table(Tables::Users)
+   ->select(Columns::Id)
+   ->filter(Columns::Active, Operators::Equal, true)
+   ->exist($HasPost)
+   ->compile();
+```
+
+PostgreSQL:
+
+```sql
+SELECT "id" FROM "users" WHERE "active" = $1 AND EXISTS (SELECT 1 FROM "posts" WHERE "posts"."user_id" = "users"."id" AND "posts"."status" = $2)
+```
+
+Pass `not: true` for `NOT EXISTS (...)`. Placeholders are rebased in SQL text order, live embedded
+builders invalidate compile caches on mutation, `Query` objects with `$Followers` are rejected, and
+locking or side-effect subqueries route the outer query to the primary.
+
+## Scalar subquery projections :version="v1.6.0";
+
+`project()` appends a scalar subquery with a required alias at its exact position in the `SELECT`
+list relative to `select()`, `aggregate()` and `count()` (keeping `select($Query)` refused):
+
+```php
+$LivePosts = $Database
+   ->table(new Identifier('posts'))
+   ->count()
+   ->filter(new Identifier('posts.user_id'), Operators::Equal, new Expression('"users"."id"'))
+   ->filter(new Identifier('posts.status'), Operators::Equal, 'live');
+
+$Query = $Database
+   ->table(Tables::Users)
+   ->select(Columns::Id)
+   ->project($LivePosts, new Identifier('live_posts'))
+   ->filter(Columns::Active, Operators::Equal, true)
+   ->compile();
+```
+
+PostgreSQL:
+
+```sql
+SELECT "id", (SELECT COUNT(*) FROM "posts" WHERE "posts"."user_id" = "users"."id" AND "posts"."status" = $1) AS "live_posts" FROM "users" WHERE "active" = $2
+```
+
+Parameters inside `project()` are rebased before `FROM`, `JOIN` and `WHERE` in strict SQL order
+(`['live', true]` above). `$Alias` is validated at call time (`naming: true`), and read/write
+routing propagates from the embedded subquery.
 
 ## Derived tables
 
@@ -436,4 +499,4 @@ the SQL it compiles to, is in
 
 | Enum | Cases used here |
 | --- | --- |
-| `Operators` | `Between`, `Equal`, `Greater`, `In`, `NotIn` |
+| `Operators` | `Between`, `Distinct`, `Equal`, `Greater`, `In`, `NotDistinct`, `NotIn` |

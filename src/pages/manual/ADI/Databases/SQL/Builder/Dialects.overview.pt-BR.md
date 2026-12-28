@@ -90,7 +90,10 @@ Os parâmetros são `[1, 'Ada']` nos três. Como cada engine trata as colunas de
 | Placeholders | `$1`, `$2` | `?`, `?` | `?1`, `?2` |
 | [`output()`](/manual/ADI/Databases/SQL/Builder/Writing/overview/#retornar-output) | `RETURNING` | rejeitado | rejeitado (a extensão `sqlite3` executaria 2 vezes) |
 | [`upsert()`](/manual/ADI/Databases/SQL/Builder/Writing/overview/#upsert) | `ON CONFLICT` | `ON DUPLICATE KEY UPDATE` | `ON CONFLICT` |
-| [`reconcile()`](/manual/ADI/Databases/SQL/Builder/Writing/overview/#escolha-o-que-um-upsert-atualiza) | `ON CONFLICT`, com um alvo para atualizar | `ON DUPLICATE KEY UPDATE`, nunca com um alvo | `ON CONFLICT` |
+| [`reconcile()`](/manual/ADI/Databases/SQL/Builder/Writing/overview/#escolha-o-que-um-upsert-atualiza) | `ON CONFLICT`, alvo ou `ON CONSTRAINT`, `DO UPDATE ... WHERE` opcional | `ON DUPLICATE KEY UPDATE`, nunca alvo, constraint ou `WHERE` | `ON CONFLICT`, alvo e `DO UPDATE ... WHERE` opcional, nunca `ON CONSTRAINT` |
+| [`distinct(...$Columns)`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#distinct-on-postgresql) | `SELECT DISTINCT ON (...)` | rejeitado | rejeitado |
+| [`Operators::Distinct`, `NotDistinct`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#filtros) | `IS [NOT] DISTINCT FROM` | `NOT (a <=> b)` / `a <=> b` | `IS [NOT] DISTINCT FROM` (SQLite ≥ 3.39) |
+| [`Operators::Any`, `NotAny`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#filtros) | `= ANY($n)` / `NOT (col = ANY($n))` (1 parâmetro array, mesmo para `[]`) | `IN` / `NOT IN`, ou `1 = 0` / `1 = 1` para `[]` | `IN` / `NOT IN`, ou `1 = 0` / `1 = 1` para `[]` |
 | [`skip()` sem `limit()`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#limit-e-offset) | `OFFSET $1` | `LIMIT ? OFFSET ?`, com `9223372036854775807` como contagem | `LIMIT -1 OFFSET ?1` |
 | [`lock()`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#locks-de-linha) | `FOR UPDATE`, `FOR NO KEY UPDATE`, `FOR SHARE`, `FOR KEY SHARE` | `FOR UPDATE`, `FOR SHARE` | rejeitado |
 | [`Joins::Full`](/manual/ADI/Databases/SQL/Builder/Reading/overview/#joins) | `FULL JOIN` | rejeitado | `FULL JOIN` |
@@ -125,6 +128,9 @@ dentro de `compile($Dialect)` quando um builder que usou `output()` é reexecuta
 | Capability | O que cobre | PostgreSQL | MySQL | SQLite |
 | --- | --- | --- | --- | --- |
 | `Alias` | o `having()` cita uma coluna selecionada pelo alias | não | sim | não |
+| `ConflictCondition` | `reconcile(..., Condition:)` (`DO UPDATE SET ... WHERE`) | sim | não | sim |
+| `ConflictConstraint` | `reconcile(..., Constraint:)` (`ON CONFLICT ON CONSTRAINT`) | sim | não | não |
+| `DistinctOn` | `distinct(...$Columns)` (`SELECT DISTINCT ON (...)`) | sim | não | não |
 | `FullJoin` | `Joins::Full` | sim | não | sim |
 | `KeyLock` | `Locks::KeyShare`, `Locks::NoKeyUpdate` | sim | não | não |
 | `Lock` | `lock()` | sim | sim | não |
@@ -206,8 +212,8 @@ só a segunda.
 - **Os hooks** — `Dialect` declara oito métodos abstratos — `quote()`, `mark()`, `rebase()`,
   `order()`, `slice()`, `upsert()`, `match()` e `output()` — mais `check()`, que informa toda
   capability como suportada até você sobrescrevê-lo. Um `false` faz a chamada que precisa da capability
-  lançar. Os outros têm um corpo que você também pode sobrescrever: `bind()`, `express()`, `lock()`,
-  `paginate()` e `reconcile()`. Um dialeto que sobrescreve o `slice()` o mantém: o builder vincula a
+  lançar. Os outros têm um corpo que você também pode sobrescrever: `bind()`, `contain()`, `differ()`,
+  `express()`, `lock()`, `paginate()` e `reconcile()`. Um dialeto que sobrescreve o `slice()` o mantém: o builder vincula a
   contagem de linhas e o offset pelo `paginate()` só quando o `paginate()` é declarado na mesma classe
   que o `slice()` ou abaixo dela. Para tê-los vinculados, sobrescreva o `paginate()`. Os helpers protegidos `segment()` e
   `resolve()` fazem o quote de um nome com pontos e montam uma cláusula `ON CONFLICT`. Cada um está
@@ -274,6 +280,21 @@ um `check()` seu responde os que conhece e deixa os outros para o `parent::check
 a que ele responde `false` por padrão recusa a chamada que precisa dele.
 
 ```php
+contain (string|Closure $column, array $values, array &$parameters, bool $not = false): string
+```
+Escreve um predicado de pertinência para `Operators::Any` / `Operators::NotAny`. A base expande
+listas não vazias para `IN` / `NOT IN` e dobra `[]` para `1 = 0` / `1 = 1` (chamando uma closure
+`$column` só quando renderizada para que expressões vinculadas à esquerda não vazem parâmetros); o
+`PostgreSQL` vincula um único parâmetro array como `= ANY($n)` / `NOT (... = ANY($n))`.
+
+```php
+differ (string $column, string $right, bool $not = false): string
+```
+Escreve uma comparação null-safe para `Operators::Distinct` / `Operators::NotDistinct`:
+`IS [NOT] DISTINCT FROM` na base (`PostgreSQL`, `SQLite`) e `NOT (col <=> rhs)` / `col <=> rhs` no
+`MySQL`.
+
+```php
 bind (mixed $value, array &$parameters): string
 ```
 Acrescenta um valor a `$parameters` e retorna o placeholder dele.
@@ -298,11 +319,21 @@ contagem deixada no texto, como a do PostgreSQL e a do SQLite, precisa abrir a c
 sem quantidade de linhas também, o builder não escreve cláusula nenhuma e não o chama. A base retorna o que o `slice()` escreve.
 
 ```php
-reconcile (array $assignments, array $targets, array $updates, null|string $predicate, array &$parameters): string
+reconcile (
+   array $assignments,
+   array $targets,
+   array $updates,
+   null|string $predicate,
+   array &$parameters,
+   null|string $constraint = null,
+   null|array $condition = null
+): string
 ```
 Escreve a cláusula de conflito do `reconcile()`. `$updates` mapeia cada coluna com quote para `null`,
 o valor que chega, ou para uma expressão como `['SQL' => …, 'values' => […]]`. `$predicate` é o
-texto do predicado de um índice parcial.
+texto do predicado de um índice parcial, `$constraint` um nome de constraint única com quote
+(`ON CONSTRAINT`), e `$condition` um `['SQL' => …, 'values' => […]]` opcional para
+`DO UPDATE SET ... WHERE`.
 
 ```php
 public bool $paginated { get; }
@@ -393,13 +424,13 @@ qual compila, quando esse SQL é fixo:
 | Enum | Cases |
 |------|-------|
 | `Aggregates` | `Average` (`AVG`), `Count` (`COUNT`, desde a 1.0.3), `Maximum` (`MAX`), `Minimum` (`MIN`), `Sum` (`SUM`) |
-| `Capabilities` | `FullJoin`, `KeyLock`, `Lock`, `Output`, `Target`, `Untargeted`, `Upsert` — veja [Capabilities](#capabilities) |
+| `Capabilities` | `Alias`, `ConflictCondition`, `ConflictConstraint`, `DistinctOn`, `FullJoin`, `KeyLock`, `Lock`, `Output`, `Target`, `Untargeted`, `Upsert` — veja [Capabilities](#capabilities) |
 | `Joins` | `Full` (`FULL JOIN`), `Inner` (`JOIN`), `Left` (`LEFT JOIN`), `Right` (`RIGHT JOIN`) |
 | `Junctions` | `And` (`AND`), `Or` (`OR`) |
 | `Locks` | `KeyShare` (`FOR KEY SHARE`), `NoKeyUpdate` (`FOR NO KEY UPDATE`), `Share` (`FOR SHARE`), `Update` (`FOR UPDATE`) |
 | `Matches` | `Contains`, `ContainsInsensitive`, `EndsWith`, `EndsWithInsensitive`, `Insensitive`, `Like`, `StartsWith`, `StartsWithInsensitive`, `Text` — cada dialeto escreve o seu, veja [Diferenças que importam](#diferenças-que-importam) |
 | `Modes` | `Delete`, `Insert`, `Select`, `Update` |
 | `Nulls` | `First` (`NULLS FIRST`), `Last` (`NULLS LAST`) — o MySQL escreve uma ordenação por `IS NULL` no lugar |
-| `Operators` | `Between` (`BETWEEN … AND …`), `Equal` (`=`), `Greater` (`>`), `GreaterOrEqual` (`>=`), `In` (`IN (…)`), `IsFalse` (`IS FALSE`), `IsNotNull` (`IS NOT NULL`), `IsNull` (`IS NULL`), `IsTrue` (`IS TRUE`), `Less` (`<`), `LessOrEqual` (`<=`), `NotBetween` (`NOT BETWEEN … AND …`), `NotIn` (`NOT IN (…)`), `Unequal` (`<>`) |
+| `Operators` | `Any` (`ANY`), `Between` (`BETWEEN … AND …`), `Distinct` (`IS DISTINCT FROM` / `NOT (<=>)`), `Equal` (`=`), `Greater` (`>`), `GreaterOrEqual` (`>=`), `In` (`IN (…)`), `IsFalse` (`IS FALSE`), `IsNotNull` (`IS NOT NULL`), `IsNull` (`IS NULL`), `IsTrue` (`IS TRUE`), `Less` (`<`), `LessOrEqual` (`<=`), `NotAny` (`NOT ANY`), `NotBetween` (`NOT BETWEEN … AND …`), `NotDistinct` (`IS NOT DISTINCT FROM` / `<=>`), `NotIn` (`NOT IN (…)`), `Unequal` (`<>`) |
 | `Orders` | `Asc` (`ASC`), `Desc` (`DESC`) |
 | `Waits` | `Never` (`NOWAIT`), `Skip` (`SKIP LOCKED`) |

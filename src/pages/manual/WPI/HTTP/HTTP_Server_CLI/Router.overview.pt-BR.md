@@ -86,6 +86,14 @@ yield $Router->route('/dados', function ($Request, $Response) {
 }, [GET, POST]);
 ```
 
+### Fallback automático de `HEAD` :version="v1.6.0";
+
+Conforme a RFC 9110 §9.3.2, uma requisição `HEAD` recorre automaticamente a uma rota `GET` correspondente em rotas raiz (`/`), estáticas, `serve()`, dinâmicas (`:param`) e grupos aninhados, tanto em HTTP/1.1 quanto em HTTP/2. A resposta preserva o código de status, os middlewares e o `Content-Length` exato da rota `GET`, emitindo zero bytes de corpo no fio.
+
+- Rotas `HEAD` explícitas e rotas sem método sempre têm precedência sobre o fallback para `GET` (independentemente da ordem de registro).
+- `HEAD` em uma rota não-`GET` (como somente `POST`, `PUT` ou `DELETE`) ou em caminho inexistente continua respondendo `404`.
+- `$Router->Routes` mantém os métodos exatamente como foram registrados (ex.: `['GET']`).
+
 ## Rotas de corpo fixo
 
 `serve()` registra uma rota que sempre responde com a mesma string — não há handler. É a forma mais curta e mais rápida de publicar uma resposta constante, como um health check ou uma página fixa:
@@ -236,7 +244,7 @@ yield $Router->route('/pagina/:*', function () use ($Router) {
 
 ### Catch-all genérico (fallback 404) :updated="v1.6.0";
 
-Quando um Router possui ao menos uma rota, nenhuma rota casa com a requisição e o handler deixa `$Response` intacto, o servidor responde automaticamente com `404` passando pelos middlewares registrados via `$Router->intercept()` no escopo raiz (um handler `void` que pretenda devolver um `200` vazio explícito junto a rotas registradas deve retornar `$Response` ou chamar `$Response->send()` / `$Response->end()`). Registre uma rota `/*` quando quiser personalizar o corpo ou os cabeçalhos da resposta 404:
+Quando um Router possui ao menos uma rota, nenhuma rota casa com a requisição e o handler deixa `$Response` intacto, o servidor responde automaticamente com `404` passando pelos middlewares registrados via `$Router->intercept()` no escopo raiz — mesmo quando um middleware global pré-handler como `RequestId` adiciona cabeçalhos antes do roteamento. Um handler `void` que pretenda devolver um `200` vazio explícito junto a rotas registradas pode retornar `$Response`, invocar `$Response(code: 200)` / `$Response->code(200)` ou chamar `$Response->send()` / `$Response->end()`. Registre uma rota `/*` quando quiser personalizar o corpo ou os cabeçalhos da resposta 404:
 
 ```php
 yield $Router->route('/*', function ($Request, $Response) {
@@ -260,18 +268,18 @@ yield $Router->route('/busca/:consulta*', function ($Request, $Response) {
 
 ## Cache de Rotas
 
-O Router automaticamente armazena em cache todas as definições de rotas na **primeira requisição**. Requisições subsequentes resolvem rotas do cache sem re-executar o Generator.
+O Router armazena em cache todas as definições de rotas uma vez por worker — durante a partida do worker para handlers declarativos com `yield` (`Generator`), ou na **primeira requisição** para handlers sem `Generator`. Requisições subsequentes resolvem rotas diretamente do cache sem re-executar os registros de rota.
 
 ### Como funciona
 
-1. **Primeira requisição**: o Generator é inteiramente iterado, cada `yield $Router->route(...)` popula as tabelas de cache.
+1. **Partida do worker / primeira requisição**: desde a v1.6.0, os workers pré-aquecem handlers declarativos com `yield` (`Generator`) uma vez na partida do worker (`HTTP_Server_CLI::wire()`), passando um `Request` vazio (`method` e `URI` em branco) antes da primeira conexão — para que rotas HTTP/2 em streaming (`stream: true`) já funcionem no stream 1. Evite efeitos colaterais ou código que dependa da requisição antes de produzir as rotas com `yield`. Handlers sem `Generator` que registram rotas com chamadas diretas a `$Router->route(...)` aquecem na primeira requisição.
 2. **Requisições subsequentes**: o método `resolve()` realiza uma busca direta:
-   - **Rotas estáticas** — busca O(1) em hash-table por URL + método.
-   - **Rotas dinâmicas** — índice O(1) pelo primeiro segmento + O(m) match de regex dentro do bucket do segmento.
+   - **Rotas estáticas** — busca O(1) em hash-table por URL + método (com fallback automático `HEAD` → `GET`).
+   - **Rotas dinâmicas** — índice O(1) pelo primeiro segmento + O(m) match de regex dentro do bucket do segmento (com fallback automático `HEAD` → `GET`).
    - **Catch-all** — fallback após todas as rotas específicas serem verificadas.
 3. **Grupos aninhados** são expandidos no cache durante o warmup (ex: `/admin/:*` → `/admin/dashboard`, `/admin/settings`).
 
-O cache é por-worker (cada processo worker aquece seu próprio cache na primeira requisição).
+O cache é por-worker (cada processo worker aquece seu próprio cache uma vez na partida para handlers declarativos com `yield`, ou na primeira requisição para handlers sem `Generator`).
 
 ### Status do cache
 

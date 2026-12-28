@@ -26,6 +26,18 @@ $Response->code; // 200
 $Response->status; // 'OK'
 ```
 
+`refusal` :version="v1.6.0";: Deterministic policy refusal reason (`null|Bootgly\WPI\Nodes\HTTP_Client_CLI\Guard\Reasons`). Populated alongside `code === 0` only when a request or redirect was refused by policy (never retried by `maxRetries`); stays `null` on normal responses and transient DNS/TCP/TLS failures.
+
+```php
+$Response->refusal; // null, or Reasons::Address / Reasons::Taint / Reasons::Hops / ...
+```
+
+`address` :version="v1.6.0";: Actual connected remote peer IP address (canonicalized without port or brackets), populated once a transport connection is established to carry the request on HTTP/1.1 or HTTP/2 across fresh dials and pooled reuse — including if the peer closes without sending a response (`''` when never connected or refused pre-connect).
+
+```php
+$Response->address; // '93.184.216.34' or '::1'
+```
+
 ### Special status values
 
 `code === 0` means no HTTP response was produced; `status` names why:
@@ -39,6 +51,7 @@ $Response->status; // 'OK'
 | `0` | `'Response Header Fields Too Large'` | The response head passed its 64 KiB cap. |
 | `0` | `'Invalid Response'` | The status line, a header field, `Content-Length` or `Transfer-Encoding` is not valid HTTP/1.x framing, or more than 64 interim (1xx) responses came before the final one (HTTP/1.1). |
 | `0` | `'Invalid Chunked Encoding'` | The chunked framing is not valid. |
+| `0` | `'Address Refused'` / `'Host Refused'` / `'Port Refused'` / `'Scheme Refused'` / `'Credentials Refused'` / `'Mixed Address Refused'` / `'Taint Refused'` / `'Redirect Refused'` / `'Insecure Redirect'` / `'Too Many Redirects'` | Deterministic policy refusal (`$Response->refusal` holds the exact `Guard\Reasons` case; never retried). |
 
 A status line without a reason phrase (`HTTP/1.1 200`) is valid: `code` is `200` and `status` is `''`. A code from 600 to 999 is handled like a server error: the response is framed normally and `code` keeps the value the upstream sent.
 
@@ -158,6 +171,10 @@ All decoding is transparent — `$Response->body` always contains the final, dec
 
 Every body is collected read by read and its head is parsed once, so a large `Content-Length` or close-delimited body costs about what a chunked one does. A `Content-Length` or close-delimited body that never completes — truncated, timed out — still reports the bytes that arrived in `Body->raw` and `Body->downloaded`, with `Body->waiting` left `true`.
 
+Over **HTTPS on HTTP/1.1**, a close-delimited response (no `Content-Length` and no `Transfer-Encoding: chunked`) is treated as complete only when the server closes TLS cleanly with a `close_notify` alert (RFC 9112 §9.8). If the server sends the body and closes only the underlying TCP connection without `close_notify`, the request fails with `code === 0` and `status === 'Connection Lost'` (any bytes already received remain readable in `$Response->Body->raw`).
+
+On both **HTTP/1.1 and HTTP/2**, receiving more than `HTTP_Client_CLI::INTERIM_LIMIT` (`64`) interim `1xx` responses before the final response fails the leg with `code === 0` and `status === 'Invalid Response'`.
+
 ## Reset
 
 Reset the response to its default state for reuse:
@@ -167,6 +184,8 @@ $Response->reset();
 // protocol = 'HTTP/1.1'
 // code = 0
 // status = ''
+// refusal = null
+// address = ''
 // closeConnection = false
 // Headers and Body are also reset.
 ```

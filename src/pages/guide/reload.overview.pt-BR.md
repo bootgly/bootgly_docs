@@ -37,17 +37,30 @@ reload
 ## O que acontece no reload
 
 1. O master recebe o sinal de reload (`SIGUSR2`).
-2. **Checagem de preflight (desde a v1.6.0).** Antes de drenar qualquer worker ou encerrar o
-   certificador do Auto-TLS, o master sobe a nova imagem em disco dentro de um processo filho
-   isolado e somente-leitura até a entrada de `Server::start()` (limite de 10 segundos). Isso valida
-   sintaxe PHP, configuração, listeners duplicados e arquivos estáticos `secure:` de certificado/chave
-   TLS sem abrir portas nem disparar `Project.Shutdown`. Se o preflight falhar, o reload é abortado
-   com o motivo no log enquanto o servidor em execução continua atendendo normalmente.
+2. **Checagem de preflight (desde a v1.6.0).** Antes de drenar qualquer worker (TCP), parar os
+   workers (UDP) ou encerrar o certificador do Auto-TLS, o master sobe a nova imagem em disco
+   dentro de um processo filho isolado e somente-leitura até a entrada de `Server::start()` (limite
+   configurável em `TCP_Server_CLI::$preflightTimeout` ou `UDP_Server_CLI::$preflightTimeout`,
+   padrão `10` segundos). Isso valida sintaxe PHP, configuração, listeners duplicados, arquivos
+   estáticos `secure:` de certificado/chave TLS, opções (`options`) do Auto-TLS (em modo
+   somente-leitura quando já existe certificado guardado) e permissão de escrita da pasta de estado
+   sem abrir portas, sem disparar `Project.Shutdown` e **sem executar callbacks
+   `register_shutdown_function()` da aplicação** enquanto o servidor no ar atende. Durante a espera
+   do preflight, o master continua supervisionando e repondo workers que morram. Se o preflight
+   falhar, o reload é abortado com o motivo no log (priorizando um canal de erro dedicado para que
+   saídas verbosas na partida não escondam erros de sintaxe) enquanto o servidor em execução
+   continua atendendo normalmente.
 3. Cada worker para de aceitar novas conexões, fecha as que ninguém está usando, **conclui suas
-   requisições em andamento** (drain gracioso) e depois sai. Após `drainTimeout` segundos (padrão
-   `30`) ele sai com o que ainda estiver aberto, e um worker travado é encerrado à força.
-4. O master substitui a própria imagem de processo por uma nova (`pcntl_exec`) usando o comando
-   com que foi iniciado, inclusive as opções do PHP (`-d`, `-c`, `-n`). Como a imagem de processo é
+   requisições em andamento** (drain gracioso) e depois sai. Novas conexões esperam na fila de
+   escuta até o último worker antigo sair. Após `drainTimeout` segundos (padrão `30`), os workers
+   saem e qualquer requisição ainda em andamento é cortada; um worker travado que não tenha saído é
+   encerrado à força 5 segundos depois.
+4. Nos servidores TCP, se algum arquivo carregado durante o preflight mudou no disco enquanto os
+   workers drenavam, o master executa uma nova checagem rápida antes de trocar a imagem; se a
+   versão alterada falhar, o reload é abortado e o master sobe de volta os workers a partir da
+   imagem atual em memória para que a versão anterior continue atendendo. Caso contrário, o master
+   substitui a própria imagem de processo por uma nova (`pcntl_exec`) usando o comando com que foi
+   iniciado, inclusive as opções do PHP (`-d`, `-c`, `-n`). Como a imagem de processo é
    substituída, o PHP relê cada arquivo do disco — é por isso que as classes recarregam, o que um
    reboot in-place não consegue fazer — e lê o `php.ini` de novo.
 5. O master novo assume os sockets de escuta do antigo, aplica a configuração como ela está agora e
@@ -166,6 +179,27 @@ use Bootgly\WPI\Interfaces\TCP_Server_CLI;
 TCP_Server_CLI::$drainTimeout = 5;
 ```
 
+### Prazo da checagem de preflight :version="v1.6.0";
+
+Se a sua aplicação aquece caches ou executa uma inicialização mais demorada antes de chamar
+`Server::start()` e leva mais do que o padrão de 10 segundos do preflight, aumente
+`$preflightTimeout` (em segundos) antes de iniciar o servidor:
+
+```php
+use Bootgly\WPI\Interfaces\TCP_Server_CLI;
+
+TCP_Server_CLI::$preflightTimeout = 20;
+```
+
+Em um servidor UDP (`UDP_Server_CLI`), configure a propriedade correspondente antes de chamar
+`start()`:
+
+```php
+use Bootgly\WPI\Interfaces\UDP_Server_CLI;
+
+UDP_Server_CLI::$preflightTimeout = 20;
+```
+
 ## Reload vs restart
 
 ```bash
@@ -178,21 +212,29 @@ um cold start limpo.
 
 ## Ressalvas
 
-- **Uma janela sem respostas.** As requisições em andamento são concluídas e as novas conexões
-  esperam em vez de serem recusadas, mas nenhuma porta do servidor responde a um cliente novo até o
-  último worker antigo sair. Isso não é zero-downtime: um download, um upload ou um stream longo faz
-  todo cliente novo esperar por ele, até o `drainTimeout`.
+- **Uma janela sem respostas (espera e corte no drain).** As requisições em andamento são
+  concluídas e as novas conexões esperam na fila de escuta em vez de serem recusadas, mas nenhuma
+  porta do servidor responde a um cliente novo até o último worker antigo sair e os workers novos
+  subirem. Isso não é zero-downtime com sobreposição: uma requisição lenta, um download, um upload
+  ou um stream longo faz todo cliente novo esperar por ele até o `drainTimeout` (padrão `30`
+  segundos), e qualquer requisição ainda em andamento quando o `drainTimeout` vence é cortada (com
+  teto de encerramento forçado 5 segundos depois para workers bloqueados).
 - **Um cliente que abre uma porta TLS e não diz nada** — uma conexão TCP que nunca inicia o seu
   handshake — segura o reload até o `TCP_Server_CLI::$handshakeTimeout` (10 segundos) fechá-la.
-- **Escopo do preflight e boot duplo.** Desde a v1.6.0, um erro de sintaxe, uma classe que falta,
-  uma configuração que lança exceção, um listener duplicado, um `die()`/`exit()` precoce ou um
-  arquivo estático `secure:` de certificado/chave TLS ausente ou ilegível abortam o reload no
-  preflight mantendo o servidor no ar. Tenha dois cuidados em mente: (1) o código de boot antes de
-  `Server::start()` executa **duas vezes** por reload (uma no preflight e outra no re-exec real),
-  então mantenha a inicialização sem efeitos colaterais ou proteja-os quando
-  `getenv('BOOTGLY_RELOAD_PREFLIGHT') !== false`; (2) o preflight tem limite de 10 segundos e não
-  enxerga código carregado sob demanda na primeira requisição nem arquivos alterados entre o
-  preflight e o `pcntl_exec`.
+- **Escopo do preflight e boot duplo.** Desde a v1.6.0, tanto reloads TCP (`HTTP_Server_CLI`,
+  `WS_Server_CLI`, `TCP_Server_CLI`) quanto UDP (`UDP_Server_CLI`) passam pelo preflight: um erro
+  de sintaxe, uma classe que falta, uma configuração que lança exceção, um listener duplicado, um
+  `die()`/`exit()` precoce, uma pasta de estado sem escrita, um arquivo estático `secure:` de
+  certificado/chave TLS inválido ou opções (`options`) inválidas no Auto-TLS abortam o reload
+  mantendo o servidor no ar. Funções `register_shutdown_function()` da aplicação não executam
+  durante o preflight (nem no reload aceito nem no recusado), e arquivos modificados no disco
+  durante a drenagem dos workers TCP disparam uma nova checagem automática com retorno dos workers
+  da imagem em memória se a versão alterada falhar. Tenha dois cuidados em mente: (1) o código de
+  boot antes de `Server::start()` executa **duas vezes** por reload (uma no preflight e outra no
+  re-exec real), então mantenha a inicialização sem efeitos colaterais ou proteja-os quando
+  `getenv('BOOTGLY_RELOAD_PREFLIGHT') !== false`; (2) o preflight é limitado por
+  `$preflightTimeout` (padrão `10` segundos) e não enxerga código carregado sob demanda após
+  `Server::start()` (por exemplo, na primeira requisição).
 - **Opções do PHP.** Desde a v1.5.6, um reload mantém as opções do PHP com que o servidor foi iniciado:
   as de `php -d … bootgly project <nome> start` e as que o comando global `bootgly` acrescenta para o
   OPcache e o JIT. Um valor definido ali vence o `php.ini`, então um valor novo pede um `restart`, que usa
@@ -223,6 +265,24 @@ reload
 
 O comando de modo interativo (disponível sob `start -i`). Sinaliza o master do servidor atual
 para recarregar — comportamento idêntico ao `project <nome> reload`.
+
+```php
+\Bootgly\WPI\Interfaces\TCP_Server_CLI::$preflightTimeout = 10;
+```
+
+Segundos que o master aguarda o processo filho de preflight do reload subir a nova imagem até
+`Server::start()` (limitado entre `1` e `86400` segundos). Se o prazo expirar, o reload é abortado com
+uma mensagem de log citando esta propriedade e o servidor em execução segue atendendo. Aplica-se a
+`TCP_Server_CLI`, `HTTP_Server_CLI` e `WS_Server_CLI`. Desde a v1.6.0.
+
+```php
+\Bootgly\WPI\Interfaces\UDP_Server_CLI::$preflightTimeout = 10;
+```
+
+Segundos que o master de `UDP_Server_CLI` aguarda o processo filho de preflight do reload subir a
+nova imagem até `Server::start()` (limitado entre `1` e `86400` segundos). Se o preflight falhar ou
+estourar o prazo, o reload é abortado e os workers UDP em execução continuam atendendo sem
+interrupção. Desde a v1.6.0.
 
 ```php
 \Bootgly\WPI\Interfaces\TCP_Server_CLI::$stopTimeout = 5;

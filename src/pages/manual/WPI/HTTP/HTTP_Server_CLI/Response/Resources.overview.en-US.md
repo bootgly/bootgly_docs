@@ -1128,7 +1128,7 @@ never crosses contexts.
 ## HTTP methods
 
 ```php
-__construct (string $host, null|int $port = null, null|array $secure = null, null|array $pool = null, int|float $timeout = 30, int|float $connectTimeout = 30, int $maxRedirects = 10, int $maxRetries = 0, null|bool $enableHTTP2 = null, null|int $maxResponseBytes = null, int|float $idleTimeout = 0)
+__construct (string $host, null|int $port = null, null|array $secure = null, null|array $pool = null, int|float $timeout = 30, int|float $connectTimeout = 30, int $maxRedirects = 10, int $maxRetries = 0, null|bool $enableHTTP2 = null, null|int $maxResponseBytes = null, int|float $idleTimeout = 0, null|Guard $Guard = null)
 ```
 
 Builds the resource and the fresh `HTTP_Client_CLI` it embeds on the worker reactor. `$host` is
@@ -1139,7 +1139,7 @@ inside one deferral (`['min' => N, 'max' => N]`); `$timeout` is the response tim
 the name's lookup, the dial **and** the TLS handshake (`0` = no timeout); `$maxRedirects` caps redirect following,
 which stays within the upstream origin (`0` = disabled); `$maxRetries` caps retries on connection/timeout failure (`0` = disabled); `$enableHTTP2` selects HTTP/2 negotiation (`null` = ALPN when secure; `true` = also h2c;
 `false` = never); `$maxResponseBytes` caps the raw bytes of each upstream response (`null` = the
-client's default, 16 MiB; `0` = unbounded); and `$idleTimeout` bounds peer silence in seconds (`0` = disabled). Throws `RuntimeException` when constructed outside the HTTP server reactor.
+client's default, 16 MiB; `0` = unbounded); `$idleTimeout` bounds peer silence in seconds (`0` = disabled); and `$Guard` attaches an optional `HTTP_Client_CLI\Guard` outbound SSRF & per-hop redirect policy to the embedded client (keeping `pin()` active unless `$Client->Redirection` is replaced). Throws `RuntimeException` when constructed outside the HTTP server reactor.
 
 ```php
 on (Event & BackedEnum $Event, Closure $Callback, null|string $key = null): static

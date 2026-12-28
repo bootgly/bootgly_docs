@@ -156,10 +156,10 @@ $Operation = $Database->await($Database->query(
 $Operation->Result->cell; // '{"note": null}'
 ```
 
-Valores `DateTimeInterface`, arrays e objetos — inclusive os `Stringable` — são recusados: o
-`query()` falha a operação com `PostgreSQL parameter must be scalar or null.` antes de qualquer
-envio, e o `await()` a lança. Formate a data antes, mantendo o offset (`P`): sem ele, um
-`timestamptz` lê o texto no fuso horário da sessão e grava outro instante.
+Valores `DateTimeInterface`, outros objetos — inclusive os `Stringable` — e resources são
+recusados: o `query()` falha a operação com `PostgreSQL parameter must be scalar, array or null.`
+antes de qualquer envio, e o `await()` a lança. Formate a data antes, mantendo o offset (`P`): sem
+ele, um `timestamptz` lê o texto no fuso horário da sessão e grava outro instante.
 
 ```php
 use DateTimeImmutable;
@@ -171,7 +171,7 @@ try {
    $Database->await($Database->query('UPDATE events SET starts = $1 WHERE id = $2', [$Starts, 1]));
 }
 catch (RuntimeException $Exception) {
-   $Exception->getMessage(); // PostgreSQL parameter must be scalar or null.
+   $Exception->getMessage(); // PostgreSQL parameter must be scalar, array or null.
 }
 
 $Database->await($Database->query(
@@ -185,6 +185,30 @@ Colunas de data e hora continuam voltando como `DateTimeImmutable` (veja
 ligado de novo. Pelo mesmo motivo, uma entidade do ORM com uma coluna `DateTimeImmutable` gravável
 falha no `save()` com a mesma mensagem, por enquanto. MySQL e SQLite ligam uma data como ela é;
 **[Mapeamento de tipos](/manual/ADI/Databases/SQL/Drivers/Types/overview/)** compara os três drivers.
+
+### Parâmetros de array :version="v1.6.0";
+
+Um `array` PHP 1D de escalares e `null` é codificado como literal de array canônico do PostgreSQL em
+formato texto (`{...}`) com OID `0` (também quando o SQL traz um cast de array como `$1::bigint[]`,
+`$1::char(64)[]` ou `$1::integer ARRAY`, tanto para valores array quanto para `null`). O servidor
+infere o tipo concreto de array (`_int8`, `_bpchar`, `_text`, `_uuid`, `_varchar`, …) e qualquer
+tamanho de lista — inclusive `[]` como `{}` — reutiliza um único prepared statement:
+
+```php
+$Operation = $Database->await($Database->query(
+   'SELECT id FROM items WHERE id = ANY($1) AND tag = ANY($2)',
+   [[9_000_000_000_001, 9_000_000_000_002], ['alpha', 'a,b"c', 'NULL']]
+));
+```
+
+Chaves inteiras esparsas (como o retorno de `array_filter()`) são iteradas em ordem; elementos
+string vão entre aspas duplas com `\` e `"` escapados para que strings vazias, `"NULL"` literal,
+vírgulas, chaves, espaços e Unicode fiquem sem ambiguidade, e floats sempre usam `.` como separador
+decimal independentemente de `LC_NUMERIC`. Arrays aninhados, objetos e resources dentro de um array
+falham a operação com `PostgreSQL array parameter elements must be scalar or null.`, e um byte NUL
+(`\0`) dentro de um elemento string falha com
+`PostgreSQL array string element must not contain a NUL byte.` No Query Builder, combine com
+`Operators::Any` / `Operators::NotAny` para queries portáveis entre MySQL e SQLite.
 
 ## Prepared statements
 
@@ -395,7 +419,9 @@ driver não têm `code`:
 | `PostgreSQL SCRAM-SHA-256 mechanism is not available.` | O servidor oferece só `SCRAM-SHA-256-PLUS` |
 | `PostgreSQL authentication method is not supported: 7.` | Kerberos, GSSAPI, SSPI ou outro método |
 | `PostgreSQL SASL server signature is invalid.` | A mensagem SCRAM final do servidor não prova que ele conhece a senha |
-| `PostgreSQL parameter must be scalar or null.` | Um parâmetro `DateTimeInterface`, array ou objeto |
+| `PostgreSQL parameter must be scalar, array or null.` | Um parâmetro `DateTimeInterface`, objeto ou resource |
+| `PostgreSQL array parameter elements must be scalar or null.` | Um array aninhado, objeto ou resource dentro de um parâmetro array |
+| `PostgreSQL array string element must not contain a NUL byte.` | Um byte NUL (`\0`) dentro de um elemento string de um parâmetro array |
 | `PostgreSQL cancellation requires BackendKeyData.` | `cancel()` num statement em execução de uma sessão que nunca enviou as chaves ao driver |
 | `PostgreSQL cancel connection failed: Connection refused.` | O side channel do cancel não conseguiu conectar |
 | `PostgreSQL cancel request write failed.` | O side channel aceitou menos que o `CancelRequest` inteiro |
@@ -419,8 +445,8 @@ prepare (Operation $Operation): Operation
 Monta as mensagens de wire da operação — `Query` sem parâmetros;
 `Parse + Describe + Bind + Describe + Execute + Sync` em um miss do cache; `Bind + Execute + Sync`
 em um hit, com um `Describe` antes do `Execute` enquanto o layout do resultado ainda não é
-conhecido. Falha a operação com `PostgreSQL parameter must be scalar or null.` para um parâmetro que
-não consegue enviar.
+conhecido. Falha a operação com `PostgreSQL parameter must be scalar, array or null.` (ou os erros
+de elemento de array acima para itens inválidos) para um parâmetro que não consegue enviar.
 
 ```php
 advance (Operation $Operation): Operation

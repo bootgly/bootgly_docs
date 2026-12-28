@@ -213,8 +213,10 @@ protocol; both are cast by column type:
 - `TINYINT` — `BOOLEAN` included —, `SMALLINT`, `MEDIUMINT`, `INT`, `BIGINT` and `YEAR` → `int`; a
   `BIGINT UNSIGNED` past `PHP_INT_MAX` → an exact decimal `string`;
 - `FLOAT` and `DOUBLE` → `float`; `DECIMAL` → `string`, so no digit is lost;
-- `DATE`, `DATETIME` and `TIMESTAMP` → `DateTimeImmutable`; a zero date (`0000-00-00`) stays a
-  string;
+- `DATE`, `DATETIME` and `TIMESTAMP` → `DateTimeImmutable`; zero and partial-zero dates (where
+  year, month, or day is `0`, such as `'0000-00-00'`, `'1980-00-00'`, `'1980-05-00'`,
+  `'0000-05-10'`, and `DATETIME`/`TIMESTAMP` values like `'1980-05-00 00:00:00.123456'`) stay exact
+  raw wire strings in both text and binary protocols instead of rolling back;
 - `TIME` → `string`, since a duration can pass 24 hours (`'838:59:59'`);
 - any other type, such as `JSON`, `ENUM`, `SET` or text → a `string`; `BIT` and `BLOB` → the raw
   bytes.

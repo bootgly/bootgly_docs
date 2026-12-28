@@ -407,6 +407,12 @@ and an error thrown inside the command is caught instead of ending the worker. S
   [Select](/manual/WPI/Events/Select/overview/)).
 - In `Interactive` mode, a worker reforked while the server is paused starts paused and joins the next
   resume.
+- Since v1.6.0, a reload (`SIGUSR2` / `reload`) runs an isolated, read-only preflight check up to
+  `start()` before stopping workers — validating syntax, configuration, handler wiring, host
+  resolution and state writability without binding the serving port or running application
+  `register_shutdown_function()` callbacks (bounded by `UDP_Server_CLI::$preflightTimeout`, default
+  `10` seconds; see [Reload](/guide/reload/overview/)). If preflight fails, the reload is aborted
+  and the running workers keep serving.
 - A stop signal (`SIGTERM`, `SIGINT`, `SIGQUIT`, `SIGHUP`) that arrives while a reload is under way
   stops the server instead of being lost in the re-executed master.
 - As PID 1 — a container whose entrypoint runs the server without an init — the master also reaps
@@ -458,6 +464,14 @@ return new Project(
 ## Reference
 
 ### `UDP_Server_CLI`
+
+```php
+public static int $preflightTimeout = 10;
+```
+
+Maximum time in seconds the master waits for the reload preflight child to reach `start()`
+(clamped to `1`–`86400` seconds). Cited in the `Reload aborted` timeout log when exceeded. Since
+v1.6.0.
 
 ```php
 public function __construct (

@@ -35,6 +35,7 @@ selects the driver through the `database` config scope — see
 | TLS | yes (`secure` modes) | yes (`secure` modes) | — |
 | Authentication | cleartext, MD5, SCRAM-SHA-256 (cleartext/MD5, or SCRAM below 4096 iterations, need TLS or `disable` on a non-loopback host under `prefer`) | `mysql_native_password`, `caching_sha2_password` (full auth via TLS or pinned RSA key) | — |
 | Prepared statements | extended protocol + LRU cache | binary protocol + LRU cache | `SQLite3Stmt` + LRU cache |
+| 1D `array` parameters (`= ANY($n)`) | yes (text-format `{...}`, backend-inferred OID) | refused — use `Operators::Any` to expand to `IN` | refused — use `Operators::Any` to expand to `IN` |
 | `DateTimeInterface` parameters | refused — format the value first | bound as `Y-m-d H:i:s.u` | bound as `Y-m-d H:i:s.u` |
 | `RETURNING` | yes | no — `Result->inserted` instead | no — the `sqlite3` extension would run it twice |
 | Generated keys | `RETURNING` rows | `Result->inserted` (OK packet) | `Result->inserted` (`lastInsertRowID`) |
@@ -225,7 +226,7 @@ Each driver shapes `error` its own way:
   `1`.
 
 A failure raised by the driver or the pool instead of the database carries no `code`: a parameter
-the driver cannot bind (`PostgreSQL parameter must be scalar or null.`), SQLite's refused
+the driver cannot bind (`PostgreSQL parameter must be scalar, array or null.`), SQLite's refused
 `RETURNING`, an elapsed deadline, a pool refusal (see
 **[Pool errors](/manual/ADI/Database/Pool/overview/#errors)**). On SQLite, a positional parameter
 past the statement's last placeholder is refused by the engine, not the driver, so it carries one:

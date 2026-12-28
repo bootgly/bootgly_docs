@@ -244,8 +244,8 @@ strings, for now:
 
 | Driver | A `date` or `timestamp` hydrates as | `save()` accepts |
 |---|---|---|
-| PostgreSQL | `DateTimeImmutable` | A string. A `DateTimeInterface` fails the operation with `PostgreSQL parameter must be scalar or null.` |
-| MySQL | `DateTimeImmutable`; a zero date stays a string | A string or a `DateTimeInterface` |
+| PostgreSQL | `DateTimeImmutable` | A string. A `DateTimeInterface` fails the operation with `PostgreSQL parameter must be scalar, array or null.` |
+| MySQL | `DateTimeImmutable`; zero and partial-zero dates stay strings | A string or a `DateTimeInterface` |
 | SQLite | The string that was stored | A string or a `DateTimeInterface` |
 
 Type a temporal property for the drivers it runs on: `null|DateTimeImmutable` on PostgreSQL and
