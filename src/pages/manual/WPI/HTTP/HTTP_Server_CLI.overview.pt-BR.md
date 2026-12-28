@@ -761,8 +761,8 @@ O método `on()` registra callbacks para o ciclo de vida do servidor e o tratame
 | Evento | Callback | Descrição |
 |---|---|---|
 | `Events::RequestReceived` | `callable` | Obrigatório — trata cada requisição HTTP recebida. |
-| `Events::ServerAdvertised` | `?callable` | Opcional — banner de inicialização; disparado no processo que possui o terminal (no modo Daemon, o launcher). |
-| `Events::ServerStarted` | `?callable` | Opcional — disparado após todos os workers estarem ativos. |
+| `Events::ServerAdvertised` | `?callable` | Opcional — banner de inicialização; disparado no processo que possui o terminal (no modo Daemon, o launcher). Exceções são capturadas e registradas em log sem interromper o servidor. |
+| `Events::ServerStarted` | `?callable` | Opcional — disparado após todos os workers estarem ativos. Na partida inicial, uma exceção não tratada falha a inicialização; em reload (`SIGUSR2`), ela é capturada e registrada em log para manter o servidor no ar. |
 | `Events::ServerStopped` | `?callable` | Opcional — disparado após todos os workers serem encerrados. |
 
 ### `Events::RequestReceived`

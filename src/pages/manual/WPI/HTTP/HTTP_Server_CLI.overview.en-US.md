@@ -741,8 +741,8 @@ The `on()` method registers callbacks for server lifecycle and request handling:
 | Event | Callback | Description |
 |---|---|---|
 | `Events::RequestReceived` | `callable` | Required — handles each incoming HTTP request. |
-| `Events::ServerAdvertised` | `?callable` | Optional — launch banner; fires on the process that owns the terminal (on Daemon mode, the launcher). |
-| `Events::ServerStarted` | `?callable` | Optional — fires after all workers are up. |
+| `Events::ServerAdvertised` | `?callable` | Optional — launch banner; fires on the process that owns the terminal (on Daemon mode, the launcher). Exceptions are caught and logged without aborting the server. |
+| `Events::ServerStarted` | `?callable` | Optional — fires after all workers are up. On initial startup, an uncaught exception fails startup; on a `SIGUSR2` reload, it is caught and logged so the reloaded server stays online. |
 | `Events::ServerStopped` | `?callable` | Optional — fires after all workers are stopped. |
 
 ### `Events::RequestReceived`
