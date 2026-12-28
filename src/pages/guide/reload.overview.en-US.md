@@ -42,12 +42,15 @@ reload
    read-only child process up to `Server::start()` (bounded to `TCP_Server_CLI::$preflightTimeout`
    or `UDP_Server_CLI::$preflightTimeout`, default `10` seconds). This validates PHP syntax,
    configuration, duplicate listeners, static `secure:` TLS certificate/key files, Auto-TLS
-   `options` (read-only when a stored certificate exists), and state/storage writability without
-   binding ports, firing `Project.Shutdown`, or executing application `register_shutdown_function()`
-   callbacks while the live server is serving. While preflight waits, the master keeps supervising
-   and respawning dead workers. If preflight fails, the reload is aborted with a logged reason
-   (prioritizing a dedicated error channel so verbose startup output cannot hide syntax errors)
-   while the running server keeps serving uninterrupted.
+   `options` (read-only — using an active stored certificate when present, or a throwaway
+   self-signed certificate outside the store when unseeded), Auto-TLS `path` writability without
+   creating directories, and state/storage writability without binding ports, firing
+   `Project.Shutdown`, or executing application `register_shutdown_function()` callbacks while the
+   live server is serving. If any loaded PHP file is modified during the preflight window itself,
+   preflight automatically re-runs once before draining workers. While preflight waits, the master
+   keeps supervising and respawning dead workers. If preflight fails, the reload is aborted with a
+   logged reason (prioritizing a dedicated error channel so verbose startup output cannot hide
+   syntax errors) while the running server keeps serving uninterrupted.
 3. Each worker stops accepting new connections, closes the ones nobody is using, **finishes its
    in-flight requests** (graceful drain), then exits. New connections wait in the listen queue
    until the last old worker leaves. After `drainTimeout` seconds (default `30`), workers exit and
@@ -218,16 +221,29 @@ cold start.
 - **Preflight scope and double boot.** Since v1.6.0, both TCP (`HTTP_Server_CLI`, `WS_Server_CLI`,
   `TCP_Server_CLI`) and UDP (`UDP_Server_CLI`) reloads run preflight: a syntax error, a missing
   class, a throwing configuration, a duplicate listener, a premature `die()`/`exit()`, an
-  unwritable state directory, an invalid static `secure:` TLS file, or invalid Auto-TLS `options`
-  aborts the reload while the running server stays up. Application `register_shutdown_function()`
-  callbacks do not run during preflight (neither on pass nor on refusal), and files modified on
-  disk during the TCP worker drain window trigger an automatic re-preflight with worker respawn
-  rollback on failure. Keep two tradeoffs in mind: (1) boot code that runs before `Server::start()`
-  executes **twice** per reload (once in preflight and once in the live re-exec), so keep boot-time
-  initialization side-effect-free or gate side effects outside
-  `getenv('BOOTGLY_RELOAD_PREFLIGHT') !== false`; (2) preflight is bounded by `$preflightTimeout`
-  (default `10` seconds) and cannot see code loaded lazily after `Server::start()` (for example on
-  the first request).
+  unwritable state directory, an invalid static `secure:` TLS file, invalid Auto-TLS `options`
+  (even before a certificate is stored), or an unwritable Auto-TLS `path` aborts the reload while
+  the running server stays up. Application `register_shutdown_function()` callbacks do not run in
+  the preflight process itself (neither on pass nor on refusal); if boot code spawns a child with
+  `pcntl_fork()`, that child exits normally and runs any shutdown callbacks it inherited, just as on
+  a normal start. Loaded PHP files modified during preflight
+  trigger at most one automatic re-preflight before draining workers (capped at 1 so cache-writing
+  apps never loop), and files modified on disk during the TCP worker drain window trigger a
+  post-drain re-preflight with worker respawn rollback on failure. Keep three tradeoffs in mind:
+  (1) boot code that runs before `Server::start()` executes **twice** per reload (once in preflight
+  and once in the live re-exec), so keep boot-time initialization side-effect-free or gate side
+  effects outside `getenv('BOOTGLY_RELOAD_PREFLIGHT') !== false`; (2) preflight is bounded by
+  `$preflightTimeout` (default `10` seconds) and cannot see code loaded lazily after
+  `Server::start()` (for example on the first request); (3) file-drift checks only watch PHP files
+  loaded via `include`/`require` (`get_included_files()`) — data files read directly from disk
+  (such as JSON configs or `.env` files) are not watched during preflight or during the drain
+  window.
+- **Symlink-flip deploys.** `reload` preserves the invoked entry path (`argv[0]`, anchored against
+  the launch working directory without resolving symlinks), so atomic symlink-flip deploys such as
+  `php current/server.php` (where `current` flips from `releases/1` to `releases/2`) load the new
+  release on `reload` while closing the old entry-script descriptor. The symlink **must appear in
+  the invoked path** — entering the symlink first (`cd current && php server.php`) resolves the
+  working directory to the physical target (`releases/1`), so later reloads stay on the old target.
 - **PHP options.** Since v1.5.6, a reload keeps the PHP options the server was launched with: those of
   `php -d … bootgly project <name> start`, and those the global `bootgly` command adds for OPcache and
   the JIT. A value set there wins over `php.ini`, so a new one needs a `restart`, which takes the options

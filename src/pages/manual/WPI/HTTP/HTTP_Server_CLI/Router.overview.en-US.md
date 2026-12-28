@@ -88,9 +88,12 @@ yield $Router->route('/data', function ($Request, $Response) {
 
 ### Automatic `HEAD` fallback :version="v1.6.0";
 
-Per RFC 9110 §9.3.2, a `HEAD` request automatically falls back to a matching `GET` route across root (`/`), static, `serve()`, dynamic (`:param`), and nested group routes on both HTTP/1.1 and HTTP/2. The response preserves the `GET` route's status code, middlewares, and exact `Content-Length` while emitting zero body bytes on the wire.
+Per RFC 9110 §9.3.2, a `HEAD` request resolves within the same routing tier — exact root (`/`)/static paths first, then dynamic routes, then generic catch-all (`/*`) — answering with an explicit `HEAD` route when one matches first (or a dedicated `HEAD`-without-`GET` route overrides a fallback) and otherwise resolving identically to `GET` across root (`/`), static, `serve()`, dynamic (`:param`, constraints, `:path*`, duplicate params), flattened group, and catch-all routes on both HTTP/1.1 and HTTP/2. The response preserves the matched route's status code, middlewares, and exact `Content-Length` while emitting zero body bytes on the wire.
 
-- Explicit `HEAD` routes and method-less routes always take precedence over `GET` fallback (regardless of registration order).
+- Exact root and static paths are always resolved before dynamic routes (for example, a static `GET /a` or method-less `/a` answers `HEAD /a` ahead of a dynamic `HEAD /:x`).
+- Within the root/static tier, precedence on the same path is explicit `HEAD` > `GET` > method-less.
+- Within the dynamic tier, a `[GET, HEAD]` route reached first answers `HEAD` itself (even when a dedicated `HEAD` route comes later), while a dedicated explicit `HEAD` route (without `GET`, such as `HEAD` or `[HEAD, POST]`) overrides any pending `GET` or method-less fallback regardless of registration order. A `[GET, HEAD]` route reached after an earlier `GET` or method-less match follows standard `GET` scan order — so `HEAD` never bypasses an earlier guard or fallback such as a method-less `/api/:rest*` `404` or `/private/:key` `403`.
+- When no dedicated `HEAD` route matches in the dynamic tier, `HEAD` matches the exact same route as `GET`: a more specific or earlier `GET` route (e.g. `GET /api/users/:id`) wins over a broader or later method-less route (e.g. `/api/:rest*`), while a method-less dynamic route registered ahead of `GET` still handles both `GET` and `HEAD`.
 - `HEAD` on a non-`GET` route (such as `POST`-only, `PUT`-only, or `DELETE`-only) or an unmatched path still returns `404`.
 - `$Router->Routes` keeps the methods exactly as registered (e.g. `['GET']`).
 

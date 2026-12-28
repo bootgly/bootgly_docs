@@ -88,9 +88,12 @@ yield $Router->route('/dados', function ($Request, $Response) {
 
 ### Fallback automático de `HEAD` :version="v1.6.0";
 
-Conforme a RFC 9110 §9.3.2, uma requisição `HEAD` recorre automaticamente a uma rota `GET` correspondente em rotas raiz (`/`), estáticas, `serve()`, dinâmicas (`:param`) e grupos aninhados, tanto em HTTP/1.1 quanto em HTTP/2. A resposta preserva o código de status, os middlewares e o `Content-Length` exato da rota `GET`, emitindo zero bytes de corpo no fio.
+Conforme a RFC 9110 §9.3.2, uma requisição `HEAD` resolve dentro da mesma camada de roteamento — primeiro caminhos exatos de raiz (`/`)/estáticos, depois rotas dinâmicas e, por fim, o catch-all genérico (`/*`) — respondendo com uma rota `HEAD` explícita quando ela casa primeiro (ou quando uma rota `HEAD` dedicada sem `GET` sobrepõe um fallback) e, caso contrário, resolvendo de forma idêntica a `GET` em rotas raiz (`/`), estáticas, `serve()`, dinâmicas (`:param`, restrições, `:path*`, parâmetros duplicados), grupos expandidos e catch-all, tanto em HTTP/1.1 quanto em HTTP/2. A resposta preserva o código de status, os middlewares e o `Content-Length` exato da rota correspondida, emitindo zero bytes de corpo no fio.
 
-- Rotas `HEAD` explícitas e rotas sem método sempre têm precedência sobre o fallback para `GET` (independentemente da ordem de registro).
+- Caminhos exatos de raiz e estáticos são sempre resolvidos antes de rotas dinâmicas (por exemplo, uma rota estática `GET /a` ou sem método `/a` atende `HEAD /a` antes de uma rota dinâmica `HEAD /:x`).
+- Na camada de raiz e estáticas, a precedência para o mesmo caminho é `HEAD` explícito > `GET` > sem método.
+- Na camada dinâmica, uma rota `[GET, HEAD]` alcançada primeiro responde `HEAD` diretamente (mesmo quando uma rota `HEAD` dedicada aparece depois), enquanto uma rota `HEAD` explícita dedicada (sem `GET`, como `HEAD` ou `[HEAD, POST]`) sobrepõe qualquer fallback pendente de `GET` ou sem método, independentemente da ordem de registro. Uma rota `[GET, HEAD]` alcançada após uma rota `GET` ou sem método anterior segue a ordem normal de busca de `GET` — assim, `HEAD` nunca contorna uma guarda ou fallback anterior, como um `/api/:rest*` `404` ou `/private/:key` `403` sem método.
+- Quando nenhuma rota `HEAD` dedicada corresponde na camada dinâmica, `HEAD` casa exatamente com a mesma rota que `GET`: uma rota `GET` mais específica ou anterior (ex.: `GET /api/users/:id`) vence uma rota sem método mais geral ou posterior (ex.: `/api/:rest*`), enquanto uma rota dinâmica sem método registrada antes de `GET` continua atendendo tanto `GET` quanto `HEAD`.
 - `HEAD` em uma rota não-`GET` (como somente `POST`, `PUT` ou `DELETE`) ou em caminho inexistente continua respondendo `404`.
 - `$Router->Routes` mantém os métodos exatamente como foram registrados (ex.: `['GET']`).
 

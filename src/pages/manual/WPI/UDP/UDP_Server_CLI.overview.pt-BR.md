@@ -298,6 +298,12 @@ dele.
   workers tentam de novo com o backoff de sempre (0,5 s dobrando até 5 s), voltando a servir quando ela
   sai (um socket `SO_REUSEPORT` da mesma conta é aceito no grupo, como acima); um reload nunca derruba o
   servidor por isso. Num host compartilhado, mantenha serviços em contas separadas.
+- Quando um reload altera a porta UDP não efêmera configurada (ou muda para um endereço sem sobreposição
+  na mesma porta), o preflight do reload sonda o novo endpoint de forma exclusiva antes de parar os
+  workers. Se outro socket já o ocupa, o reload é abortado com um erro registrado citando a porta e o
+  servidor em execução continua atendendo na porta original. Quando o endpoint não muda (ou se sobrepõe
+  ao socket em uso), a sonda exclusiva é pulada e a nova tentativa da janela de reload acima continua
+  valendo.
 - O servidor precisa da extensão `sockets` (`php-sockets`) para fazer bind desse jeito; sem ela, `start()`
   encerra com "UDP_Server_CLI needs ext-sockets to bind its port exclusively (install php-sockets)."
 
@@ -419,10 +425,22 @@ encerrar o worker. Desde a 1.0.12.
   próximo resume.
 - Desde a v1.6.0, um reload (`SIGUSR2` / `reload`) executa uma checagem de preflight isolada e
   somente-leitura até `start()` antes de parar os workers — validando sintaxe, configuração,
-  registro de handler, resolução de host e escrita da pasta de estado sem abrir a porta de serviço
-  nem rodar callbacks `register_shutdown_function()` da aplicação (limitado por
-  `UDP_Server_CLI::$preflightTimeout`, padrão `10` segundos; veja [Reload](/guide/reload/overview/)).
-  Se o preflight falhar, o reload é abortado e os workers em execução seguem atendendo.
+  registro de handler, resolução de host, disponibilidade exclusiva de uma porta UDP não efêmera
+  alterada e escrita da pasta de estado sem abrir a porta de serviço ativa nem rodar callbacks
+  `register_shutdown_function()` da aplicação (limitado por `UDP_Server_CLI::$preflightTimeout`,
+  padrão `10` segundos; veja [Reload](/guide/reload/overview/)). Se o preflight falhar, o reload é
+  abortado e os workers em execução seguem atendendo. Se algum arquivo carregado durante o
+  preflight mudar em disco enquanto os workers terminam, o master refaz o preflight antes de trocar
+  a imagem do processo; se essa segunda checagem falhar, o reload é abortado, o prompt interativo de
+  comandos permanece armado e o master recria os workers ativos a partir da imagem em memória.
+- Em deploys por link simbólico (como `atual -> versoes/2`), inicie o servidor passando o próprio
+  caminho com o link (por exemplo `php atual/udp.php`) em vez de entrar com `cd atual && php
+  udp.php`. O `start()` preserva o caminho invocado sem resolver links simbólicos quando ele aponta
+  para o mesmo arquivo (ou ao longo de um handoff de reload se o link mudar novamente durante o
+  boot), de modo que o `reload` carrega a nova versão enquanto fecha o descritor de script da
+  versão anterior. Se o script de entrada chama `chdir()` antes do `start()`, iniciar com um
+  caminho absoluto pelo link (por exemplo `php /srv/app/atual/udp.php`) é a forma mais segura para
+  não depender de `PWD`.
 - Um sinal de parada (`SIGTERM`, `SIGINT`, `SIGQUIT`, `SIGHUP`) que chega durante um reload para o
   servidor, em vez de se perder no master reexecutado.
 - Como PID 1 — um container cujo entrypoint roda o servidor sem um init — o master também colhe os
