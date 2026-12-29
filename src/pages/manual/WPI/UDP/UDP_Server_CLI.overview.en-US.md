@@ -427,8 +427,11 @@ and an error thrown inside the command is caught instead of ending the worker. S
   `UDP_Server_CLI::$preflightTimeout`, default `10` seconds; see [Reload](/guide/reload/overview/)).
   If preflight fails, the reload is aborted and the running workers keep serving. If a reload widens
   to an overlapping wildcard address whose sibling IP is occupied by another socket, the reloaded
-  master logs a warning and falls back to the previously served endpoint (or fails closed if the
-  fallback also cannot be bound). If any file loaded during preflight changes on disk while workers
+  master logs a warning and falls back to the previously served endpoint; if the previous endpoint
+  is also temporarily held (`EADDRINUSE`, such as by an orphan `pcntl_fork()` child still holding
+  the old socket), the master keeps the previous endpoint with a warning so workers serve once they
+  can bind it (datagrams may be lost while the other socket stays open), failing closed only on
+  other bind errors or lock conflicts. If any file loaded during preflight changes on disk while workers
   are stopping, the master re-runs preflight before replacing its process image; if that re-check
   fails, the reload aborts, the interactive command prompt remains armed, and the master respawns
   live workers from the running in-memory image.
@@ -499,8 +502,9 @@ public static int $preflightTimeout = 10;
 ```
 
 Maximum time in seconds the master waits for the reload preflight child to reach `start()`
-(clamped to `1`–`86400` seconds). Cited in the `Reload aborted` timeout log when exceeded. Since
-v1.6.0.
+(clamped to `1`–`86400` seconds). Cited in the `Reload aborted` timeout log when exceeded. The
+running master's value applies during a reload, so raising it requires a stop/start once before
+later reloads use the new budget. Since v1.6.0.
 
 ```php
 public function __construct (

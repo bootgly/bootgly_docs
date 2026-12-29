@@ -250,7 +250,7 @@ strings, por enquanto:
 | Driver | Um `date` ou `timestamp` é hidratado como | O `save()` aceita |
 |---|---|---|
 | PostgreSQL | `DateTimeImmutable` | Uma string. Um `DateTimeInterface` faz a operação falhar com `PostgreSQL parameter must be scalar, array or null.` |
-| MySQL | `DateTimeImmutable`; datas zero e parcialmente zero continuam strings | Uma string ou um `DateTimeInterface` |
+| MySQL | `DateTimeImmutable`; datas zero, parcialmente zero e impossíveis continuam strings | Uma string ou um `DateTimeInterface` |
 | SQLite | A string que foi guardada | Uma string ou um `DateTimeInterface` |
 
 Tipe uma propriedade temporal para os drivers em que ela roda: `null|DateTimeImmutable` no

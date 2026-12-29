@@ -200,6 +200,9 @@ use Bootgly\WPI\Interfaces\UDP_Server_CLI;
 UDP_Server_CLI::$preflightTimeout = 20;
 ```
 
+The running master enforces its own `$preflightTimeout` during a reload, so changing this value
+requires a full stop and start once before subsequent reloads use the updated budget.
+
 ## Reload vs restart
 
 ```bash
@@ -295,7 +298,9 @@ server to reload — identical behavior to `project <name> reload`.
 Seconds the master waits for the reload preflight child process to boot the new image up to
 `Server::start()` (clamped to `1`–`86400` seconds). If the timeout is exceeded, the reload is
 aborted with a logged message naming this property and the running server continues serving.
-Applies to `TCP_Server_CLI`, `HTTP_Server_CLI` and `WS_Server_CLI`. Since v1.6.0.
+The running master's value applies during a reload, so raising it requires a stop/start once
+before later reloads use the new budget. Applies to `TCP_Server_CLI`, `HTTP_Server_CLI` and
+`WS_Server_CLI`. Since v1.6.0.
 
 ```php
 \Bootgly\WPI\Interfaces\UDP_Server_CLI::$preflightTimeout = 10;
@@ -303,7 +308,9 @@ Applies to `TCP_Server_CLI`, `HTTP_Server_CLI` and `WS_Server_CLI`. Since v1.6.0
 
 Seconds the `UDP_Server_CLI` master waits for the reload preflight child process to boot the new
 image up to `Server::start()` (clamped to `1`–`86400` seconds). If preflight fails or times out,
-the reload is aborted and the running UDP workers continue serving uninterrupted. Since v1.6.0.
+the reload is aborted and the running UDP workers continue serving uninterrupted. The running
+master's value applies during a reload, so raising it requires a stop/start once before later
+reloads use the new budget. Since v1.6.0.
 
 ```php
 \Bootgly\WPI\Interfaces\TCP_Server_CLI::$stopTimeout = 5;

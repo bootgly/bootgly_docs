@@ -401,13 +401,14 @@ the same PHP types:
 - `DECIMAL` is a string, and so is every expression of that type: `SUM()` over an `INT` column,
   `AVG()` and a literal such as `1.5`.
 - `DATE`, `DATETIME` and `TIMESTAMP` are `DateTimeImmutable` in PHP's default time zone, built from
-  the wall-clock time the server sends — for a `TIMESTAMP`, in the session's `time_zone`. Zero and
-  partial-zero dates — where year, month, or day is `0`, such as `'0000-00-00'`, `'1980-00-00'`,
-  `'1980-05-00'`, `'0000-05-10'`, and `DATETIME`/`TIMESTAMP` values like `'1980-00-00 12:34:56'` or
-  `'1980-05-00 00:00:00.123456'` (accepted by MariaDB under default `sql_mode`) — stay exact raw
-  wire strings in both text and binary protocols instead of rolling back to an earlier calendar
-  date in `DateTimeImmutable` (preserving fractional digits matching the column's declared
-  precision).
+  the wall-clock time the server sends — for a `TIMESTAMP`, in the session's `time_zone`. Zero,
+  partial-zero and impossible calendar dates — where year, month, or day is `0` (such as
+  `'0000-00-00'`, `'1980-00-00'`, `'1980-05-00'`, `'0000-05-10'`, and `DATETIME`/`TIMESTAMP` values
+  like `'1980-00-00 12:34:56'` or `'1980-05-00 00:00:00.123456'`, accepted by MariaDB under default
+  `sql_mode`) or non-existent days accepted under `ALLOW_INVALID_DATES` (such as `'2021-02-31'` and
+  `'2021-04-31'`) — stay exact raw wire strings in both text and binary protocols instead of rolling
+  to another calendar date in `DateTimeImmutable` (preserving fractional digits matching the
+  column's declared precision).
 - `TIME` is a string, since it holds a duration that can pass 24 hours or be negative:
   `'-838:59:59'`. Both protocols format fractional seconds to the column's declared precision —
   `09:30:00.5` in a `TIME(1)` column reads as `'09:30:00.5'` with or without parameters.

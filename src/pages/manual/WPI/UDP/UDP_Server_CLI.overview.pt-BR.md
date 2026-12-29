@@ -439,8 +439,12 @@ encerrar o worker. Desde a 1.0.12.
   `UDP_Server_CLI::$preflightTimeout`, padrão `10` segundos; veja [Reload](/guide/reload/overview/)).
   Se o preflight falhar, o reload é abortado e os workers em execução seguem atendendo. Se um reload
   ampliar para um endereço curinga sobreposto cujo IP irmão esteja ocupado por outro socket, o
-  master recarregado registra um aviso e volta ao endpoint atendido anteriormente (ou falha fechado
-  se o fallback também não puder ser vinculado). Se algum arquivo carregado durante o preflight
+  master recarregado registra um aviso e volta ao endpoint atendido anteriormente; se o endpoint
+  anterior também estiver temporariamente ocupado (`EADDRINUSE`, como quando um filho órfão criado
+  por `pcntl_fork()` ainda segura o socket antigo), o master mantém o endpoint anterior com um
+  aviso para os workers atenderem assim que conseguirem fazer bind (datagramas podem se perder
+  enquanto o outro socket ficar aberto), falhando fechado apenas em outros erros de bind ou
+  conflitos de trava. Se algum arquivo carregado durante o preflight
   mudar em disco enquanto os workers terminam, o master refaz o preflight antes de trocar a imagem
   do processo; se essa segunda checagem falhar, o reload é abortado, o prompt interativo de comandos
   permanece armado e o master recria os workers ativos a partir da imagem em memória.
@@ -513,7 +517,8 @@ public static int $preflightTimeout = 10;
 
 Tempo máximo em segundos que o master aguarda o processo filho de preflight do reload chegar a
 `start()` (limitado entre `1` e `86400` segundos). Citado no registro `Reload aborted` quando o prazo
-expira. Desde a v1.6.0.
+expira. Vale o valor do master em execução durante o reload, então aumentá-lo exige parar e iniciar
+uma vez antes de reloads posteriores usarem o novo prazo. Desde a v1.6.0.
 
 ```php
 public function __construct (

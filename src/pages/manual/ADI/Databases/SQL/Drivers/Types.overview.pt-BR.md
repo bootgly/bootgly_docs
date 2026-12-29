@@ -413,12 +413,13 @@ os mesmos tipos PHP:
   um literal como `1.5`.
 - `DATE`, `DATETIME` e `TIMESTAMP` são `DateTimeImmutable` no fuso padrão do PHP, montados a partir
   do horário de relógio que o servidor envia — para um `TIMESTAMP`, no `time_zone` da sessão. Datas
-  zero e parcialmente zero — quando ano, mês ou dia é `0`, como `'0000-00-00'`, `'1980-00-00'`,
-  `'1980-05-00'`, `'0000-05-10'` e valores `DATETIME`/`TIMESTAMP` como `'1980-00-00 12:34:56'` ou
-  `'1980-05-00 00:00:00.123456'` (aceitos pelo MariaDB no `sql_mode` padrão) — continuam strings
-  brutas exatas nos protocolos de texto e binário, em vez de recuar para outra data em
-  `DateTimeImmutable` (preservando os dígitos fracionários conforme a precisão declarada na
-  coluna).
+  zero, parcialmente zero e datas de calendário impossíveis — quando ano, mês ou dia é `0` (como
+  `'0000-00-00'`, `'1980-00-00'`, `'1980-05-00'`, `'0000-05-10'` e valores `DATETIME`/`TIMESTAMP`
+  como `'1980-00-00 12:34:56'` ou `'1980-05-00 00:00:00.123456'`, aceitos pelo MariaDB no `sql_mode`
+  padrão) ou dias inexistentes aceitos sob `ALLOW_INVALID_DATES` (como `'2021-02-31'` e
+  `'2021-04-31'`) — continuam strings brutas exatas nos protocolos de texto e binário, em vez de
+  deslocar para outra data em `DateTimeImmutable` (preservando os dígitos fracionários conforme a
+  precisão declarada na coluna).
 - `TIME` é string, já que guarda uma duração que pode passar de 24 horas ou ser negativa:
   `'-838:59:59'`. Ambos os protocolos formatam frações de segundo conforme a precisão declarada na
   coluna — `09:30:00.5` em uma coluna `TIME(1)` é lido como `'09:30:00.5'` com ou sem parâmetros.
