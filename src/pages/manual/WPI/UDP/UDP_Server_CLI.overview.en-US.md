@@ -292,10 +292,17 @@ other account can read the datagrams sent to it or answer in its place.
   joined instead, as above); a reload never stops the server for it. On a shared host, keep services
   under separate accounts.
 - When a reload changes the configured non-ephemeral UDP port (or moves to a non-overlapping address on
-  the same port), reload preflight probes the new endpoint exclusively before stopping workers. If
-  another socket already holds it, the reload aborts with a logged error citing the port and the running
-  server keeps answering on its original port. When the endpoint is unchanged (or overlaps the currently
-  served socket), the exclusive probe is skipped and the reload-gap retry above still applies.
+  the same port), reload preflight probes the new endpoint exclusively before stopping workers. When the
+  reload switches to a different port in the same storage directory, preflight also performs a
+  non-blocking instance-lock check on the target port without creating any lock file. If another socket
+  or another Bootgly instance already holds the target port, the reload aborts cleanly with a logged
+  error citing the port and the running server keeps answering on its original port.
+- When a reload widens or changes the bind address across an overlapping endpoint (for example from
+  `127.0.0.1:9999` to `0.0.0.0:9999`) and the new bind hits `EADDRINUSE` because another socket holds a
+  sibling address (such as `127.0.0.2:9999`), the reloaded master logs a warning and falls back to the
+  previously served endpoint so traffic keeps being answered instead of entering a bind-retry loop (and
+  fails closed with an error if the fallback endpoint cannot be bound either). When the endpoint is
+  unchanged, the same-port reload-gap retry above still applies.
 - The server needs the `sockets` extension (`php-sockets`) to bind this way; without it, `start()` exits
   with "UDP_Server_CLI needs ext-sockets to bind its port exclusively (install php-sockets)."
 
@@ -414,21 +421,27 @@ and an error thrown inside the command is caught instead of ending the worker. S
   resume.
 - Since v1.6.0, a reload (`SIGUSR2` / `reload`) runs an isolated, read-only preflight check up to
   `start()` before stopping workers — validating syntax, configuration, handler wiring, host
-  resolution, exclusive availability of a changed non-ephemeral UDP port, and state writability
-  without binding the live serving port or running application `register_shutdown_function()`
-  callbacks (bounded by `UDP_Server_CLI::$preflightTimeout`, default `10` seconds; see
-  [Reload](/guide/reload/overview/)). If preflight fails, the reload is aborted and the running
-  workers keep serving. If any file loaded during preflight changes on disk while workers are
-  stopping, the master re-runs preflight before replacing its process image; if that re-check fails,
-  the reload aborts, the interactive command prompt remains armed, and the master respawns live
-  workers from the running in-memory image.
-- For symlink-flip deploys (such as `current -> releases/2`), start the server through the symlink
-  path itself (for example `php current/udp.php`) rather than `cd current && php udp.php`. `start()`
-  preserves the invoked entry path without resolving symlinks when it points to the same file (or
-  across a reload handoff if the symlink flipped again while booting), so `reload` loads the new
-  release target while closing the previous release's script descriptor. If the entry script calls
-  `chdir()` before `start()`, starting with an absolute symlink path (for example
-  `php /srv/app/current/udp.php`) is safest so resolution does not depend on `PWD`.
+  resolution, state writability, target instance-lock availability when switching ports, and
+  exclusive availability of a changed non-overlapping non-ephemeral UDP endpoint without binding
+  the live serving port or running application `register_shutdown_function()` callbacks (bounded by
+  `UDP_Server_CLI::$preflightTimeout`, default `10` seconds; see [Reload](/guide/reload/overview/)).
+  If preflight fails, the reload is aborted and the running workers keep serving. If a reload widens
+  to an overlapping wildcard address whose sibling IP is occupied by another socket, the reloaded
+  master logs a warning and falls back to the previously served endpoint (or fails closed if the
+  fallback also cannot be bound). If any file loaded during preflight changes on disk while workers
+  are stopping, the master re-runs preflight before replacing its process image; if that re-check
+  fails, the reload aborts, the interactive command prompt remains armed, and the master respawns
+  live workers from the running in-memory image.
+- For symlink-flip deploys (such as `current -> releases/2`), `start()` preserves both the invoked
+  entry path and the invoked working directory (`PWD`, or the matching ancestor directory of an
+  absolute entry path — such as a systemd `WorkingDirectory=/srv/app/current` unit where `PWD` is
+  unset) without resolving symlinks when they point to the same file or directory (or across a
+  reload handoff if the symlink flipped again while booting). Starting with `php current/udp.php`,
+  `cd current && php udp.php`, or `cd current && php /srv/app/current/udp.php` therefore reloads
+  into the new release target and resolves relative `require` paths against the new release while
+  closing the previous release's script descriptor. If the entry script calls `chdir()` before
+  `start()`, starting with an absolute symlink path (for example `php /srv/app/current/udp.php`) is
+  safest so resolution does not depend on `PWD`.
 - A stop signal (`SIGTERM`, `SIGINT`, `SIGQUIT`, `SIGHUP`) that arrives while a reload is under way
   stops the server instead of being lost in the re-executed master.
 - As PID 1 — a container whose entrypoint runs the server without an init — the master also reaps

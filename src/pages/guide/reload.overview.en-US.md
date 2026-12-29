@@ -43,14 +43,16 @@ reload
    or `UDP_Server_CLI::$preflightTimeout`, default `10` seconds). This validates PHP syntax,
    configuration, duplicate listeners, static `secure:` TLS certificate/key files, Auto-TLS
    `options` (read-only — using an active stored certificate when present, or a throwaway
-   self-signed certificate outside the store when unseeded), Auto-TLS `path` writability without
-   creating directories, and state/storage writability without binding ports, firing
-   `Project.Shutdown`, or executing application `register_shutdown_function()` callbacks while the
-   live server is serving. If any loaded PHP file is modified during the preflight window itself,
-   preflight automatically re-runs once before draining workers. While preflight waits, the master
-   keeps supervising and respawning dead workers. If preflight fails, the reload is aborted with a
-   logged reason (prioritizing a dedicated error channel so verbose startup output cannot hide
-   syntax errors) while the running server keeps serving uninterrupted.
+   self-signed certificate outside the store when unseeded, retrying once at 3072 bits when the
+   configured Auto-TLS key size is 3072 bits or larger), Auto-TLS `path` and external `challenges`
+   writability without creating directories, and state/storage folder consistency and writability
+   without binding ports, firing `Project.Shutdown`, or executing application
+   `register_shutdown_function()` callbacks while the live server is serving. If any loaded PHP file
+   is modified during the preflight window itself, preflight automatically re-runs once before
+   draining workers. While preflight waits, the master keeps supervising and respawning dead workers.
+   If preflight fails, the reload is aborted with a logged reason (prioritizing a dedicated error
+   channel so verbose startup output cannot hide syntax errors) while the running server keeps
+   serving uninterrupted.
 3. Each worker stops accepting new connections, closes the ones nobody is using, **finishes its
    in-flight requests** (graceful drain), then exits. New connections wait in the listen queue
    until the last old worker leaves. After `drainTimeout` seconds (default `30`), workers exit and
@@ -222,11 +224,15 @@ cold start.
   `TCP_Server_CLI`) and UDP (`UDP_Server_CLI`) reloads run preflight: a syntax error, a missing
   class, a throwing configuration, a duplicate listener, a premature `die()`/`exit()`, an
   unwritable state directory, an invalid static `secure:` TLS file, invalid Auto-TLS `options`
-  (even before a certificate is stored), or an unwritable Auto-TLS `path` aborts the reload while
-  the running server stays up. Application `register_shutdown_function()` callbacks do not run in
-  the preflight process itself (neither on pass nor on refusal); if boot code spawns a child with
-  `pcntl_fork()`, that child exits normally and runs any shutdown callbacks it inherited, just as on
-  a normal start. Loaded PHP files modified during preflight
+  (even before a certificate is stored), an unwritable Auto-TLS `path` or external `challenges`
+  directory, or a release whose state directory differs from the running server's aborts the reload
+  while the running server stays up. Application `register_shutdown_function()` callbacks do not run
+  in the preflight process itself (neither on pass nor on refusal); open `tmpfile()` and spilled
+  `php://temp` streams created during boot are closed before preflight terminates so they unlink
+  cleanly, whereas an `SplTempFileObject` or a preflight killed for exceeding `$preflightTimeout`
+  may leave its temporary file in `TMPDIR`. If boot code spawns a child with `pcntl_fork()`, that
+  child exits normally and runs any shutdown callbacks it inherited, just as on a normal start.
+  Loaded PHP files modified during preflight
   trigger at most one automatic re-preflight before draining workers (capped at 1 so cache-writing
   apps never loop), and files modified on disk during the TCP worker drain window trigger a
   post-drain re-preflight with worker respawn rollback on failure. Keep three tradeoffs in mind:
@@ -238,12 +244,19 @@ cold start.
   loaded via `include`/`require` (`get_included_files()`) — data files read directly from disk
   (such as JSON configs or `.env` files) are not watched during preflight or during the drain
   window.
-- **Symlink-flip deploys.** `reload` preserves the invoked entry path (`argv[0]`, anchored against
-  the launch working directory without resolving symlinks), so atomic symlink-flip deploys such as
-  `php current/server.php` (where `current` flips from `releases/1` to `releases/2`) load the new
-  release on `reload` while closing the old entry-script descriptor. The symlink **must appear in
-  the invoked path** — entering the symlink first (`cd current && php server.php`) resolves the
-  working directory to the physical target (`releases/1`), so later reloads stay on the old target.
+- **Symlink-flip deploys.** `reload` preserves both the invoked launch directory (`PWD`, or under
+  systemd `WorkingDirectory` where `PWD` is unset, the matching parent directory of an absolute
+  `argv[0]`) and the invoked entry path (`argv[0]`) without resolving symlinks, and the `bootgly`
+  CLI accepts symlinked invocations (including `cd current && php bootgly project <Name> start`,
+  `php current/bootgly project <Name> start`, a link in another directory pointing to
+  `current/bootgly`, and `systemd` units with `WorkingDirectory=/path/to/current` and relative
+  `require` calls). Atomic symlink-flip deploys where `current` flips from `releases/1` to
+  `releases/2` load the new release on `reload` while closing the old entry-script descriptor. When
+  each release ships its own copy of Bootgly (and therefore its own default `storage/` directory),
+  set `BOOTGLY_STORAGE_DIR` to a shared directory **outside** the release folders before starting
+  the server: the running master hands its state lock to the reloaded process, so preflight aborts
+  any reload whose new release points to a different state folder instead of terminating the live
+  server.
 - **PHP options.** Since v1.5.6, a reload keeps the PHP options the server was launched with: those of
   `php -d … bootgly project <name> start`, and those the global `bootgly` command adds for OPcache and
   the JIT. A value set there wins over `php.ini`, so a new one needs a `restart`, which takes the options

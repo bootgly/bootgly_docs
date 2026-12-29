@@ -44,15 +44,17 @@ reload
    padrão `10` segundos). Isso valida sintaxe PHP, configuração, listeners duplicados, arquivos
    estáticos `secure:` de certificado/chave TLS, opções (`options`) do Auto-TLS (em modo
    somente-leitura — usando o certificado guardado quando existe, ou um certificado autoassinado
-   descartável fora do store quando ainda não há certificado), permissão de escrita do `path` do
-   Auto-TLS sem criar diretórios e permissão de escrita da pasta de estado sem abrir portas, sem
-   disparar `Project.Shutdown` e **sem executar callbacks `register_shutdown_function()` da
-   aplicação** enquanto o servidor no ar atende. Se algum arquivo PHP carregado for modificado
-   durante a própria janela do preflight, o preflight é repetido automaticamente uma vez antes de
-   drenar os workers. Durante a espera do preflight, o master continua supervisionando e repondo
-   workers que morram. Se o preflight falhar, o reload é abortado com o motivo no log (priorizando
-   um canal de erro dedicado para que saídas verbosas na partida não escondam erros de sintaxe)
-   enquanto o servidor em execução continua atendendo normalmente.
+   descartável fora do store quando ainda não há certificado, tentando uma segunda vez com 3072 bits
+   quando a chave configurada do Auto-TLS tem 3072 bits ou mais), permissão de escrita do `path` e
+   de um `challenges` externo do Auto-TLS sem criar diretórios, e consistência e permissão de
+   escrita da pasta de estado sem abrir portas, sem disparar `Project.Shutdown` e **sem executar
+   callbacks `register_shutdown_function()` da aplicação** enquanto o servidor no ar atende. Se
+   algum arquivo PHP carregado for modificado durante a própria janela do preflight, o preflight é
+   repetido automaticamente uma vez antes de drenar os workers. Durante a espera do preflight, o
+   master continua supervisionando e repondo workers que morram. Se o preflight falhar, o reload é
+   abortado com o motivo no log (priorizando um canal de erro dedicado para que saídas verbosas na
+   partida não escondam erros de sintaxe) enquanto o servidor em execução continua atendendo
+   normalmente.
 3. Cada worker para de aceitar novas conexões, fecha as que ninguém está usando, **conclui suas
    requisições em andamento** (drain gracioso) e depois sai. Novas conexões esperam na fila de
    escuta até o último worker antigo sair. Após `drainTimeout` segundos (padrão `30`), os workers
@@ -229,11 +231,15 @@ um cold start limpo.
   de sintaxe, uma classe que falta, uma configuração que lança exceção, um listener duplicado, um
   `die()`/`exit()` precoce, uma pasta de estado sem escrita, um arquivo estático `secure:` de
   certificado/chave TLS inválido, opções (`options`) inválidas no Auto-TLS (mesmo antes de existir
-  certificado guardado) ou um `path` do Auto-TLS sem escrita abortam o reload mantendo o servidor no
-  ar. Funções `register_shutdown_function()` da aplicação não executam no processo de preflight em
-  si (nem no reload aceito nem no recusado); se o código de boot criar um filho com `pcntl_fork()`,
-  esse filho sai normalmente e executa os callbacks de encerramento que herdou, como em qualquer
-  partida. Arquivos PHP carregados que mudem durante o próprio preflight
+  certificado guardado), um `path` ou `challenges` externo do Auto-TLS sem escrita, ou uma versão
+  nova cuja pasta de estado difira da do servidor em execução abortam o reload mantendo o servidor
+  no ar. Funções `register_shutdown_function()` da aplicação não executam no processo de preflight
+  em si (nem no reload aceito nem no recusado); fluxos `tmpfile()` e `php://temp` em disco abertos
+  na partida são fechados antes do encerramento do preflight para que sejam removidos de `TMPDIR`,
+  enquanto um `SplTempFileObject` ou um preflight interrompido por exceder `$preflightTimeout`
+  podem deixar o arquivo temporário para trás. Se o código de boot criar um filho com
+  `pcntl_fork()`, esse filho sai normalmente e executa os callbacks de encerramento que herdou,
+  como em qualquer partida. Arquivos PHP carregados que mudem durante o próprio preflight
   disparam no máximo uma nova checagem automática antes de drenar os workers (limite de 1 para que
   aplicações que regravam cache não entrem em loop), e arquivos modificados no disco durante a
   drenagem dos workers TCP disparam uma nova checagem pós-drenagem com retorno dos workers da
@@ -246,13 +252,19 @@ um cold start limpo.
   PHP carregados via `include`/`require` (`get_included_files()`) — arquivos de dados lidos direto
   do disco (como configurações JSON ou `.env`) não são vigiados nem durante o preflight nem durante
   a drenagem.
-- **Deploy por link simbólico.** O `reload` preserva o caminho de entrada como foi invocado
-  (`argv[0]`, ancorado ao diretório de trabalho da partida sem resolver links simbólicos), então
-  deploys atômicos por troca de link como `php atual/servidor.php` (em que `atual` passa a apontar
-  de `versoes/1` para `versoes/2`) carregam a versão nova no `reload` e fecham o descritor do
-  script anterior. O link simbólico **precisa estar no caminho invocado** — entrar no link antes
-  (`cd atual && php servidor.php`) resolve o diretório de trabalho para o destino físico
-  (`versoes/1`), e os reloads seguintes continuam na versão antiga.
+- **Deploy por link simbólico.** O `reload` preserva tanto o diretório de partida invocado (`PWD`
+  ou, sob `WorkingDirectory` do systemd sem `PWD`, o diretório ancestral correspondente de um
+  `argv[0]` absoluto) quanto o caminho de entrada invocado (`argv[0]`) sem resolver links
+  simbólicos, e o comando `bootgly` aceita invocações por link (incluindo
+  `cd atual && php bootgly project <Nome> start`, `php atual/bootgly project <Nome> start`, um link
+  em outra pasta apontando para `atual/bootgly` e unidades `systemd` com
+  `WorkingDirectory=/caminho/para/atual` e `require` relativos). Deploys atômicos por troca de link
+  em que `atual` passa a apontar de `versoes/1` para `versoes/2` carregam a versão nova no `reload`
+  e fecham o descritor do script anterior. Quando cada versão carrega a própria cópia do Bootgly (e
+  portanto a própria pasta `storage/` padrão), defina `BOOTGLY_STORAGE_DIR` apontando para uma pasta
+  compartilhada **fora** das versões antes de iniciar o servidor: o master em execução entrega a sua
+  trava de estado ao processo recarregado, então o preflight aborta qualquer reload cuja nova versão
+  aponte para outra pasta de estado em vez de derrubar o servidor no ar.
 - **Opções do PHP.** Desde a v1.5.6, um reload mantém as opções do PHP com que o servidor foi iniciado:
   as de `php -d … bootgly project <nome> start` e as que o comando global `bootgly` acrescenta para o
   OPcache e o JIT. Um valor definido ali vence o `php.ini`, então um valor novo pede um `restart`, que usa
