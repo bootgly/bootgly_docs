@@ -31,7 +31,7 @@ O comando guarda os arquivos dele em três lugares:
   como `~` (`Demo~Blog.lock`) e um arquivo `.guard` ao lado, que continua lá depois de cada
   execução.
 
-## 2. Criar uma migration
+## 2. Criar uma migration :updated="v1.7.0";
 
 ```bash
 bootgly project <name> migrate create "Create Users Table"

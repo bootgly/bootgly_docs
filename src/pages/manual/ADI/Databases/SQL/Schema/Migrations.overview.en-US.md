@@ -532,7 +532,7 @@ public private(set) Repository $Repository;
 
 The history's query factory; `$Runner->Repository->table` is the history table's name.
 
-### Migrations
+### Migrations :updated="v1.7.0";
 
 `Bootgly\ADI\Databases\SQL\Schema\Migrations` reads and writes the migration files of one folder.
 

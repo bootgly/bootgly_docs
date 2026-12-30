@@ -544,7 +544,7 @@ public private(set) Repository $Repository;
 
 A fábrica de queries do histórico; `$Runner->Repository->table` é o nome da tabela de histórico.
 
-### Migrations
+### Migrations :updated="v1.7.0";
 
 O `Bootgly\ADI\Databases\SQL\Schema\Migrations` lê e escreve os arquivos de migration de uma
 pasta.

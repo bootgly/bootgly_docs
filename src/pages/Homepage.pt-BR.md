@@ -56,6 +56,7 @@ Leia o passo a passo completo de instalação, macOS/WSL2 e wizard em [Começand
 ## Web e Redes (WPI)
 
 - [Servidor HTTP (`HTTP_Server_CLI`)](/manual/WPI/HTTP/HTTP_Server_CLI/overview/) — servidor assíncrono multi-worker HTTP/1.1 e [HTTP/2](/manual/WPI/HTTP/HTTP_Server_CLI/HTTP2/overview/) nativo com [Router](/manual/WPI/HTTP/HTTP_Server_CLI/Router/overview/), [AutoTLS](/guide/auto-tls/overview/) e [Server-Sent Events](/guide/sse/overview/).
+- [gRPC (`/guide/grpc`)](/guide/grpc/overview/) — gRPC sobre HTTP/2 em PHP puro (servidor `Router\GRPC`, cliente multiplexado `RPC_Client_CLI`, `API\RPC\GRPC` e `ABI\Data\Protobuf`).
 - [Cliente HTTP (`HTTP_Client_CLI`)](/manual/WPI/HTTP/HTTP_Client_CLI/overview/) — cliente HTTP assíncrono não bloqueante para chamadas externas e streaming.
 - [Servidor WebSocket (`WS_Server_CLI`)](/manual/WPI/WS/WS_Server_CLI/overview/) — canais em tempo real, compressão e upgrade HTTP na mesma porta.
 - [Autenticação](/guide/authentication/overview/) e [Autorização](/guide/authorization/overview/) — JWT/JWKS, sessões, OAuth 2.1, guards e policies.
@@ -64,8 +65,9 @@ Leia o passo a passo completo de instalação, macOS/WSL2 e wizard em [Começand
 ## Dados, Persistência e Segurança (ADI / API)
 
 - [Banco de Dados DBAL](/guide/database-dbal/overview/), [ORM](/guide/database-orm/overview/) e [Migrations](/guide/database-migrations/overview/) — drivers SQL nativos para PostgreSQL, MySQL e SQLite com pool de conexões, transações e relações.
-- [Validação](/guide/validation/overview/) — casters tipados e validadores componíveis.
-- [Cache](/guide/cache/overview/) e [Storage](/guide/storage/overview/) — drivers KV Redis, sistema de arquivos local e armazenamento compatível com S3.
+- [Validação](/guide/validation/overview/) — casters tipados, validadores componíveis e validação JSON Schema Draft 2020-12.
+- [Protobuf](/manual/ABI/Data/Protobuf/overview/) e [JSON](/manual/ABI/Data/JSON/overview/) — codec wire proto3 e compilador `.proto` em PHP puro, Merge Patch RFC 7396 e JSON Canônico RFC 8785.
+- [Cache](/guide/cache/overview/) e [Storage](/guide/storage/overview/) — drivers de cache em banco SQL, Redis, APCu, memória compartilhada e arquivo, sistema de arquivos local e armazenamento compatível com S3.
 - [Linter](/guide/linter/overview/) e [Segurança](/guide/security/overview/) — verificação de padrões de código e política de divulgação de vulnerabilidades.
 
 ## Console e Interface de Terminal (CLI)

@@ -48,7 +48,7 @@ Anexa dados ao corpo da resposta. Depois de um `upgrade()` aceito, lança `Logic
 return $Response->append('Informação adicional');
 ```
 
-### Renderizar uma view
+### Renderizar uma view :updated="v1.7.0";
 
 ```php
 $Response->View->render (string $view, null|array $data = null, null|Closure $callback = null, null|string|false $layout = null): Response

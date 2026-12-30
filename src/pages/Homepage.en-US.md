@@ -56,6 +56,7 @@ Read the full installation, macOS/WSL2, and wizard walkthrough in [Getting start
 ## Web & Networking (WPI)
 
 - [HTTP Server (`HTTP_Server_CLI`)](/manual/WPI/HTTP/HTTP_Server_CLI/overview/) — native multi-worker async HTTP/1.1 & [HTTP/2](/manual/WPI/HTTP/HTTP_Server_CLI/HTTP2/overview/) server with [Router](/manual/WPI/HTTP/HTTP_Server_CLI/Router/overview/), [AutoTLS](/guide/auto-tls/overview/), and [Server-Sent Events](/guide/sse/overview/).
+- [gRPC (`/guide/grpc`)](/guide/grpc/overview/) — pure-PHP gRPC over HTTP/2 (`Router\GRPC` server, multiplexed `RPC_Client_CLI` client, `API\RPC\GRPC`, and `ABI\Data\Protobuf`).
 - [HTTP Client (`HTTP_Client_CLI`)](/manual/WPI/HTTP/HTTP_Client_CLI/overview/) — non-blocking async HTTP client for outbound API calls and streaming.
 - [WebSocket Server (`WS_Server_CLI`)](/manual/WPI/WS/WS_Server_CLI/overview/) — real-time channels, compression, and HTTP upgrade on the same port.
 - [Authentication](/guide/authentication/overview/) & [Authorization](/guide/authorization/overview/) — JWT/JWKS, sessions, OAuth 2.1, guards, and policies.
@@ -64,8 +65,9 @@ Read the full installation, macOS/WSL2, and wizard walkthrough in [Getting start
 ## Data, Persistence & Security (ADI / API)
 
 - [Database DBAL](/guide/database-dbal/overview/), [ORM](/guide/database-orm/overview/), and [Migrations](/guide/database-migrations/overview/) — native SQL drivers for PostgreSQL, MySQL, and SQLite with connection pooling, transactions, and relations.
-- [Validation](/guide/validation/overview/) — typed input casters and composable validators.
-- [Cache](/guide/cache/overview/) & [Storage](/guide/storage/overview/) — Redis KV drivers, local filesystems, and S3-compatible object storage.
+- [Validation](/guide/validation/overview/) — typed input casters, composable validators, and Draft 2020-12 JSON Schema validation.
+- [Protobuf](/manual/ABI/Data/Protobuf/overview/) & [JSON](/manual/ABI/Data/JSON/overview/) — pure-PHP proto3 wire codec & `.proto` compiler, RFC 7396 Merge Patch, and RFC 8785 Canonical JSON.
+- [Cache](/guide/cache/overview/) & [Storage](/guide/storage/overview/) — SQL database, Redis, APCu, shared-memory and file cache drivers, local filesystems, and S3-compatible object storage.
 - [Linter](/guide/linter/overview/) & [Security](/guide/security/overview/) — coding standard enforcement and vulnerability reporting policy.
 
 ## Console & Terminal UI (CLI)

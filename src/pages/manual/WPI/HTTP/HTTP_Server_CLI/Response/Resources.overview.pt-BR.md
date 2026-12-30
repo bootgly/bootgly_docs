@@ -22,7 +22,7 @@ Resources de projeto são registrados uma vez — por um `Response\Configs` entr
 pelo client nativo embarcado no reactor do worker) ou `$Response->S3` (objetos no bucket de um
 disco S3 do storage, por esse mesmo client).
 
-## Usar resources built-in
+## Usar resources built-in :updated="v1.7.0";
 
 ```php
 return $Response->JSON->send([

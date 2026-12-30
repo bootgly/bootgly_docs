@@ -653,7 +653,7 @@ closure lançou. Os erros das próprias chaves de conexão estão em
 
 ## Referência
 
-### SQL
+### SQL :updated="v1.7.0";
 
 `Bootgly\ADI\Databases\SQL` estende `Bootgly\ADI\Database` e implementa `Awaiting` (`await()`) e
 `Querying` (`query()` e `pipelining`), os contratos sobre os quais os repositórios rodam. Os

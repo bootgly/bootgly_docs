@@ -637,7 +637,7 @@ errors are in **[Database configuration](/manual/ADI/Database/Config/overview/#e
 
 ## Reference
 
-### SQL
+### SQL :updated="v1.7.0";
 
 `Bootgly\ADI\Databases\SQL` extends `Bootgly\ADI\Database` and implements `Awaiting` (`await()`)
 and `Querying` (`query()` and `pipelining`), the contracts repositories run on. Its inherited

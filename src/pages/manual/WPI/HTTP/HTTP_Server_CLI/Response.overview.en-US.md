@@ -48,7 +48,7 @@ Appends data to the response body. After an accepted `upgrade()` it throws a `Lo
 return $Response->append('Additional information');
 ```
 
-### Render a view
+### Render a view :updated="v1.7.0";
 
 ```php
 $Response->View->render (string $view, null|array $data = null, null|Closure $callback = null, null|string|false $layout = null): Response

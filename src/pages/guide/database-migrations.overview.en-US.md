@@ -30,7 +30,7 @@ The command keeps its files in three places:
 - the lock in `projects/<Name>/storage/locks/migrations/<name>.lock`, with a `/` of the project name
   written as `~` (`Demo~Blog.lock`) and a `.guard` file beside it that stays after each run.
 
-## 2. Create a migration
+## 2. Create a migration :updated="v1.7.0";
 
 ```bash
 bootgly project <name> migrate create "Create Users Table"
