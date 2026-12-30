@@ -1,9 +1,9 @@
 # Cache
 
 Bootgly ships a native, dependency-free cache layer at `Bootgly\ABI\Resources\Cache`.
-One facade, five blocking drivers — **Memory**, **File**, **APCu**, **Shared-memory** and
-**Redis** — with TTL, tags, atomic counters and tag invalidation. It is the same cache used
-internally by the multi-worker rate limiter.
+One facade, six blocking drivers — **Memory**, **File**, **APCu**, **Shared-memory**,
+**Database** and **Redis** — with TTL, tags, atomic counters and tag invalidation. It is the
+same cache used internally by the multi-worker rate limiter.
 
 > [!NOTE]
 > The cache lives in the ABI layer, so every driver is **blocking**. Inside the async
@@ -112,6 +112,7 @@ before the compute instead (`RBAC` does).
 | File | `file` (default) | Per-host, on disk | Always available; safe default |
 | APCu | `apcu` | Per-process | Single-worker hot data (needs `ext-apcu`) |
 | Shared-memory | `shared` | Per-host, **cross-worker** | Multi-worker shared state, rate limiting (needs `ext-shmop` + `ext-sysvsem`) |
+| Database | `database` | Shared SQL, multi-host | Portable `Atomic` cache on PostgreSQL, MySQL or SQLite without Redis (via `SQL::pin()`) |
 | Redis | `redis` | Network, multi-host | Distributed cache; native RESP, optional `ext-redis` |
 
 ```php
@@ -143,6 +144,62 @@ key and change it, or use `redis`.
 The **Redis** driver is native by default — a blocking socket speaking RESP via the shared
 `Bootgly\ABI\Data\RESP` codec, with no Composer dependency. When `ext-redis` is loaded it is
 used as a faster C-path transport behind the same interface.
+
+### Database driver :version="v1.7.0";
+
+The **Database** driver (`driver: 'database'`) stores cache entries in one portable SQL table
+across PostgreSQL, MySQL, and SQLite with zero external Redis/Valkey infrastructure — ideal for
+multi-worker or multi-replica deployments, `Router\MCP` sessions, and shared rate limits.
+
+First generate and apply the built-in table migration:
+
+```bash
+bootgly project <Name> migrate create --template=cache
+bootgly project <Name> migrate up
+```
+
+Then wire `Cache` to a primary-pinned runner via `SQL::pin()` (or a zero-argument per-process
+factory `Closure(): Closure` across `pcntl_fork()`):
+
+```php
+use Bootgly\ABI\Resources\Cache;
+use Bootgly\ADI\Databases\SQL;
+
+$DB = new SQL([
+   'driver' => 'pgsql', // or 'mysql' / 'sqlite'
+   'host' => '127.0.0.1',
+   'database' => 'app',
+   'username' => 'app',
+   'password' => $password,
+]);
+
+$Cache = new Cache([
+   'driver' => 'database',
+   'dialect' => $DB->SQLConfig->driver,
+   'table' => 'bootgly_cache', // default; also accepts 'schema.table'
+   'prefix' => 'app:',         // valid UTF-8, NUL-free, <= 128 bytes
+   'runner' => $DB->pin(),     // or fn (): Closure => $DB->pin() for per-process factory
+]);
+```
+
+Key guarantees of `Cache\Drivers\Database`:
+
+- **Portable `Atomic` primitives:** `create()`, `swap()`, `evict()`, `renew()`, and bounded CAS
+  `increment()`/`decrement()` are atomic on PostgreSQL, MySQL, and SQLite (never using
+  `RETURNING` on SQLite). `increment()`/`decrement()` preserve existing `expires_at` and tags,
+  refuse non-integer entries and integer overflow with `RuntimeException`, and retry transient
+  lock/deadlock/busy contention.
+- **Hashed keys & prefix isolation:** Keys are stored SHA-256 hashed with length-delimited
+  prefix separation (`key_hash` `CHAR(64)` primary key) so raw keys or session IDs never sit in
+  the PK column and distinct prefixes never collide. `clear()`, `invalidate()`, and `purge()`
+  scope strictly to `Config::$prefix`; MySQL uses binary-exact UTF-8 comparisons on `prefix`,
+  `payload`, and `tags` so case-distinct prefixes, trailing spaces, and case-distinct tags never
+  collide under `_ci` collations.
+- **Clock, sweeping & fork safety:** All timestamps come from `Config::$Clock->time` (never SQL
+  `now()`). Opportunistic best-effort `purge()` runs at most once per `Database::SWEEP` (300 s)
+  per process on writes. `Config::$Runner` and `Database::$Runner` are marked `#[Secret]`
+  (`Redactable`) so closures capturing credentials never leak in debug dumps; forked children
+  using a zero-arg factory keep inherited runners parked so they never close the parent's socket.
 
 ### Inject a custom driver :version="v1.6.0";
 
@@ -181,9 +238,9 @@ into `Cache` and passed to `Bootgly\API\Security\JWT\Vault` (with a shared 32+ b
 
 `Bootgly\ABI\Resources\Cache\Atomic` marks drivers whose `create()`, `swap()` and
 `evict()` operations are atomic across the complete visibility scope of their backend.
-**File**, **Memory**, **Shared-memory** and **Redis** implement that contract. **APCu** does
-not provide generic compare-and-evict, so it is not an `Atomic` driver; a custom driver opts
-in only after implementing all three primitives.
+**Database**, **File**, **Memory**, **Shared-memory** and **Redis** implement that contract.
+**APCu** does not provide generic compare-and-evict, so it is not an `Atomic` driver; a custom
+driver opts in only after implementing all three primitives.
 
 | Operation | Guarantee |
 |---|---|
@@ -239,8 +296,11 @@ Pass an array (or a prepared `Cache\Config`) to the constructor:
 | `password` / `database` | `''` / `0` | redis | AUTH / SELECT |
 | `timeout` | `5.0` | redis | Connect/read seconds |
 | `secure` | `false` | redis | TLS connection |
-| `classes` | `[]` | file, redis, shared, apcu | Classes the cache may reconstruct (see [Security](#security)) |
-| `clock` | system `Clock` | file, shared, memory | The [`Clock`](/manual/ABI/Clock/overview/) TTLs are read from (whole seconds) — pass `Fake\Clock` in tests. APCu and Redis expire entries on their own server clock, so the option does not move their TTLs. A `Closure(): int` still works but is deprecated since 1.1.0 (removed in 2.0.0) |
+| `dialect` | `'pgsql'` | database | SQL dialect (`'pgsql'`, `'mysql'`, or `'sqlite'`) |
+| `table` | `'bootgly_cache'` | database | Target table name (also accepts `'schema.table'`) |
+| `runner` | `null` | database | Primary-pinned statement runner `Closure(string, array): array{rows: array, affected: int}` (such as `$DB->pin()`) or zero-arg per-process factory `Closure(): Closure` (`#[Secret]`) |
+| `classes` | `[]` | database, file, redis, shared, apcu | Classes the cache may reconstruct (see [Security](#security)) |
+| `clock` | system `Clock` | database, file, shared, memory | The [`Clock`](/manual/ABI/Clock/overview/) TTLs are read from (whole seconds) — pass `Fake\Clock` in tests. APCu and Redis expire entries on their own server clock, so the option does not move their TTLs. A `Closure(): int` still works but is deprecated since 1.1.0 (removed in 2.0.0) |
 
 The option names are the names of the properties they fill, and only those names are
 accepted: an unknown key — `ttl` for `TTL`, a typo, an option meant for another subsystem —
@@ -338,8 +398,8 @@ every connection with a TLS handshake that a plaintext Redis never answers.
 ## Security
 
 The cache store is a **trust boundary**: only your app should be able to write to
-`projects/<Name>/storage/cache/` (`storage/cache/` when unmounted), the SysV segment, the APCu pool, or the Redis instance — protect them with
-filesystem and network permissions. As defense in depth, the `file`, `redis` and `shared` drivers hand
+`projects/<Name>/storage/cache/` (`storage/cache/` when unmounted), the SysV segment, the APCu pool, the SQL cache table, or the Redis instance — protect them with
+filesystem, database and network permissions. As defense in depth, the `database`, `file`, `redis` and `shared` drivers hand
 every stored record to a **fail-closed `allowed_classes` allow-list** before anything is
 rebuilt, so a tampered record can never run an object-injection gadget
 (`__wakeup`/`__destruct`) while it is being read. Rejecting the value afterwards is not a
@@ -372,7 +432,8 @@ longer match its declared property types, reads as a **miss** rather than raisin
 
 Name the enums you cache as well: PHP resolves an enum outside `allowed_classes`, so Bootgly reads
 the names out of the bytes first and never hands one you did not declare to the autoloader. On
-`shared` an undeclared enum is a **miss**. On the other drivers it still comes back when its class
+`database` and `shared` (`ENUMS = false`) an undeclared enum is always a **miss** (whether its
+class is already loaded or not). On the other drivers it still comes back when its class
 is already loaded, and is a miss when it is not.
 
 ```php
@@ -415,13 +476,17 @@ the `AUTH` command never appears as a stack-trace argument. See [Redaction](/man
   event loop. Async Redis is an ADI concern (`Bootgly\ADI\Databases\KV`).
 - **RESP codec** — `Bootgly\ABI\Data\RESP` provides a stateless `Encoder` and an incremental
   `Decoder` (RESP2 + RESP3), shared by the blocking Redis driver and the async KV driver.
-- **Drivers** — `Cache\Drivers\{Memory, File, APCu, Shared, Redis}`. Memory holds entries in a
+- **Drivers** — `Cache\Drivers\{Memory, File, APCu, Shared, Database, Redis}`. Memory holds entries in a
   per-process PHP array (no serialization, no locks; fastest, but not shared across workers and
   cleared on process exit); File stores one hash-sharded
   file per key (atomic temp + rename through `File->replace()`, not synced to the disk — a
   record can be rebuilt —, `flock` for counters); Shared keeps raw bytes in a System V segment
   — a hash index over 64-byte blocks — guarded by a semaphore, and `clear` (under a prefix),
-  `invalidate` and `purge` visit it a few hundred records per lock; Redis maps the contract to
+  `invalidate` and `purge` visit it a few hundred records per lock; Database (`Atomic`,
+  `Database::SWEEP = 300`, `Config::DEFAULT_DIALECT = 'pgsql'`,
+  `Config::DEFAULT_TABLE = 'bootgly_cache'`) wraps payloads in a base64-encoded array envelope
+  stored under SHA-256 `key_hash` PK in `bootgly_cache` via an injected `Config::$Runner`
+  (`SQL::pin()` or zero-arg factory), keeping `ABI` free of `ADI`; Redis maps the contract to
   `SET`/`GET`/`INCRBY`/`EXPIRE`/`TTL`/`SADD`/`SMEMBERS`/`SCAN`. A counter with a `TTL` and
   `swap`/`evict`/`renew` run as one `EVAL` script each, and Redis checks every command inside
   a script against the ACL too: counters need `EVAL` plus `SET`, `INCRBY` and `GET` (for

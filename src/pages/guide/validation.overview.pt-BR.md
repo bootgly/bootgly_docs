@@ -162,6 +162,143 @@ Valide os argumentos com as mesmas `$rules` quando a chamada chegar: o schema or
 `Validation` decide. O que cada regra vira, e onde os dois diferem, está em
 **[Exporte um JSON Schema](/manual/ADI/Validation/overview/#exporte-um-json-schema)**.
 
+## Validação com JSON Schema Draft 2020-12 :version="v1.7.0";
+
+Quando o contrato já é um documento JSON Schema Draft 2020-12 — inclusive um gerado por
+`Validation\Renderer::$document` — valide arrays PHP ou objetos `stdClass` diretamente com
+`Bootgly\ADI\Validation\Schema`:
+
+```php
+use Bootgly\ADI\Validation\Schema;
+
+$schema = [
+   'type' => 'object',
+   'required' => ['kind', 'target'],
+   'properties' => [
+      'kind' => ['enum' => ['http', 'grpc']],
+      'target' => ['type' => 'string', 'pattern' => '^https?://[^/]+/api/'],
+      'timeout' => ['type' => 'number', 'exclusiveMinimum' => 0, 'multipleOf' => 0.1],
+      'port' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 65535],
+   ],
+   'if' => ['properties' => ['kind' => ['const' => 'grpc']], 'required' => ['kind']],
+   'then' => ['required' => ['port']],
+   'else' => ['additionalProperties' => false],
+];
+
+$issues = Schema::check($schema, [
+   'kind' => 'grpc',
+   'target' => 'https://api.example.com/api/v1',
+   'timeout' => 0.3,
+]);
+// ['$.port: required'] — retorna [] quando válido
+```
+
+Principais recursos e contratos de `ADI\Validation\Schema`:
+
+- **Cobertura Draft 2020-12:** Schemas booleanos (`true`/`false`), `$defs` / `definitions`,
+  `$ref` local (`#`, `#/...` com decodificação RFC 6901 e avaliação de irmãos do Draft 2020-12),
+  `type` (`integer` aceita `int` e floats finitos de parte fracionária zero como `1.0` / `-0.0`
+  conforme §4.2.1), `enum`, `const`, `minLength` / `maxLength` (code points Unicode, sem
+  `ext-mbstring`), `pattern` seguro para delimitadores (lida com `/`, `\/`, `~`, `\~`, `\\~`, `#`
+  com UTF-8 `/u` e fim estrito `/D` sob cache limitado por worker), `format` (`uuid`, `date` com
+  calendário real, `date-time` RFC 3339, `email`, `uri` RFC 3986, `ipv4`, `ipv6`), limites
+  numéricos exatos `int`/`float` (`minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`),
+  `multipleOf` decimal exato (sem erro de `fmod` em `0.3 / 0.1`), `prefixItems`, `items`,
+  `contains` / `minContains` / `maxContains`, `minItems` / `maxItems`, `uniqueItems` em `O(N)`
+  (via `ABI\Data\JSON\Canonical`), `properties`, `required`, `additionalProperties`,
+  `minProperties` / `maxProperties`, `propertyNames`, `dependentRequired`, `allOf`, `anyOf`,
+  `oneOf`, `not` e `if` / `then` / `else`.
+- **Contrato fail-closed para palavras-chave desconhecidas:** Qualquer palavra-chave fora do
+  conjunto suportado, dos metadados padrão (`$schema`, `$id` apenas na raiz, `$anchor`,
+  `$comment`, `title`, `description`, `default`, `examples`, `readOnly`, `writeOnly`,
+  `deprecated`) e das extensões `x-*` lança `InvalidArgumentException` antecipadamente — inclusive
+  em ramos não visitados, `$defs` ou `$stages`. `$id` embutido fora da raiz, `$vocabulary`,
+  destinos `$ref` remotos ou não-schema, regex inválida, `format` desconhecido,
+  `multipleOf <= 0`, ciclos de `$ref` e DAGs de schema acima do limite lançam
+  `InvalidArgumentException` antecipadamente.
+- **Limites contra entradas hostis e regra `{}` vs `[]` no PHP:** `$depth` (padrão `64`) e
+  `$limit` (padrão `10_000`) limitam aninhamento, cadeias `$ref`, preparação de schema e nós
+  schema×valor visitados; exceder qualquer limite — ou encontrar erro PCRE, UTF-8 inválido ou
+  `stdClass` circular/com chave iniciada em NUL — falha fechado e nunca inverte dentro de `not`,
+  `if`, `anyOf`, `oneOf` ou `contains`. `stdClass` exato é sempre objeto JSON; `[]` vazio é
+  avaliado concretamente como `[]` e `{}` (passada única quando `type` restringe a um deles),
+  permitindo validar `json_decode('{}', true)` e `json_decode('[]', true)` com segurança.
+
+### Validação discriminada em dois estágios (stages)
+
+Passe `$stages` para validar o envelope primeiro e depois ramificar conforme um ou mais campos
+discriminadores:
+
+```php
+use Bootgly\ADI\Validation\Schema;
+
+$envelope = [
+   'type' => 'object',
+   'required' => ['engineId'],
+   'properties' => [
+      'engineId' => ['type' => 'string'],
+   ],
+];
+
+$stages = [
+   'engineId' => [
+      'remotion' => ['required' => ['compositionId']],
+      'ffmpeg' => ['required' => ['filterGraph']],
+   ],
+];
+
+$issues = Schema::check($envelope, ['engineId' => 'ffmpeg'], stages: $stages);
+// ['$.filterGraph: required']
+```
+
+Falhas do Estágio 1 retornam imediatamente; o Estágio 2 valida presença e mapeamento do
+discriminador e então valida o payload contra cada schema de estágio correspondente.
+
+### Extrair anotações ativas (Schema::extract)
+
+Percorre os ramos ativos do schema (`properties`, `additionalProperties`, `prefixItems`, `items`,
+elementos casados de `contains`, `$ref`/`$defs` locais, `allOf`, ramos casados de `anyOf`/`oneOf`,
+o ramo tomado de `if`/`then`/`else` e os `$stages` casados) para coletar anotações customizadas
+como `'x-ref'`:
+
+```php
+use Bootgly\ADI\Validation\Schema;
+
+$refs = Schema::extract(
+   schema: [
+      'type' => 'object',
+      'properties' => [
+         'assetId' => ['type' => 'string', 'x-ref' => 'assets'],
+      ],
+   ],
+   value: ['assetId' => 'asset_42'],
+   annotation: 'x-ref',
+);
+// [['path' => '$.assetId', 'annotation' => 'assets', 'value' => 'asset_42']]
+```
+
+As entradas são deduplicadas pelo ponteiro RFC 6901 canônico da instância, evitando colisões em
+chaves com `.` ou colchetes.
+
+### Referência de Schema
+
+```php
+Bootgly\ADI\Validation\Schema::check (array|bool|stdClass $schema, mixed $value, array $stages = [], int $depth = 64, int $limit = 10_000, string $path = '$'): array
+```
+
+Valida `$value` contra `$schema` e os schemas discriminados opcionais `$stages`, retornando
+`list<string>` de mensagens `"$.path: message"` (`[]` quando válido). Lança
+`InvalidArgumentException` antecipadamente em limites inválidos, palavras-chave desconhecidas,
+regex/format inválidos ou erros de `$ref`.
+
+```php
+Bootgly\ADI\Validation\Schema::extract (array|bool|stdClass $schema, mixed $value, string $annotation, array $stages = [], int $depth = 64, int $limit = 10_000, string $path = '$'): array
+```
+
+Coleta todo nó do payload cujo schema ativo declara `$annotation`, retornando
+`list<array{path:string, annotation:mixed, value:mixed}>`. Lança `InvalidArgumentException` em
+`$annotation` vazio, schema/limites inválidos, falhas PCRE/UTF-8 ou estouro de orçamento.
+
 ## Campos opcionais e regras implícitas
 
 Um campo ausente, `null`, `''` ou `[]` é tratado como *em branco*. Campos em branco pulam todas as regras **exceto as implícitas** — `Required` é implícita, então ainda roda e falha. Isso torna campos opcionais naturais:

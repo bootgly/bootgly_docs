@@ -14,7 +14,7 @@ Resources built-in ficam disponíveis de forma lazy em toda resposta:
   guiado por timer quanto `stream()` dentro de Fiber deferida. Veja o [guia de SSE](/guide/sse/overview/).
 - `$Response->Stream` - transmite payloads chunked ou JSON delimitado por nova linha
   (`application/x-ndjson`) dentro de `Response::defer()` com backpressure e trailers opcionais.
-- `$Response->View` - renderiza views do projeto.
+- `$Response->View` - renderiza views do projeto; `$layout` e `$shared` (`share()`) persistem no worker entre requisições e são propagados de forma lazy para forks de `Response::defer()` (tanto para `'View'` quanto para qualquer resource `View` com nome customizado).
 
 Resources de projeto são registrados uma vez — por um `Response\Configs` entregue ao
 `HTTP_Server_CLI->configure()` — e depois acessados pelo nome dentro da rota, por exemplo `$Response->Database` (SQL async),

@@ -541,7 +541,7 @@ export default {
     config: {
       icon: 'first_page',
       status: 'done',
-      updated: ['v1.4.9', 'v1.5.0', 'v1.6.0'],
+      updated: ['v1.4.9', 'v1.5.0', 'v1.6.0', 'v1.7.0'],
       meta: {
         title: {
           'en-US': 'HTTP Server Response',
@@ -567,7 +567,7 @@ export default {
     config: {
       icon: 'extension',
       status: 'done',
-      updated: ['v1.6.0'],
+      updated: ['v1.6.0', 'v1.7.0'],
       meta: {
         description: {
           'en-US': 'Extend HTTP responses with built-in and project resources such as JSON, View, Database, KV, HTTP and S3.',
@@ -2620,6 +2620,30 @@ export default {
       }
     }
   },
+  '/API/RPC/GRPC': {
+    config: {
+      icon: 'hub',
+      status: 'done',
+      version: 'v1.7.0',
+      meta: {
+        description: {
+          'en-US': 'Transport-independent gRPC over HTTP/2 protocol core: 17 status codes and grpc-message encoding, ASCII and -bin Metadata, grpc-timeout, 5-byte LPM Wire framing with bounded gzip, Service/Method descriptors, and grpc.health.v1.Health.',
+          'pt-BR': 'Núcleo de protocolo gRPC sobre HTTP/2 independente de transporte: 17 códigos de status e codificação grpc-message, Metadata ASCII e -bin, grpc-timeout, enquadramento LPM de 5 bytes com gzip limitado, descritores Service/Method e grpc.health.v1.Health.'
+        }
+      },
+      menu: {
+        subheader: '.API.RPC'
+      },
+      subpages: {
+        showcase: false
+      }
+    },
+    data: {
+      '*': {
+        title: 'gRPC'
+      }
+    }
+  },
   '/API/RPC/JSON': {
     config: {
       icon: 'swap_horiz',
@@ -2632,9 +2656,7 @@ export default {
           'pt-BR': 'Um dispatcher JSON-RPC 2.0 independente de transporte: métodos por nome, requisições únicas, batches e notificações, erros planejados com Fault, erros internos escondidos com um Reporter, o limite de batch e uma receita de rota HTTP.'
         }
       },
-      menu: {
-        subheader: '.API.RPC'
-      },
+      menu: {},
       subpages: {
         showcase: false
       }
@@ -2902,7 +2924,7 @@ export default {
       icon: 'dataset',
       status: 'done',
       version: 'v0.16.0',
-      updated: ['v1.0.12', 'v1.0.13', 'v1.1.0', 'v1.3.0', 'v1.6.0'],
+      updated: ['v1.0.12', 'v1.0.13', 'v1.1.0', 'v1.3.0', 'v1.6.0', 'v1.7.0'],
       meta: {
         description: {
           'en-US': 'The SQL facade: open a database, its SQL config keys, run and await queries, read the outcome, read-after-write routing, builders, transactions and repositories, events and errors.',
@@ -3276,7 +3298,7 @@ export default {
       icon: 'history',
       status: 'done',
       version: 'v0.16.0',
-      updated: ['v1.0.12', 'v1.6.0'],
+      updated: ['v1.0.12', 'v1.6.0', 'v1.7.0'],
       meta: {
         description: {
           'en-US': 'Version the schema with migration files, the Runner, batches, history, transactions and locking.',
@@ -3867,6 +3889,50 @@ export default {
     data: {
       '*': {
         title: 'DNS'
+      }
+    }
+  },
+  '/ABI/Data/JSON': {
+    config: {
+      icon: 'data_object',
+      status: 'done',
+      version: 'v1.7.0',
+      meta: {
+        description: {
+          'en-US': 'Dependency-free RFC 8785 (JCS) canonical JSON encoding with UTF-16 key sorting and ECMAScript number formatting, plus RFC 7396 JSON Merge Patch apply() and minimal diff() for both arrays and exact stdClass.',
+          'pt-BR': 'Codificação JSON canônica RFC 8785 (JCS) sem dependências com ordenação de chaves UTF-16 e formatação numérica ECMAScript, mais JSON Merge Patch RFC 7396 apply() e diff() mínimo para arrays e stdClass exato.'
+        }
+      },
+      menu: {},
+      subpages: {
+        showcase: false
+      }
+    },
+    data: {
+      '*': {
+        title: 'JSON'
+      }
+    }
+  },
+  '/ABI/Data/Protobuf': {
+    config: {
+      icon: 'memory',
+      status: 'done',
+      version: 'v1.7.0',
+      meta: {
+        description: {
+          'en-US': 'Pure-PHP Protocol Buffers (proto3) wire-format codec with attribute-annotated Message classes, O(1) 64-bit unsigned integers without ext-bcmath/ext-gmp, hostile-input bounds, and the programmatic Proto .proto parser, resolver, and PHP code generator.',
+          'pt-BR': 'Codec binário Protocol Buffers (proto3) em PHP puro com classes Message por atributos, inteiros de 64 bits sem sinal em O(1) sem ext-bcmath/ext-gmp, limites contra entradas hostis e a API programática Proto de parser, resolvedor e gerador de código PHP.'
+        }
+      },
+      menu: {},
+      subpages: {
+        showcase: false
+      }
+    },
+    data: {
+      '*': {
+        title: 'Protobuf'
       }
     }
   },

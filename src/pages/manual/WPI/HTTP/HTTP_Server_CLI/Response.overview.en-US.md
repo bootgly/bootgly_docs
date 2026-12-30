@@ -51,19 +51,29 @@ return $Response->append('Additional information');
 ### Render a view
 
 ```php
-$Response->View->render(string $view, null|array $data = null, null|Closure $callback = null): Response;
+$Response->View->render (string $view, null|array $data = null, null|Closure $callback = null, null|string|false $layout = null): Response
 ```
 
 **Description:**
 
 Renders a project view through the built-in `View` response resource and appends it to the
-response body.
+response body. Worker-persistent `$Response->View->layout` and `$Response->View->shared`
+(`$Response->View->share(array ...$variables): static`) persist across requests and carry lazily
+into `$Response->defer()` forks, while per-request `export()` resets between requests. Merge
+precedence is `'Route'` → `$data` → `export()` → `share()`. `send(mixed $view = null, null|array $data = null, null|Closure $callback = null, null|string|false $layout = null): Response`
+renders and flushes in one call.
+
+> [!IMPORTANT]
+> **Upgrading to `v1.7.0`:** Deferred routes under a configured `$Response->View->layout`
+> (including `Web\App`'s default `layouts/main`) now inherit that layout inside
+> `$Response->defer()`. Pass `layout: false` when rendering a bare HTML fragment.
 
 **Parameters:**
 
 - `$view` (string): The view to render.
 - `$data` (array|null, optional): Data to pass to the view.
 - `$callback` (Closure|null, optional): An additional callback executed after rendering the view.
+- `$layout` (string|false|null, optional): Layout override (`null` uses `$View->layout`, a name selects that layout, `false`/`''` renders bare).
 
 **Example:**
 

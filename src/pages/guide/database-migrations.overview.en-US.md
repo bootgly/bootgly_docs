@@ -34,14 +34,16 @@ The command keeps its files in three places:
 
 ```bash
 bootgly project <name> migrate create "Create Users Table"
+bootgly project <name> migrate create --template=cache     # portable bootgly_cache table
 bootgly project <name> migrate create --template=queues    # portable bootgly_jobs table
 bootgly project <name> migrate create --template=sessions  # portable bootgly_sessions table
 ```
 
 This writes a timestamped stub, e.g.
 `database/migrations/20260515120000_create_users_table.php` (or a ready portable table
-migration when `--template=queues` or `--template=sessions` is passed, valid across PostgreSQL,
-MySQL and SQLite):
+migration when `--template=cache`, `--template=queues`, or `--template=sessions` is passed,
+valid across PostgreSQL, MySQL and SQLite; `--template=cache` defaults to slug
+`create_bootgly_cache_table` for the [Cache Database driver](/guide/cache/overview/#database-driver)):
 
 ```php
 <?php

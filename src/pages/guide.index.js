@@ -316,11 +316,11 @@ export default {
       icon: 'cached',
       status: 'done',
       version: 'v0.17.0',
-      updated: ['v0.19.0', 'v1.0.0', 'v1.0.3', 'v1.0.6', 'v1.0.10', 'v1.0.12', 'v1.0.13', 'v1.1.0', 'v1.4.0', 'v1.6.0'],
+      updated: ['v0.19.0', 'v1.0.0', 'v1.0.3', 'v1.0.6', 'v1.0.10', 'v1.0.12', 'v1.0.13', 'v1.1.0', 'v1.4.0', 'v1.6.0', 'v1.7.0'],
       meta: {
         description: {
-          'en-US': 'Cache values with File, APCu, Shared-memory or Redis drivers — TTL, tags, atomic counters and the multi-worker rate-limit backend.',
-          'pt-BR': 'Faça cache de valores com drivers File, APCu, Shared-memory ou Redis — TTL, tags, contadores atômicos e o backend de rate limit multi-worker.'
+          'en-US': 'Cache values with Memory, File, APCu, Shared-memory, Database (PostgreSQL/MySQL/SQLite) or Redis drivers — TTL, tags, atomic counters and the multi-worker rate-limit backend.',
+          'pt-BR': 'Faça cache de valores com drivers Memory, File, APCu, Shared-memory, Database (PostgreSQL/MySQL/SQLite) ou Redis — TTL, tags, contadores atômicos e o backend de rate limit multi-worker.'
         }
       },
       book: 'guide',
@@ -400,11 +400,11 @@ export default {
       icon: 'web',
       status: 'done',
       version: 'v0.16.0',
-      updated: ['v0.21.0', 'v1.0.0'],
+      updated: ['v0.21.0', 'v1.0.0', 'v1.7.0'],
       meta: {
         description: {
-          'en-US': 'Render project views on top of the template engine — default layouts, views/layouts and views/partials conventions, and JSON/XML/HTML content negotiation driven by the Accept header.',
-          'pt-BR': 'Renderize views do projeto sobre o template engine — layouts padrão, convenções views/layouts e views/partials, e content negotiation JSON/XML/HTML guiada pelo header Accept.'
+          'en-US': 'Render project views on top of the template engine — default layouts, worker-persistent share() and per-request export(), views/layouts and views/partials conventions, and JSON/XML/HTML content negotiation driven by the Accept header.',
+          'pt-BR': 'Renderize views do projeto sobre o template engine — layouts padrão, share() persistente no worker e export() por requisição, convenções views/layouts e views/partials, e content negotiation JSON/XML/HTML guiada pelo header Accept.'
         }
       },
       book: 'guide',
@@ -503,6 +503,33 @@ export default {
       },
       'pt-BR': {
         title: 'Server-Sent Events'
+      }
+    }
+  },
+
+  '/grpc': {
+    config: {
+      icon: 'hub',
+      status: 'done',
+      version: 'v1.7.0',
+      meta: {
+        description: {
+          'en-US': 'Pure-PHP gRPC over HTTP/2 — .proto compiler (ABI\\Data\\Protobuf\\Proto), attribute-annotated Protobuf messages, Router\\GRPC server (Unary, ServerStream, ClientStream, BidiStream + Health), and multiplexed RPC_Client_CLI.',
+          'pt-BR': 'gRPC sobre HTTP/2 em PHP puro — compilador .proto (ABI\\Data\\Protobuf\\Proto), mensagens Protobuf por atributos, servidor Router\\GRPC (Unary, ServerStream, ClientStream, BidiStream + Health) e cliente multiplexado RPC_Client_CLI.'
+        }
+      },
+      book: 'guide',
+      menu: {},
+      subpages: {
+        showcase: false
+      }
+    },
+    data: {
+      'en-US': {
+        title: 'gRPC'
+      },
+      'pt-BR': {
+        title: 'gRPC'
       }
     }
   },
@@ -877,15 +904,15 @@ export default {
       icon: 'rule',
       status: 'done',
       version: 'v0.15.0',
-      updated: ['v0.23.0', 'v1.0.0', 'v1.0.6', 'v1.0.12', 'v1.1.0', 'v1.2.0'],
+      updated: ['v0.23.0', 'v1.0.0', 'v1.0.6', 'v1.0.12', 'v1.1.0', 'v1.2.0', 'v1.7.0'],
       meta: {
         title: {
           'en-US': 'Validation Guide',
           'pt-BR': 'Guia de Validação'
         },
         description: {
-          'en-US': 'Standalone data validation with composable rule objects — the same rules validate HTTP requests, CLI input, jobs and seeders.',
-          'pt-BR': 'Validação de dados standalone com objetos de regra componíveis — as mesmas regras validam requisições HTTP, input de CLI, jobs e seeders.'
+          'en-US': 'Standalone data validation with composable rule objects and Draft 2020-12 JSON Schema (ADI\\Validation\\Schema) — validate HTTP requests, CLI input, jobs, seeders and discriminated payloads.',
+          'pt-BR': 'Validação de dados standalone com objetos de regra componíveis e JSON Schema Draft 2020-12 (ADI\\Validation\\Schema) — valide requisições HTTP, input de CLI, jobs, seeders e payloads discriminados.'
         }
       },
       menu: {
@@ -1046,7 +1073,7 @@ export default {
     config: {
       icon: 'schema',
       status: 'done',
-      updated: ['v1.6.0'],
+      updated: ['v1.6.0', 'v1.7.0'],
       meta: {
         description: {
           'en-US': 'Create, apply, roll back and sync SQL schema migrations end to end with the Bootgly Schema Builder and CLI.',

@@ -51,19 +51,30 @@ return $Response->append('Informação adicional');
 ### Renderizar uma view
 
 ```php
-$Response->View->render(string $view, null|array $data = null, null|Closure $callback = null): Response;
+$Response->View->render (string $view, null|array $data = null, null|Closure $callback = null, null|string|false $layout = null): Response
 ```
 
 **Descrição:**
 
 Renderiza uma view do projeto pelo response resource built-in `View` e anexa o resultado ao
-corpo da resposta.
+corpo da resposta. `$Response->View->layout` e `$Response->View->shared`
+(`$Response->View->share(array ...$variables): static`) persistem no worker entre requisições e
+são propagados de forma lazy para forks de `$Response->defer()`, enquanto `export()` por
+requisição é limpo entre requisições. A precedência de variáveis é `'Route'` → `$data` →
+`export()` → `share()`. `send(mixed $view = null, null|array $data = null, null|Closure $callback = null, null|string|false $layout = null): Response`
+renderiza e envia em uma chamada.
+
+> [!IMPORTANT]
+> **Atualizando para `v1.7.0`:** Rotas deferidas sob um `$Response->View->layout` configurado
+> (incluindo `layouts/main` do `Web\App`) agora herdam esse layout dentro de `$Response->defer()`.
+> Passe `layout: false` ao renderizar um fragmento HTML sem layout.
 
 **Parâmetros:**
 
 - `$view` (string): A visualização a ser renderizada.
 - `$data` (array|null, opcional): Dados para passar para a visualização.
 - `$callback` (Closure|null, opcional): Um callback adicional executado após a renderização da visualização.
+- `$layout` (string|false|null, opcional): Sobrescrita de layout (`null` usa `$View->layout`, um nome escolhe outro layout, `false`/`''` renderiza sem layout).
 
 **Exemplo:**
 

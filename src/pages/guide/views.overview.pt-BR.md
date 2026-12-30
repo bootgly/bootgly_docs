@@ -32,27 +32,47 @@ $Response->View->render('users/show', [
 ])->send();
 ```
 
-`send()` é o atalho para o caso comum — renderizar uma view e enviá-la:
+`send()` é o atalho para o caso comum — renderizar uma view e enviá-la, podendo também
+sobrescrever o layout padrão na mesma chamada:
 
 ```php
 $Response->View->send('users/show', ['name' => 'Ada']);
+$Response->View->send('fragment', ['name' => 'Ada'], layout: false);
 ```
 
 A rota atual está sempre disponível dentro da view como `$Route`.
 
 ## Compartilhando dados entre views
 
-`export()` registra variáveis uma vez, e todo `render()` seguinte na mesma resposta as
-enxerga — útil para dados de layout/partials (nome do site, o usuário logado, um menu):
+Existem dois escopos para variáveis compartilhadas entre templates:
+
+- **`export()` (por requisição):** registra variáveis apenas para os `render()` seguintes da
+  **requisição atual** — limpas automaticamente entre requisições por `View::clean()` para que
+  usuário, tenant ou token CSRF nunca vazem para a próxima requisição no worker:
 
 ```php
 $Response->View
-   ->export(['site' => 'Bootgly', 'User' => $User])
+   ->export(['User' => $User, 'csrf' => $token])
    ->render('dashboard', ['stats' => $stats])
    ->send();
 ```
 
-Os dados por render vencem os dados exportados em caso de colisão de chave.
+- **`share()` / `$shared` (persistente no worker)** :version="v1.7.0";: registra variáveis
+  globais da aplicação (nome do site, versão de assets, metadados) uma vez no boot do worker.
+  Diferente de `export()`, `$shared` sobrevive aos resets `clean()` entre requisições e é
+  propagado de forma lazy nos forks de `$Response->defer()` (inclusive quando
+  `Web\App\Views::share()` aplica variáveis compartilhadas):
+
+```php
+// No startup / boot do worker:
+$Response->View->share(['site' => 'Bootgly', 'version' => '1.7']);
+
+// Toda requisição — inclusive rotas deferidas — enxerga $site e $version:
+$Response->View->send('dashboard', ['stats' => $stats]);
+```
+
+A precedência em caso de colisão de chave é: **`'Route'`** → **`$data`** do render →
+**`export()`** por requisição → **`share()`** persistente no worker.
 
 ## Layouts
 
@@ -102,13 +122,21 @@ O padrão é opt-in (vazio por padrão). Regras:
 - Uma view com seu próprio `@extends` ignora o padrão — a herança explícita sempre vence.
 - Uma view que declara `@section content:` preenche `content` ela mesma; só o output *loose*
   (solto) de uma view cai em `content`.
-- Sobrescreva por render com o argumento `layout:` — um nome escolhe outro layout, `false`
-  renderiza sem layout:
+- Sobrescreva por render com o argumento `layout:` em `render()` ou `send()` — um nome escolhe
+  outro layout, `false` renderiza sem layout:
 
 ```php
-$Response->View->render('report', $data, layout: 'layouts/print')->send();
-$Response->View->render('fragment', $data, layout: false)->send(); // sem layout
+$Response->View->send('report', $data, layout: 'layouts/print');
+$Response->View->send('fragment', $data, layout: false); // sem layout
 ```
+
+> [!IMPORTANT]
+> **Atualizando para `v1.7.0`:** `$Response->View->layout` e `$Response->View->shared` agora são
+> propagados de forma lazy para os forks de `$Response->defer()` (tanto para `'View'` quanto
+> para qualquer resource `View` com nome customizado). Antes, uma rota deferida sob um layout
+> padrão configurado (incluindo o `layouts/main` padrão de `Web\App`) começava com layout vazio
+> e renderizava sem layout. Se uma rota deferida renderiza intencionalmente um fragmento HTML
+> puro (como um partial HTMX), passe `layout: false` explicitamente em `render()` ou `send()`.
 
 ## Content negotiation
 
@@ -195,26 +223,44 @@ nome escolhe aquele layout, `false`/`''` renderiza sem layout. Nomes inválidos 
 falhas de renderização são reportadas e resultam em corpo vazio.
 
 ```php
-public function send (mixed $view = null, null|array $data = null, null|Closure $callback = null): Response
+public function send (mixed $view = null, null|array $data = null, null|Closure $callback = null, null|string|false $layout = null): Response
 ```
 
-Renderiza e envia em uma chamada. Um `$view` não-string retorna `403`. Para sobrescrever o
-layout, use `render(..., layout: ...)->send()`.
+Renderiza e envia em uma chamada. Um `$view` não-string retorna `403`. `$layout` sobrescreve o
+layout padrão configurado (`null` usa `$this->layout`, um nome escolhe outro layout, `false`/`''`
+renderiza sem layout).
 
 ```php
 public function export (array ...$variables): static
 ```
 
-Registra variáveis compartilhadas com todo `render()` seguinte desta resposta; retorna `$this`
-para encadeamento. Os dados por render vencem em caso de colisão de chave.
+Registra variáveis por requisição compartilhadas com todo `render()` seguinte desta resposta;
+limpas automaticamente entre requisições por `clean()`. Retorna `$this` para encadeamento.
+
+```php
+public function share (array ...$variables): static
+```
+
+Registra variáveis persistentes no worker em `$this->shared`. Diferente de `export()`, variáveis
+compartilhadas sobrevivem aos resets `clean()` entre requisições e são propagadas nos forks de
+`Response::defer()`. Chamadas posteriores sobrescrevem chaves anteriores; a precedência em
+`render()` é `'Route'` → `$data` → `export()` → `share()`.
+
+```php
+public array $shared = [];
+```
+
+Variáveis persistentes no worker compartilhadas com toda view renderizada entre requisições e
+forks de `Response::defer()`.
 
 ```php
 public string $layout = '';
 ```
 
 Layout padrão aplicado a views sem seu próprio `@extends`. Vazio desabilita. O resource
-`View` é persistente, então o valor vive pelo worker inteiro — defina na inicialização e use
-o argumento de render `layout:` para sobrescrever por rota.
+`View` é persistente, então o valor vive pelo worker inteiro (e é propagado para forks de
+`Response::defer()`) — defina na inicialização e use o argumento `layout:` em `render()` ou
+`send()` para sobrescrever por rota.
 
 ```php
 public function send (mixed $payload = null, null|string $view = null): Response

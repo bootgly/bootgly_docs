@@ -720,13 +720,18 @@ pin (bool $dedicated = true): Closure
 
 Returns a primary-pinned single-connection query runner closure
 `Closure(string $SQL, array $parameters = []): array{rows: array, affected: int}` suitable for
-session-scoped components such as [`ACI\Locks`](/guide/locks/overview/) and
+lower-layer database-backed components such as [`ABI\Resources\Cache`](/guide/cache/overview/#database-driver)
+(`driver: 'database'`), [`ACI\Locks`](/guide/locks/overview/), and
 [`ACI\Queues`](/guide/queues/overview/) without letting lower layers depend on `ADI`. With
 `$dedicated = true` (default) on a network engine or file SQLite, builds an isolated primary
-`SQL` facade (`replicas: []`, `pool: ['min' => 0, 'max' => 1]`) so session advisory locks and
-queue claims never touch read replicas or share a connection with other queries; on `:memory:`
-SQLite or when `$dedicated = false`, reuses the current facade. Throws `RuntimeException`
-carrying the server's error message (and numeric error code when present) if a query fails.
+`SQL` facade (`replicas: []`, `pool: ['min' => 0, 'max' => 1]`) so session advisory locks, cache
+CAS mutations, and queue claims never touch read replicas or share a connection with other
+queries; on `:memory:` SQLite or when `$dedicated = false`, reuses the current facade. Fork-safe:
+when invoked inside a child PID after `pcntl_fork()`, automatically parks the inherited `SQL`
+facade (preventing child GC from closing the parent's socket) and opens a fresh primary
+connection for the child process (except `:memory:` / empty SQLite, which stays process-local).
+Throws `RuntimeException` carrying the server's error message (and numeric error code when
+present) if a query fails.
 
 ```php
 begin (): Transaction

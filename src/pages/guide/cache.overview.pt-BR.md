@@ -1,9 +1,9 @@
 # Cache
 
 O Bootgly traz uma camada de cache nativa e sem dependências em
-`Bootgly\ABI\Resources\Cache`. Uma facade, cinco drivers bloqueantes — **Memory**, **File**,
-**APCu**, **Shared-memory** e **Redis** — com TTL, tags, contadores atômicos e invalidação por
-tag. É o mesmo cache usado internamente pelo rate limiter multi-worker.
+`Bootgly\ABI\Resources\Cache`. Uma facade, seis drivers bloqueantes — **Memory**, **File**,
+**APCu**, **Shared-memory**, **Database** e **Redis** — com TTL, tags, contadores atômicos e
+invalidação por tag. É o mesmo cache usado internamente pelo rate limiter multi-worker.
 
 > [!NOTE]
 > O cache vive na camada ABI, então todo driver é **bloqueante**. Dentro do worker assíncrono
@@ -112,6 +112,7 @@ geração lida antes do cálculo (é o que o `RBAC` faz).
 | File | `file` (padrão) | Por host, em disco | Sempre disponível; padrão seguro |
 | APCu | `apcu` | Por processo | Dados quentes de worker único (precisa `ext-apcu`) |
 | Shared-memory | `shared` | Por host, **cross-worker** | Estado compartilhado multi-worker, rate limiting (precisa `ext-shmop` + `ext-sysvsem`) |
+| Database | `database` | SQL compartilhado, multi-host | Cache `Atomic` portável em PostgreSQL, MySQL ou SQLite sem Redis (via `SQL::pin()`) |
 | Redis | `redis` | Rede, multi-host | Cache distribuído; RESP nativo, `ext-redis` opcional |
 
 ```php
@@ -144,6 +145,63 @@ cresce com eles. Num caminho que roda a cada requisição, ponha uma versão na 
 O driver **Redis** é nativo por padrão — um socket bloqueante falando RESP via o codec
 compartilhado `Bootgly\ABI\Data\RESP`, sem dependência Composer. Quando `ext-redis` está
 carregada, ela é usada como transporte mais rápido (caminho em C) atrás da mesma interface.
+
+### Driver Database :version="v1.7.0";
+
+O driver **Database** (`driver: 'database'`) armazena entradas de cache em uma tabela SQL
+portável no PostgreSQL, MySQL e SQLite sem exigir infraestrutura Redis/Valkey externa — ideal
+para múltiplos workers ou réplicas, sessões `Router\MCP` e limites de taxa compartilhados.
+
+Primeiro gere e aplique a migration embutida da tabela:
+
+```bash
+bootgly project <Name> migrate create --template=cache
+bootgly project <Name> migrate up
+```
+
+Depois conecte `Cache` a um runner fixado no primário via `SQL::pin()` (ou a uma fábrica sem
+argumentos por processo `Closure(): Closure` após `pcntl_fork()`):
+
+```php
+use Bootgly\ABI\Resources\Cache;
+use Bootgly\ADI\Databases\SQL;
+
+$DB = new SQL([
+   'driver' => 'pgsql', // ou 'mysql' / 'sqlite'
+   'host' => '127.0.0.1',
+   'database' => 'app',
+   'username' => 'app',
+   'password' => $password,
+]);
+
+$Cache = new Cache([
+   'driver' => 'database',
+   'dialect' => $DB->SQLConfig->driver,
+   'table' => 'bootgly_cache', // padrão; aceita também 'schema.table'
+   'prefix' => 'app:',         // UTF-8 válido, sem NUL, <= 128 bytes
+   'runner' => $DB->pin(),     // ou fn (): Closure => $DB->pin() como fábrica por processo
+]);
+```
+
+Principais garantias de `Cache\Drivers\Database`:
+
+- **Primitivas `Atomic` portáveis:** `create()`, `swap()`, `evict()`, `renew()` e
+  `increment()`/`decrement()` via CAS limitado são atômicos no PostgreSQL, MySQL e SQLite (nunca
+  usando `RETURNING` no SQLite). `increment()`/`decrement()` preservam `expires_at` e tags
+  existentes, recusam entradas não inteiras e overflow de inteiros com `RuntimeException` e
+  retentam contenção transitória de lock/deadlock/busy.
+- **Chaves com hash e isolamento por prefixo:** As chaves são armazenadas com hash SHA-256 com
+  separação de domínio por tamanho de prefixo (`key_hash` `CHAR(64)` chave primária), sem expor
+  chaves brutas nem IDs de sessão na PK e evitando colisões entre prefixos distintos. `clear()`,
+  `invalidate()` e `purge()` atuam estritamente dentro de `Config::$prefix`; no MySQL,
+  comparações em `prefix`, `payload` e `tags` usam UTF-8 binário exato para evitar colisões sob
+  collations `_ci` ou espaços à direita.
+- **Relógio, varredura e segurança em fork:** Todos os timestamps vêm de `Config::$Clock->time`
+  (nunca `now()` do banco). A varredura oportunista (`purge()`) roda no máximo uma vez a cada
+  `Database::SWEEP` (300 s) por processo em escritas, em melhor esforço. `Config::$Runner` e
+  `Database::$Runner` são marcados com `#[Secret]` (`Redactable`) para que closures com
+  credenciais nunca vazem em dumps de debug; filhos criados por fork usando fábrica sem
+  argumentos estacionam runners herdados sem fechar o socket do pai.
 
 ### Injetar um driver customizado :version="v1.6.0";
 
@@ -182,8 +240,8 @@ compartilhado de 32+ bytes).
 ## Contrato atômico de comparação e mutação
 
 `Bootgly\ABI\Resources\Cache\Atomic` marca drivers cujas operações `create()`, `swap()` e
-`evict()` são atômicas em todo o escopo de visibilidade do backend. **File**, **Memory**,
-**Shared-memory** e **Redis** implementam esse contrato. **APCu** não oferece um
+`evict()` são atômicas em todo o escopo de visibilidade do backend. **Database**, **File**,
+**Memory**, **Shared-memory** e **Redis** implementam esse contrato. **APCu** não oferece um
 compare-and-evict genérico, então não é um driver `Atomic`; um driver customizado só deve
 aderir depois de implementar as três primitivas.
 
@@ -243,8 +301,11 @@ Passe um array (ou um `Cache\Config` pronto) ao construtor:
 | `password` / `database` | `''` / `0` | redis | AUTH / SELECT |
 | `timeout` | `5.0` | redis | Segundos de conexão/leitura |
 | `secure` | `false` | redis | Conexão TLS |
-| `classes` | `[]` | file, redis, shared, apcu | Classes que o cache pode reconstruir (veja [Segurança](#segurança)) |
-| `clock` | `Clock` do sistema | file, shared, memory | O [`Clock`](/manual/ABI/Clock/overview/) de onde os TTLs são lidos (segundos inteiros) — passe `Fake\Clock` nos testes. APCu e Redis expiram as entradas no relógio do próprio servidor, então a opção não move os TTLs deles. Uma `Closure(): int` ainda funciona, mas está depreciada desde a 1.1.0 (removida na 2.0.0) |
+| `dialect` | `'pgsql'` | database | Dialeto SQL (`'pgsql'`, `'mysql'` ou `'sqlite'`) |
+| `table` | `'bootgly_cache'` | database | Nome da tabela alvo (também aceita `'schema.table'`) |
+| `runner` | `null` | database | Statement runner fixado no primário `Closure(string, array): array{rows: array, affected: int}` (como `$DB->pin()`) ou fábrica por processo sem argumentos `Closure(): Closure` (`#[Secret]`) |
+| `classes` | `[]` | database, file, redis, shared, apcu | Classes que o cache pode reconstruir (veja [Segurança](#segurança)) |
+| `clock` | `Clock` do sistema | database, file, shared, memory | O [`Clock`](/manual/ABI/Clock/overview/) de onde os TTLs são lidos (segundos inteiros) — passe `Fake\Clock` nos testes. APCu e Redis expiram as entradas no relógio do próprio servidor, então a opção não move os TTLs deles. Uma `Closure(): int` ainda funciona, mas está depreciada desde a 1.1.0 (removida na 2.0.0) |
 
 Os nomes das opções são os nomes das propriedades que elas preenchem, e só esses nomes são
 aceitos: uma chave desconhecida — `ttl` no lugar de `TTL`, um erro de digitação, uma opção de
@@ -345,8 +406,8 @@ toda conexão com um handshake TLS que um Redis plaintext nunca responde.
 ## Segurança
 
 O store do cache é uma **fronteira de confiança**: só a sua aplicação deveria conseguir gravar
-em `projects/<Name>/storage/cache/` (`storage/cache/` fora de projeto), no segmento SysV, no pool do APCu ou na instância Redis — proteja todos
-com permissões de filesystem e de rede. Como defesa em profundidade, os drivers `file`, `redis` e
+em `projects/<Name>/storage/cache/` (`storage/cache/` fora de projeto), no segmento SysV, no pool do APCu, na tabela SQL de cache ou na instância Redis — proteja todos
+com permissões de filesystem, banco e rede. Como defesa em profundidade, os drivers `database`, `file`, `redis` e
 `shared` entregam todo registro gravado a uma **allow-list `allowed_classes` fail-closed** antes
 de reconstruir qualquer coisa, então um registro adulterado nunca executa um gadget de object
 injection (`__wakeup`/`__destruct`) enquanto está sendo lido. Rejeitar o valor depois não é
@@ -379,8 +440,9 @@ valor mais profundo que isso, assim como um registro cujos bytes não batem mais
 declarados das propriedades, volta como um **miss** em vez de levantar erro.
 
 Declare também os enums que você cacheia: o PHP resolve um enum fora do `allowed_classes`, então o
-Bootgly lê antes os nomes nos bytes e nunca entrega ao autoloader um que você não declarou. No
-`shared`, um enum não declarado é um **miss**. Nos outros drivers ele ainda volta quando a classe já
+Bootgly lê antes os nomes nos bytes e nunca entrega ao autoloader um que você não declarou. Em
+`database` e `shared` (`ENUMS = false`), um enum não declarado é sempre um **miss** (esteja sua
+classe já carregada ou não). Nos outros drivers ele ainda volta quando a classe já
 está carregada, e é um miss quando não está.
 
 ```php
@@ -425,13 +487,17 @@ comando `AUTH` nunca aparece como argumento de stack trace. Veja [Redação](/ma
 - **Codec RESP** — `Bootgly\ABI\Data\RESP` fornece um `Encoder` stateless e um `Decoder`
   incremental (RESP2 + RESP3), compartilhado pelo driver Redis bloqueante e pelo driver KV
   assíncrono.
-- **Drivers** — `Cache\Drivers\{Memory, File, APCu, Shared, Redis}`. Memory mantém as entradas
+- **Drivers** — `Cache\Drivers\{Memory, File, APCu, Shared, Database, Redis}`. Memory mantém as entradas
   em um array PHP por processo (sem serialização, sem locks; o mais rápido, mas não compartilhado
   entre workers e limpo ao encerrar o processo); File grava um arquivo por chave
   com sharding por hash (temp + rename atômico por `File->replace()`, sem sincronizar com o
   disco — um registro pode ser refeito —, `flock` para contadores); Shared guarda
   bytes crus num segmento System V — um índice hash sobre blocos de 64 bytes — protegido por um
-  semáforo, e `clear` (sob um prefixo), `invalidate` e `purge` o percorrem algumas centenas de registros por lock; Redis mapeia o
+  semáforo, e `clear` (sob um prefixo), `invalidate` e `purge` o percorrem algumas centenas de registros por lock; Database (`Atomic`,
+  `Database::SWEEP = 300`, `Config::DEFAULT_DIALECT = 'pgsql'`,
+  `Config::DEFAULT_TABLE = 'bootgly_cache'`) encapsula payloads em envelope de array base64 sob PK
+  `key_hash` SHA-256 em `bootgly_cache` via `Config::$Runner` injetado (`SQL::pin()` ou fábrica
+  sem argumentos), mantendo `ABI` livre de `ADI`; Redis mapeia o
   contrato para `SET`/`GET`/`INCRBY`/`EXPIRE`/`TTL`/`SADD`/`SMEMBERS`/`SCAN`. Um contador com
   `TTL` e `swap`/`evict`/`renew` rodam como um script `EVAL` cada, e o Redis confere cada
   comando dentro de um script contra a ACL também: contadores precisam de `EVAL` mais `SET`,

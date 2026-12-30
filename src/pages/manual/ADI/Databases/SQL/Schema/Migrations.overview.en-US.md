@@ -11,7 +11,7 @@ You create migrations as your app grows; running them brings any database up to 
 
 ```bash
 bootgly project <name> migrate create "Create Users Table"  # 1. make a file
-bootgly project <name> migrate create --template=queues     #    or generate bootgly_jobs (--template=sessions for bootgly_sessions)
+bootgly project <name> migrate create --template=cache      #    or generate bootgly_cache (--template=queues / --template=sessions)
 # edit the file (next section)
 bootgly project <name> migrate up                           # 2. apply every pending file
 bootgly project <name> migrate status                       # 3. see the state
@@ -27,9 +27,9 @@ bootgly project <name> migrate down 1                       # undo the last one
   below 1 (`down 0`, `down 0.5`) with `Migration down requires a positive step count.`, and
   unexpected options (including `down -1`) are refused.
 - `migrate create` without a name (and without `--template`) stops with
-  `Missing required argument: [value] (the migration name).`. Passing `--template=queues` or
-  `--template=sessions` generates a portable table migration valid on PostgreSQL, MySQL and
-  SQLite (using a default name when none is supplied).
+  `Missing required argument: [value] (the migration name).`. Passing `--template=cache`,
+  `--template=queues`, or `--template=sessions` generates a portable table migration valid on
+  PostgreSQL, MySQL and SQLite (using a default name when none is supplied).
 - `migrate sync` rewrites the history without running anything — see
   [Syncing history with the files](#syncing-history-with-the-files).
 - Database configuration errors and filesystem errors during `migrate` (including `create`) render
@@ -561,8 +561,9 @@ the file returns anything else.
 create (string $name, null|string $template = null): string
 ```
 
-Writes the default stub — or a built-in portable table migration when `$template` is `'queues'`
-or `'sessions'` — to `<YmdHis>_<slug>.php`, creating the folder when it is missing, and returns
+Writes the default stub — or a built-in portable table migration when `$template` is `'cache'`,
+`'queues'`, or `'sessions'` (`Migrations::TEMPLATES`) — to `<YmdHis>_<slug>.php`, creating the
+folder when it is missing, and returns
 the file's path. The slug follows [The migration's name](#the-migrations-name). Throws
 `InvalidArgumentException` on an unknown template or when a file of the same timestamp and slug
 already exists (`Migration already exists: <filename>.`), and `RuntimeException` if the write

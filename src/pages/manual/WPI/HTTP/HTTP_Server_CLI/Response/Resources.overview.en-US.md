@@ -14,7 +14,7 @@ Built-in resources are available lazily on every response:
   `open()` and deferred Fiber `stream()`. See the [SSE guide](/guide/sse/overview/).
 - `$Response->Stream` - streams chunked binary/text payloads or newline-delimited JSON
   (`application/x-ndjson`) inside `Response::defer()` with backpressure and optional trailers.
-- `$Response->View` - renders project views.
+- `$Response->View` - renders project views; worker-persistent `$layout` and `$shared` (`share()`) survive per-request resets and carry lazily into `Response::defer()` forks (for `'View'` and any custom-named `View` resource).
 
 Project resources are registered once — through a `Response\Configs` handed to
 `HTTP_Server_CLI->configure()` — and then accessed by name from the route, for example `$Response->Database` (async SQL), `$Response->KV`

@@ -35,14 +35,16 @@ O comando guarda os arquivos dele em três lugares:
 
 ```bash
 bootgly project <name> migrate create "Create Users Table"
+bootgly project <name> migrate create --template=cache     # tabela portável bootgly_cache
 bootgly project <name> migrate create --template=queues    # tabela portável bootgly_jobs
 bootgly project <name> migrate create --template=sessions  # tabela portável bootgly_sessions
 ```
 
 Isso escreve um stub com timestamp, ex.:
 `database/migrations/20260515120000_create_users_table.php` (ou uma migration de tabela portável
-pronta quando `--template=queues` ou `--template=sessions` é passado, válida no PostgreSQL, MySQL
-e SQLite):
+pronta quando `--template=cache`, `--template=queues` ou `--template=sessions` é passado, válida
+no PostgreSQL, MySQL e SQLite; `--template=cache` usa o slug padrão `create_bootgly_cache_table`
+para o [driver Database do Cache](/guide/cache/overview/#driver-database)):
 
 ```php
 <?php

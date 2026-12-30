@@ -32,27 +32,46 @@ $Response->View->render('users/show', [
 ])->send();
 ```
 
-`send()` is shorthand for the common case — render one view and flush it:
+`send()` is shorthand for the common case — render one view and flush it, optionally overriding
+the default layout in the same call:
 
 ```php
 $Response->View->send('users/show', ['name' => 'Ada']);
+$Response->View->send('fragment', ['name' => 'Ada'], layout: false);
 ```
 
 The current route is always available inside the view as `$Route`.
 
 ## Sharing data across views
 
-`export()` registers variables once, then every later `render()` on the same response sees
-them — useful for layout/partial data (site name, the signed-in user, a nav tree):
+There are two scopes for shared template variables:
+
+- **`export()` (per-request):** registers variables for later `render()` calls on the **current
+  request** only — cleared automatically between requests by `View::clean()` so user, tenant, or
+  CSRF values never leak to the next request on the worker:
 
 ```php
 $Response->View
-   ->export(['site' => 'Bootgly', 'User' => $User])
+   ->export(['User' => $User, 'csrf' => $token])
    ->render('dashboard', ['stats' => $stats])
    ->send();
 ```
 
-Per-render data wins over exported data on a key clash.
+- **`share()` / `$shared` (worker-persistent)** :version="v1.7.0";: registers application-wide
+  variables (site name, asset version, app metadata) once at worker boot. Unlike `export()`,
+  `$shared` survives per-request `clean()` resets and is carried lazily into `$Response->defer()`
+  forks (including when `Web\App\Views::share()` applies shared variables):
+
+```php
+// At worker startup / boot:
+$Response->View->share(['site' => 'Bootgly', 'version' => '1.7']);
+
+// Every request — including deferred routes — sees $site and $version:
+$Response->View->send('dashboard', ['stats' => $stats]);
+```
+
+Merge precedence on key clashes is: **`'Route'`** → per-render **`$data`** → per-request
+**`export()`** → worker-persistent **`share()`**.
 
 ## Layouts
 
@@ -102,13 +121,21 @@ The default is opt-in (empty by default). Rules:
 - A view with its own `@extends` ignores the default — explicit inheritance always wins.
 - A view that declares `@section content:` fills `content` itself; only a view's *loose*
   output falls back into `content`.
-- Override per render with the `layout:` argument — a name picks another layout, `false`
-  renders bare:
+- Override per render with the `layout:` argument on `render()` or `send()` — a name picks
+  another layout, `false` renders bare:
 
 ```php
-$Response->View->render('report', $data, layout: 'layouts/print')->send();
-$Response->View->render('fragment', $data, layout: false)->send(); // no layout
+$Response->View->send('report', $data, layout: 'layouts/print');
+$Response->View->send('fragment', $data, layout: false); // no layout
 ```
+
+> [!IMPORTANT]
+> **Upgrading to `v1.7.0`:** `$Response->View->layout` and `$Response->View->shared` are now
+> carried lazily into `$Response->defer()` forks (for `'View'` and any custom-named `View`
+> resource). Previously, a deferred route under a configured default layout (including
+> `Web\App`'s default `layouts/main`) started with an empty layout and rendered bare. If a
+> deferred route intentionally renders a bare HTML fragment (such as an HTMX partial), pass
+> `layout: false` explicitly to `render()` or `send()`.
 
 ## Content negotiation
 
@@ -194,26 +221,43 @@ selects that layout, `false`/`''` renders bare. Invalid names return `403`; rend
 reported and yield an empty body.
 
 ```php
-public function send (mixed $view = null, null|array $data = null, null|Closure $callback = null): Response
+public function send (mixed $view = null, null|array $data = null, null|Closure $callback = null, null|string|false $layout = null): Response
 ```
 
-Renders and flushes in one call. A non-string `$view` returns `403`. For a layout override,
-use `render(..., layout: ...)->send()`.
+Renders and flushes in one call. A non-string `$view` returns `403`. `$layout` overrides the
+configured default layout (`null` uses `$this->layout`, a name picks another layout, `false`/`''`
+renders bare).
 
 ```php
 public function export (array ...$variables): static
 ```
 
-Registers variables shared with every later `render()` on this response; returns `$this` for
-chaining. Per-render data wins on a key clash.
+Registers per-request variables shared with every later `render()` on this response; cleared
+automatically between requests by `clean()`. Returns `$this` for chaining.
+
+```php
+public function share (array ...$variables): static
+```
+
+Registers worker-persistent variables in `$this->shared`. Unlike `export()`, shared variables
+survive per-request `clean()` resets and carry into `Response::defer()` forks. Later calls
+overwrite earlier keys; precedence in `render()` is `'Route'` → `$data` → `export()` → `share()`.
+
+```php
+public array $shared = [];
+```
+
+Worker-persistent variables shared with every rendered view across requests and `Response::defer()`
+forks.
 
 ```php
 public string $layout = '';
 ```
 
 Default layout applied to views without their own `@extends`. Empty disables it. The `View`
-resource is persistent, so the value lives for the whole worker — set it at startup and use
-the `layout:` render argument for per-route overrides.
+resource is persistent, so the value lives for the whole worker (and is carried into
+`Response::defer()` forks) — set it at startup and use the `layout:` argument on `render()` or
+`send()` for per-route overrides.
 
 ```php
 public function send (mixed $payload = null, null|string $view = null): Response

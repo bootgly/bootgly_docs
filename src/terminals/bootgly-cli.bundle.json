@@ -1,9 +1,9 @@
 {
-  "asset": "/wasm/bootgly-cli.zip?v=25c47cef",
-  "version": "1.4.0",
+  "asset": "/wasm/bootgly-cli.zip?v=f899e86e",
+  "version": "1.7.0-dev",
   "wasm": "/wasm/e31ec3faf3e2323a2b4a448342b50307765b8217.wasm",
-  "files": 819,
-  "bytes": 1519197,
+  "files": 936,
+  "bytes": 2026188,
   "demos": {
     "1": "projects/Demo/CLI/Terminal/Input/@reading-01.demo.php",
     "2": "projects/Demo/CLI/Terminal/Output/@writing-01.demo.php",

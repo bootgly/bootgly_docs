@@ -161,6 +161,141 @@ Validate the arguments with the same `$rules` when the call arrives: the schema 
 `Validation` decides. What each rule becomes, and where the two differ, is in
 **[Export a JSON Schema](/manual/ADI/Validation/overview/#export-a-json-schema)**.
 
+## JSON Schema Draft 2020-12 validation :version="v1.7.0";
+
+When your contract is already a JSON Schema Draft 2020-12 document — including one produced by
+`Validation\Renderer::$document` — validate PHP arrays or `stdClass` values directly with
+`Bootgly\ADI\Validation\Schema`:
+
+```php
+use Bootgly\ADI\Validation\Schema;
+
+$schema = [
+   'type' => 'object',
+   'required' => ['kind', 'target'],
+   'properties' => [
+      'kind' => ['enum' => ['http', 'grpc']],
+      'target' => ['type' => 'string', 'pattern' => '^https?://[^/]+/api/'],
+      'timeout' => ['type' => 'number', 'exclusiveMinimum' => 0, 'multipleOf' => 0.1],
+      'port' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 65535],
+   ],
+   'if' => ['properties' => ['kind' => ['const' => 'grpc']], 'required' => ['kind']],
+   'then' => ['required' => ['port']],
+   'else' => ['additionalProperties' => false],
+];
+
+$issues = Schema::check($schema, [
+   'kind' => 'grpc',
+   'target' => 'https://api.example.com/api/v1',
+   'timeout' => 0.3,
+]);
+// ['$.port: required'] — returns [] when valid
+```
+
+Key capabilities and contracts of `ADI\Validation\Schema`:
+
+- **Draft 2020-12 keyword coverage:** Boolean schemas (`true`/`false`), `$defs` / `definitions`,
+  local `$ref` (`#`, `#/...` with RFC 6901 decoding and Draft 2020-12 sibling evaluation),
+  `type` (`integer` accepts `int` and finite zero-fraction floats like `1.0` / `-0.0` per §4.2.1),
+  `enum`, `const`, `minLength` / `maxLength` (Unicode code points, zero `ext-mbstring`),
+  delimiter-safe `pattern` (safely handles `/`, `\/`, `~`, `\~`, `\\~`, `#` with UTF-8 `/u` and
+  strict end `/D` under a bounded worker cache), `format` (`uuid`, calendar-checked `date`,
+  RFC 3339 `date-time`, `email`, RFC 3986 `uri`, `ipv4`, `ipv6`), exact mixed `int`/`float`
+  bounds (`minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`), exact decimal
+  `multipleOf` (no float `fmod` drift on `0.3 / 0.1`), `prefixItems`, `items`, `contains` /
+  `minContains` / `maxContains`, `minItems` / `maxItems`, `O(N)` `uniqueItems` (via
+  `ABI\Data\JSON\Canonical`), `properties`, `required`, `additionalProperties`, `minProperties` /
+  `maxProperties`, `propertyNames`, `dependentRequired`, `allOf`, `anyOf`, `oneOf`, `not`, and
+  `if` / `then` / `else`.
+- **Fail-closed unknown-keyword contract:** Any unknown validation keyword outside the supported
+  set, standard metadata (`$schema`, root-only `$id`, `$anchor`, `$comment`, `title`,
+  `description`, `default`, `examples`, `readOnly`, `writeOnly`, `deprecated`), and `x-*`
+  extensions throws `InvalidArgumentException` upfront — even inside unvisited branches, `$defs`,
+  or `$stages`. Embedded non-root `$id`, `$vocabulary`, remote or non-schema `$ref` targets,
+  invalid regexes, unknown `format` names, `multipleOf <= 0`, unguarded `$ref` cycles, and
+  oversized schema DAGs all throw `InvalidArgumentException` upfront.
+- **Hostile-input bounds & PHP `{}` vs `[]`:** `$depth` (default `64`) and `$limit` (default
+  `10_000`) bound nesting, `$ref` chains, schema preparation, and visited schema×value nodes;
+  breaching any bound — or hitting PCRE errors, invalid UTF-8, or circular/leading-NUL `stdClass`
+  objects — fails closed and never inverts inside `not`, `if`, `anyOf`, `oneOf`, or `contains`.
+  Exact `stdClass` is always a JSON object; empty PHP `[]` evaluates concretely against both JSON
+  `[]` and `{}` (single pass when `type` restricts to one) so `json_decode('{}', true)` and
+  `json_decode('[]', true)` both validate cleanly.
+
+### Two-stage discriminated validation (stages)
+
+Pass `$stages` to validate an envelope schema first and then branch on one or more discriminator
+fields:
+
+```php
+use Bootgly\ADI\Validation\Schema;
+
+$envelope = [
+   'type' => 'object',
+   'required' => ['engineId'],
+   'properties' => [
+      'engineId' => ['type' => 'string'],
+   ],
+];
+
+$stages = [
+   'engineId' => [
+      'remotion' => ['required' => ['compositionId']],
+      'ffmpeg' => ['required' => ['filterGraph']],
+   ],
+];
+
+$issues = Schema::check($envelope, ['engineId' => 'ffmpeg'], stages: $stages);
+// ['$.filterGraph: required']
+```
+
+Stage 1 issues return immediately; Stage 2 checks discriminator presence and mapping, then
+validates the payload against each matched stage schema.
+
+### Extract active annotations (Schema::extract)
+
+Walk active schema branches (`properties`, `additionalProperties`, `prefixItems`, `items`,
+matching `contains`, local `$ref`/`$defs`, `allOf`, matching `anyOf`/`oneOf`, taken
+`if`/`then`/`else`, and matched `$stages`) to collect custom annotations such as `'x-ref'`:
+
+```php
+use Bootgly\ADI\Validation\Schema;
+
+$refs = Schema::extract(
+   schema: [
+      'type' => 'object',
+      'properties' => [
+         'assetId' => ['type' => 'string', 'x-ref' => 'assets'],
+      ],
+   ],
+   value: ['assetId' => 'asset_42'],
+   annotation: 'x-ref',
+);
+// [['path' => '$.assetId', 'annotation' => 'assets', 'value' => 'asset_42']]
+```
+
+Entries are deduplicated by canonical RFC 6901 instance pointer so dotted or bracketed sibling
+keys never collide.
+
+### Schema reference
+
+```php
+Bootgly\ADI\Validation\Schema::check (array|bool|stdClass $schema, mixed $value, array $stages = [], int $depth = 64, int $limit = 10_000, string $path = '$'): array
+```
+
+Validates `$value` against `$schema` and optional two-stage `$stages` discriminator schemas,
+returning `list<string>` of `"$.path: message"` issues (`[]` when valid). Throws
+`InvalidArgumentException` upfront on invalid bounds, unknown keywords, invalid regex/format,
+or `$ref` errors.
+
+```php
+Bootgly\ADI\Validation\Schema::extract (array|bool|stdClass $schema, mixed $value, string $annotation, array $stages = [], int $depth = 64, int $limit = 10_000, string $path = '$'): array
+```
+
+Collects every payload node whose active schema declares `$annotation`, returning
+`list<array{path:string, annotation:mixed, value:mixed}>`. Throws `InvalidArgumentException` on
+empty `$annotation`, invalid schema/bounds, PCRE/UTF-8 faults, or overflow.
+
 ## Optional fields and implicit rules
 
 A field that is missing, `null`, `''` or `[]` is treated as *blank*. Blank fields skip every rule **except implicit ones** — `Required` is implicit, so it still runs and fails. This makes optional fields natural:

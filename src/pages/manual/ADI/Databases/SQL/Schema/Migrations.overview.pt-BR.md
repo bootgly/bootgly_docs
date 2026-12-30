@@ -11,7 +11,7 @@ cria migrations conforme a app cresce; rodá-las deixa qualquer banco em dia.
 
 ```bash
 bootgly project <name> migrate create "Create Users Table"  # 1. make a file
-bootgly project <name> migrate create --template=queues     #    or generate bootgly_jobs (--template=sessions for bootgly_sessions)
+bootgly project <name> migrate create --template=cache      #    or generate bootgly_cache (--template=queues / --template=sessions)
 # edit the file (next section)
 bootgly project <name> migrate up                           # 2. apply every pending file
 bootgly project <name> migrate status                       # 3. see the state
@@ -28,9 +28,9 @@ bootgly project <name> migrate down 1                       # undo the last one
   `Migration down requires a positive step count.`, e opções inesperadas (incluindo `down -1`) são
   recusadas.
 - `migrate create` sem nome (e sem `--template`) para com
-  `Missing required argument: [value] (the migration name).`. Passar `--template=queues` ou
-  `--template=sessions` gera uma migration de tabela portável válida no PostgreSQL, MySQL e SQLite
-  (usando um nome padrão quando nenhum é informado).
+  `Missing required argument: [value] (the migration name).`. Passar `--template=cache`,
+  `--template=queues` ou `--template=sessions` gera uma migration de tabela portável válida no
+  PostgreSQL, MySQL e SQLite (usando um nome padrão quando nenhum é informado).
 - `migrate sync` reescreve o histórico sem rodar nada — veja
   [Sincronizando o histórico com os arquivos](#sincronizando-o-histórico-com-os-arquivos).
 - Erros de configuração do banco e de sistema de arquivos durante `migrate` (incluindo `create`)
@@ -574,8 +574,9 @@ quando o arquivo retorna qualquer outra coisa.
 create (string $name, null|string $template = null): string
 ```
 
-Escreve o stub padrão — ou uma migration de tabela portável quando `$template` é `'queues'` ou
-`'sessions'` — em `<YmdHis>_<slug>.php`, criando a pasta quando ela não existe, e retorna o
+Escreve o stub padrão — ou uma migration de tabela portável quando `$template` é `'cache'`,
+`'queues'` ou `'sessions'` (`Migrations::TEMPLATES`) — em `<YmdHis>_<slug>.php`, criando a pasta
+quando ela não existe, e retorna o
 caminho do arquivo. O slug segue [O nome da migration](#o-nome-da-migration). Lança
 `InvalidArgumentException` em template desconhecido ou quando já existe um arquivo com o mesmo
 timestamp e slug (`Migration already exists: <filename>.`), e `RuntimeException` se a escrita
