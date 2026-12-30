@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "docsector dev",
     "predev": "npm run wasm:bundle",
-    "build": "docsector build",
+    "build": "NODE_OPTIONS=\"${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=6144\" docsector build",
     "prebuild": "npm run wasm:bundle",
     "serve": "docsector serve",
     "wasm:bundle": "node scripts/build-wasm-bundle.mjs"
