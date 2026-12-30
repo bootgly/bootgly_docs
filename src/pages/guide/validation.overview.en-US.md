@@ -252,6 +252,28 @@ $issues = Schema::check($envelope, ['engineId' => 'ffmpeg'], stages: $stages);
 Stage 1 issues return immediately; Stage 2 checks discriminator presence and mapping, then
 validates the payload against each matched stage schema.
 
+### Precompiling schemas for reuse (Schema::compile)
+
+When the same schema (especially a multi-stage discriminated schema) validates many payloads across
+requests or jobs, compile it once into a reusable `Bootgly\ADI\Validation\Schema\Specification` and
+pass that object to `Schema::check()` and `Schema::extract()`:
+
+```php
+use Bootgly\ADI\Validation\Schema;
+
+$Spec = Schema::compile($envelope, stages: $stages, depth: 32, limit: 5_000);
+
+// Reuses the normalized schema, precompiled const/enum tables and stage maps:
+$issues = Schema::check($Spec, ['engineId' => 'ffmpeg', 'filterGraph' => 'scale=1280:720']);
+$refs = Schema::extract($Spec, ['engineId' => 'ffmpeg', 'filterGraph' => 'scale=1280:720'], 'x-ref');
+```
+
+Do not pass `$stages` again when calling `check()` or `extract()` with a compiled `Specification`
+— stages are baked into `$Spec` during `compile()` (passing non-empty `$stages` throws
+`InvalidArgumentException`). Validated `const` and `enum` values are deep-copied on compile;
+opaque `x-*` and metadata annotations keep caller object handles by reference and should not be
+mutated afterward.
+
 ### Extract active annotations (Schema::extract)
 
 Walk active schema branches (`properties`, `additionalProperties`, `prefixItems`, `items`,
@@ -280,21 +302,32 @@ keys never collide.
 ### Schema reference
 
 ```php
-Bootgly\ADI\Validation\Schema::check (array|bool|stdClass $schema, mixed $value, array $stages = [], int $depth = 64, int $limit = 10_000, string $path = '$'): array
+Bootgly\ADI\Validation\Schema::compile (array|bool|stdClass $schema, array $stages = [], int $depth = 64, int $limit = 10_000): Bootgly\ADI\Validation\Schema\Specification
 ```
 
-Validates `$value` against `$schema` and optional two-stage `$stages` discriminator schemas,
-returning `list<string>` of `"$.path: message"` issues (`[]` when valid). Throws
+Normalizes and verifies `$schema` and optional `$stages` once into a reusable `Specification`
+holding the compiled lookup tables and default `$depth` / `$limit` bounds. Throws
 `InvalidArgumentException` upfront on invalid bounds, unknown keywords, invalid regex/format,
 or `$ref` errors.
 
 ```php
-Bootgly\ADI\Validation\Schema::extract (array|bool|stdClass $schema, mixed $value, string $annotation, array $stages = [], int $depth = 64, int $limit = 10_000, string $path = '$'): array
+Bootgly\ADI\Validation\Schema::check (array|bool|stdClass|Bootgly\ADI\Validation\Schema\Specification $schema, mixed $value, array $stages = [], null|int $depth = null, null|int $limit = null, string $path = '$'): array
+```
+
+Validates `$value` against `$schema` (raw schema or precompiled `Specification`) and optional
+two-stage `$stages` discriminator schemas, returning `list<string>` of `"$.path: message"` issues
+(`[]` when valid). When `$schema` is a `Specification`, `$stages` must be empty and `$depth` /
+`$limit` default to the compiled values. Throws `InvalidArgumentException` upfront on invalid
+bounds, unknown keywords, invalid regex/format, or `$ref` errors.
+
+```php
+Bootgly\ADI\Validation\Schema::extract (array|bool|stdClass|Bootgly\ADI\Validation\Schema\Specification $schema, mixed $value, string $annotation, array $stages = [], null|int $depth = null, null|int $limit = null, string $path = '$'): array
 ```
 
 Collects every payload node whose active schema declares `$annotation`, returning
-`list<array{path:string, annotation:mixed, value:mixed}>`. Throws `InvalidArgumentException` on
-empty `$annotation`, invalid schema/bounds, PCRE/UTF-8 faults, or overflow.
+`list<array{path:string, annotation:mixed, value:mixed}>`. Accepts either a raw schema or a
+precompiled `Specification` (with empty `$stages`). Throws `InvalidArgumentException` on empty
+`$annotation`, invalid schema/bounds, PCRE/UTF-8 faults, or overflow.
 
 ## Optional fields and implicit rules
 

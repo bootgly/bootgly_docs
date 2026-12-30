@@ -312,9 +312,12 @@ Dentro de qualquer handler que receba `Context $Context`:
   `grpc-encoding: gzip`, os frames seguintes daquele stream permanecem sem compressão conforme a
   especificação gRPC sobre HTTP/2.
 - **Health Checking (`Check` e `Watch`):** `$GRPC->monitor($Health)` registra
-  `/grpc.health.v1.Health/Check` e `/grpc.health.v1.Health/Watch`. `Watch` usa uma ponte push por
-  estacionamento/despertar de Fiber orientada a eventos com teto de 1.024 mensagens em fila
-  (`Codes::ResourceExhausted`) e cancelamento automático de inscrição em desconexão ou timeout.
+  `/grpc.health.v1.Health/Check` e `/grpc.health.v1.Health/Watch` com limite `maxReceiveSize` de
+  `4 KiB`. `Watch` descarta campos desconhecidos capturados antes de inscrever e usa uma ponte
+  push por estacionamento/despertar de Fiber orientada a eventos com teto de 1.024 mensagens em
+  fila (`Codes::ResourceExhausted`) e cancelamento automático de inscrição em desconexão ou
+  timeout. Streams de `Watch` compartilham os slots de `Response::$maxStreams` do worker — em
+  listeners públicos, proteja o serviço de health com autenticação ou um listener privado.
 
 ## Chame serviços gRPC (RPC_Client_CLI)
 

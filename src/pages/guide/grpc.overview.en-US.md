@@ -309,9 +309,12 @@ Inside any handler accepting `Context $Context`:
   once the response head is committed without `grpc-encoding: gzip`, later frames on that stream
   remain uncompressed per the gRPC over HTTP/2 spec.
 - **Health Checking (`Check` and `Watch`):** `$GRPC->monitor($Health)` registers
-  `/grpc.health.v1.Health/Check` and `/grpc.health.v1.Health/Watch`. `Watch` uses an event-driven
-  Fiber park/wake push bridge with a 1,024-message overflow guard (`Codes::ResourceExhausted`)
-  and automatic unsubscription on disconnect or timeout.
+  `/grpc.health.v1.Health/Check` and `/grpc.health.v1.Health/Watch` with a `4 KiB`
+  `maxReceiveSize` cap. `Watch` drops captured unknown fields before subscribing and uses an
+  event-driven Fiber park/wake push bridge with a 1,024-message overflow guard
+  (`Codes::ResourceExhausted`) and automatic unsubscription on disconnect or timeout. Note that
+  `Watch` streams share the worker's `Response::$maxStreams` slots, so mount health behind auth
+  or on a private listener when exposed to untrusted clients.
 
 ## Call gRPC services (RPC_Client_CLI)
 

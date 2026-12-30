@@ -189,7 +189,9 @@ Principais garantias de `Cache\Drivers\Database`:
   `increment()`/`decrement()` via CAS limitado são atômicos no PostgreSQL, MySQL e SQLite (nunca
   usando `RETURNING` no SQLite). `increment()`/`decrement()` preservam `expires_at` e tags
   existentes, recusam entradas não inteiras e overflow de inteiros com `RuntimeException` e
-  retentam contenção transitória de lock/deadlock/busy.
+  retentam contenção transitória de lock/deadlock/busy até o teto total de `50 ms` de backoff por
+  chamada (compartilhado com o `purge()` oportunista para nunca travar o worker — prefira Redis ou
+  Shared memory para contadores quentes de alta contenção).
 - **Chaves com hash e isolamento por prefixo:** As chaves são armazenadas com hash SHA-256 com
   separação de domínio por tamanho de prefixo (`key_hash` `CHAR(64)` chave primária), sem expor
   chaves brutas nem IDs de sessão na PK e evitando colisões entre prefixos distintos. `clear()`,

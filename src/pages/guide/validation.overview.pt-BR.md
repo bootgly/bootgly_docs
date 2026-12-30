@@ -254,6 +254,29 @@ $issues = Schema::check($envelope, ['engineId' => 'ffmpeg'], stages: $stages);
 Falhas do Estágio 1 retornam imediatamente; o Estágio 2 valida presença e mapeamento do
 discriminador e então valida o payload contra cada schema de estágio correspondente.
 
+### Pré-compilando schemas para reúso (Schema::compile)
+
+Quando o mesmo schema (especialmente um schema discriminado em múltiplos estágios) valida vários
+payloads entre requisições ou jobs, compile-o uma vez em um objeto reutilizável
+`Bootgly\ADI\Validation\Schema\Specification` e passe-o para `Schema::check()` e
+`Schema::extract()`:
+
+```php
+use Bootgly\ADI\Validation\Schema;
+
+$Spec = Schema::compile($envelope, stages: $stages, depth: 32, limit: 5_000);
+
+// Reutiliza o schema normalizado, tabelas const/enum pré-compiladas e mapas de estágio:
+$issues = Schema::check($Spec, ['engineId' => 'ffmpeg', 'filterGraph' => 'scale=1280:720']);
+$refs = Schema::extract($Spec, ['engineId' => 'ffmpeg', 'filterGraph' => 'scale=1280:720'], 'x-ref');
+```
+
+Não passe `$stages` novamente ao chamar `check()` ou `extract()` com uma `Specification` compilada
+— os estágios ficam embutidos em `$Spec` durante `compile()` (passar `$stages` não vazio lança
+`InvalidArgumentException`). Valores validados de `const` e `enum` recebem cópia profunda na
+compilação; anotações opacas `x-*` e metadados mantêm referências aos objetos do chamador e não
+devem ser mutados depois.
+
 ### Extrair anotações ativas (Schema::extract)
 
 Percorre os ramos ativos do schema (`properties`, `additionalProperties`, `prefixItems`, `items`,
@@ -283,20 +306,32 @@ chaves com `.` ou colchetes.
 ### Referência de Schema
 
 ```php
-Bootgly\ADI\Validation\Schema::check (array|bool|stdClass $schema, mixed $value, array $stages = [], int $depth = 64, int $limit = 10_000, string $path = '$'): array
+Bootgly\ADI\Validation\Schema::compile (array|bool|stdClass $schema, array $stages = [], int $depth = 64, int $limit = 10_000): Bootgly\ADI\Validation\Schema\Specification
 ```
 
-Valida `$value` contra `$schema` e os schemas discriminados opcionais `$stages`, retornando
-`list<string>` de mensagens `"$.path: message"` (`[]` quando válido). Lança
+Normaliza e verifica `$schema` e os `$stages` opcionais uma única vez em uma `Specification`
+reutilizável contendo as tabelas compiladas e os limites padrão `$depth` / `$limit`. Lança
 `InvalidArgumentException` antecipadamente em limites inválidos, palavras-chave desconhecidas,
 regex/format inválidos ou erros de `$ref`.
 
 ```php
-Bootgly\ADI\Validation\Schema::extract (array|bool|stdClass $schema, mixed $value, string $annotation, array $stages = [], int $depth = 64, int $limit = 10_000, string $path = '$'): array
+Bootgly\ADI\Validation\Schema::check (array|bool|stdClass|Bootgly\ADI\Validation\Schema\Specification $schema, mixed $value, array $stages = [], null|int $depth = null, null|int $limit = null, string $path = '$'): array
+```
+
+Valida `$value` contra `$schema` (schema bruto ou `Specification` pré-compilada) e os schemas
+discriminados opcionais `$stages`, retornando `list<string>` de mensagens `"$.path: message"`
+(`[]` quando válido). Quando `$schema` é uma `Specification`, `$stages` deve ficar vazio e
+`$depth` / `$limit` usam os valores compilados como padrão. Lança `InvalidArgumentException`
+antecipadamente em limites inválidos, palavras-chave desconhecidas, regex/format inválidos ou erros
+de `$ref`.
+
+```php
+Bootgly\ADI\Validation\Schema::extract (array|bool|stdClass|Bootgly\ADI\Validation\Schema\Specification $schema, mixed $value, string $annotation, array $stages = [], null|int $depth = null, null|int $limit = null, string $path = '$'): array
 ```
 
 Coleta todo nó do payload cujo schema ativo declara `$annotation`, retornando
-`list<array{path:string, annotation:mixed, value:mixed}>`. Lança `InvalidArgumentException` em
+`list<array{path:string, annotation:mixed, value:mixed}>`. Aceita tanto um schema bruto quanto uma
+`Specification` pré-compilada (com `$stages` vazio). Lança `InvalidArgumentException` em
 `$annotation` vazio, schema/limites inválidos, falhas PCRE/UTF-8 ou estouro de orçamento.
 
 ## Campos opcionais e regras implícitas

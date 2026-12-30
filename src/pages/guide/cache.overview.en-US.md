@@ -188,7 +188,9 @@ Key guarantees of `Cache\Drivers\Database`:
   `increment()`/`decrement()` are atomic on PostgreSQL, MySQL, and SQLite (never using
   `RETURNING` on SQLite). `increment()`/`decrement()` preserve existing `expires_at` and tags,
   refuse non-integer entries and integer overflow with `RuntimeException`, and retry transient
-  lock/deadlock/busy contention.
+  lock/deadlock/busy contention up to a total `50 ms` per-call backoff cap (shared with
+  opportunistic `purge()` so a contended worker never stalls — prefer Redis or Shared memory for
+  hot high-contention counters).
 - **Hashed keys & prefix isolation:** Keys are stored SHA-256 hashed with length-delimited
   prefix separation (`key_hash` `CHAR(64)` primary key) so raw keys or session IDs never sit in
   the PK column and distinct prefixes never collide. `clear()`, `invalidate()`, and `purge()`
