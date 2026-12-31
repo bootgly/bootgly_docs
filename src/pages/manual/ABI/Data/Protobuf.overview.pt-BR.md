@@ -167,7 +167,10 @@ catch (Failure $Failure) {
 `Bootgly\ABI\Data\Protobuf\Proto` faz parse de schemas proto3, resolve imports transitivos via
 uma `Closure(string): string` fornecida pelo chamador (zero I/O de filesystem em `ABI`) e emite
 arquivos PHP determinísticos, limpos no `bootgly lint check` e no PHPStan Level 9 (mensagens,
-enums, descritores `Service` gRPC e stubs `RPC_Client_CLI` tipados):
+enums, descritores `Service` gRPC e stubs `RPC_Client_CLI` tipados). Em projetos Bootgly, use
+`php bootgly project <Name> proto generate` ou `php bootgly project <Name> proto check` (veja
+**[Projetos](/manual/Bootgly/essential/projects/overview/#project-proto)**), ou chame `Proto`
+diretamente em PHP:
 
 ```php
 use Bootgly\ABI\Data\Protobuf\Proto;
@@ -262,7 +265,7 @@ reservados, ou quando `$repeated` e `$optional` são ambos `true`.
 `Uint32`, `Enum`, `Sfixed32`, `Sfixed64`, `Sint32`, `Sint64`, `Message`.
 
 ```php
-public function wire (): int
+public function identify (): int
 ```
 
 Retorna o wire type proto3 (`0` varint, `1` 64 bits, `2` delimitado por tamanho, `5` 32 bits).
@@ -275,7 +278,7 @@ Retorna `true` para tipos repetidos empacotáveis (todos os escalares numéricos
 `false` para `String`, `Bytes` e `Message`.
 
 ```php
-public function key (): bool
+public function index (): bool
 ```
 
 Retorna `true` quando o tipo é uma chave válida de `map` proto3 (inteiros, `Bool`, `String`).
@@ -290,7 +293,7 @@ public function __construct (int $number, Types $Key, Types $Value, null|string 
 ```
 
 Declara uma propriedade proto3 `map<K, V>` (deve aceitar `array` e ter padrão `[]`). Lança
-`Failure(Kinds::InvalidSchema)` quando `$Key->key()` é `false` ou `$number` está fora da faixa.
+`Failure(Kinds::InvalidSchema)` quando `$Key->index()` é `false` ou `$number` está fora da faixa.
 
 `#[Attribute(Attribute::TARGET_PROPERTY)]` `Bootgly\ABI\Data\Protobuf\OneOf`. Propriedade
 `public private(set)`: `string $group`.
@@ -302,7 +305,11 @@ public function __construct (string $group)
 Agrupa propriedades `#[Field]` anuláveis mutuamente exclusivas em um `oneof` proto3. Lança
 `Failure(Kinds::InvalidSchema)` quando `$group` é vazio.
 
-### Schema e Wire
+### Schema e Wire (`@internal`)
+
+`Bootgly\ABI\Data\Protobuf\Schema` e `Bootgly\ABI\Data\Protobuf\Wire` são classes internas
+(`@internal`) que sustentam a fachada pública `Protobuf` (`Protobuf::encode()` /
+`Protobuf::decode()`).
 
 `Bootgly\ABI\Data\Protobuf\Schema` mantém cache estático dos descritores compilados por classe de
 mensagem (propriedades `public private(set)`: `$class`, `$Entries`, `$Groups`, `$simple`,

@@ -108,7 +108,7 @@ $Metadata = (new Metadata)
    ->set('x-token-bin', "\xDE\xAD\xBE\xEF");
 
 $Metadata->get('x-trace');       // 'span-1'
-$Metadata->all('x-trace');       // ['span-1', 'span-2']
+$Metadata->list('x-trace');      // ['span-1', 'span-2']
 $Metadata->export();             // ['x-trace' => ['span-1', 'span-2'], 'x-token-bin' => '3q2+7w']
 
 $Decoded = Metadata::import(['x-token-bin' => '3q2+7w==']); // aceita base64 com ou sem padding
@@ -315,7 +315,7 @@ public function get (string $key): null|string
 Retorna o primeiro valor decodificado de `$key`, ou `null` se ausente.
 
 ```php
-public function all (null|string $key = null): array
+public function list (null|string $key = null): array
 ```
 
 Retorna todos os valores decodificados de `$key`, ou o mapa completo
@@ -494,7 +494,7 @@ public function unsubscribe (int $id): void
 Remove um watcher pelo ID de assinante (idempotente).
 
 ```php
-public function snapshot (): array
+public function export (): array
 ```
 
 Retorna um snapshot por valor (`array<string,Statuses>`) de todos os status de serviços

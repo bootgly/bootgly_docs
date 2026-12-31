@@ -55,11 +55,37 @@ service Greeter {
 
 > [!TIP]
 > Dentro de um literal string `.proto`, escape barras invertidas como `\\` (ex.:
-> `option php_namespace = "App\\GRPC\\Greeter";`). Você também pode sobrescrever o namespace
-> pelo argumento `$namespace` de `Proto::compile()` ou `Proto::generate()`.
+> `option php_namespace = "App\\GRPC\\Greeter";`). Você também pode sobrescrever o namespace via
+> `--namespace=<Ns>` na CLI ou pelo argumento `$namespace` de `Proto::compile()` /
+> `Proto::generate()`.
 
-Valide o schema e gere arquivos PHP limpos no `bootgly lint check` e no PHPStan Level 9 com
-`Bootgly\ABI\Data\Protobuf\Proto`:
+### Pela CLI (`bootgly project <Name> proto`)
+
+Em qualquer projeto Bootgly registrado, valide e gere os arquivos PHP diretamente pela CLI
+(quando o projeto possui um único arquivo `proto/*.proto`, o caminho de entrada pode ser
+omitido):
+
+```bash
+php bootgly project App proto check
+php bootgly project App proto generate
+php bootgly project App proto generate --dry-run
+php bootgly project App proto generate --check      # verificação de drift em CI (exit 1 se divergir)
+```
+
+Quando `--out` é omitido, a saída sem flags permanece sempre dentro de `projects/App/Proto/`:
+schemas com `option php_namespace = "App\\Proto";` são rebatidos diretamente em
+`projects/App/Proto/...` para autoload imediato, pacotes externos vão para
+`projects/App/Proto/<Pacote>/...`, e namespaces mistos ou fora de `App\Proto` falham de forma
+segura (passe `--namespace=App\\Proto` ou um `--out=<dir>` explícito). Arquivos PHP escritos à
+mão sem o cabeçalho do compilador nunca são sobrescritos. Passe `--out=<dir>` (confinado ao
+diretório do projeto), `--include=<dir>` repetível e `--namespace=<Ns>` para customizar o layout.
+Veja **[Projetos](/manual/Bootgly/essential/projects/overview/#project-proto)** para todas as
+opções.
+
+### Programaticamente (`ABI\Data\Protobuf\Proto`)
+
+Você também pode validar schemas e gerar arquivos PHP limpos no `bootgly lint check` e no PHPStan
+Level 9 diretamente em PHP com `Bootgly\ABI\Data\Protobuf\Proto`:
 
 ```php
 <?php

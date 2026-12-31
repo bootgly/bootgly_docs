@@ -166,7 +166,10 @@ catch (Failure $Failure) {
 `Bootgly\ABI\Data\Protobuf\Proto` parses proto3 schemas, resolves transitive imports via a
 caller-provided `Closure(string): string` (zero filesystem I/O in `ABI`), and emits
 deterministic, `bootgly lint check`-clean, PHPStan Level 9-clean PHP files (messages, enums,
-gRPC `Service` descriptors, and typed `RPC_Client_CLI` stubs):
+gRPC `Service` descriptors, and typed `RPC_Client_CLI` stubs). For project workspaces, run
+`php bootgly project <Name> proto generate` or `php bootgly project <Name> proto check` (see
+**[Projects](/manual/Bootgly/essential/projects/overview/#project-proto)**), or invoke `Proto`
+directly from PHP:
 
 ```php
 use Bootgly\ABI\Data\Protobuf\Proto;
@@ -261,7 +264,7 @@ or when both `$repeated` and `$optional` are `true`.
 `Uint32`, `Enum`, `Sfixed32`, `Sfixed64`, `Sint32`, `Sint64`, `Message`.
 
 ```php
-public function wire (): int
+public function identify (): int
 ```
 
 Returns the proto3 wire type (`0` varint, `1` 64-bit, `2` length-delimited, `5` 32-bit).
@@ -274,7 +277,7 @@ Returns `true` for packable repeated types (all numeric scalars, `Bool`, `Enum`)
 `String`, `Bytes`, and `Message`.
 
 ```php
-public function key (): bool
+public function index (): bool
 ```
 
 Returns `true` when the type is a valid proto3 `map` key (integral types, `Bool`, `String`).
@@ -289,7 +292,7 @@ public function __construct (int $number, Types $Key, Types $Value, null|string 
 ```
 
 Declares a proto3 `map<K, V>` property (must accept `array` and default to `[]`). Throws
-`Failure(Kinds::InvalidSchema)` when `$Key->key()` is `false` or `$number` is out of range.
+`Failure(Kinds::InvalidSchema)` when `$Key->index()` is `false` or `$number` is out of range.
 
 `#[Attribute(Attribute::TARGET_PROPERTY)]` `Bootgly\ABI\Data\Protobuf\OneOf`. Public
 `private(set)` property: `string $group`.
@@ -301,7 +304,10 @@ public function __construct (string $group)
 Groups mutually exclusive nullable `#[Field]` properties into one proto3 `oneof`. Throws
 `Failure(Kinds::InvalidSchema)` when `$group` is empty.
 
-### Schema and Wire
+### Schema and Wire (`@internal`)
+
+`Bootgly\ABI\Data\Protobuf\Schema` and `Bootgly\ABI\Data\Protobuf\Wire` are `@internal` engine
+classes backing the public `Protobuf` facade (`Protobuf::encode()` / `Protobuf::decode()`).
 
 `Bootgly\ABI\Data\Protobuf\Schema` caches compiled reflection descriptors statically per message
 class (public `private(set)` properties `$class`, `$Entries`, `$Groups`, `$simple`,

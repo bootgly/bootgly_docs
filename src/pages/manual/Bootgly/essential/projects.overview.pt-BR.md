@@ -161,6 +161,7 @@ graph LR
   project --> info["info"]
   project --> migrate["migrate"]
   project --> seed["seed"]
+  project --> proto["proto"]
   project --> logs["logs"]
   project --> schedule["schedule"]
   project --> queue["queue"]
@@ -704,6 +705,47 @@ no MySQL, e falha na hora — `Seeder lock is already active.` ou
 `Seeder advisory lock is already active.` — quando outra execução segura um deles (veja
 **[Locks](/manual/ADI/Databases/SQL/Schema/Migrations/overview/#locks)**). Qualquer erro imprime a
 sua mensagem e sai com status 1; uma ação desconhecida imprime `Invalid seeder action: <action>`.
+
+### `project proto`
+
+Faz o parse de schemas `proto3` e gera arquivos PHP determinísticos, limpos no
+`bootgly lint check` e no PHPStan Level 9 (mensagens, enums, descritores `Service` gRPC e
+clientes tipados `RPC_Client_CLI`) para um projeto registrado — sem binário `protoc` e sem
+dependências de terceiros. Veja o **[guia de gRPC](/guide/grpc/overview/)** e o
+**[manual de Protobuf](/manual/ABI/Data/Protobuf/overview/)**:
+
+```bash
+php bootgly project App proto check
+php bootgly project App proto generate
+php bootgly project App proto generate proto/greeter.proto --include=proto/shared --out=Proto
+php bootgly project App proto generate --dry-run
+php bootgly project App proto generate --check
+```
+
+Ações e opções:
+
+- `check [entry.proto]` — faz o parse e resolve `[entry.proto]` (e seus imports transitivos) sem
+  gravar nenhum arquivo. Quando `[entry.proto]` é omitido, descobre automaticamente o único
+  arquivo `proto/*.proto` dentro do projeto (recusando quando `proto/` não existe, está vazio ou
+  possui mais de um `.proto`);
+- `generate [entry.proto]` — faz o parse, resolve e grava atomicamente os arquivos PHP gerados
+  (preflight em duas fases + rename de temporário irmão com `O_EXCL`, recusando sobrescrever
+  arquivos PHP escritos à mão que não carreguem o cabeçalho do compilador do Bootgly). Quando
+  `--out` é omitido, a saída permanece estritamente em `projects/<Name>/Proto/`: schemas sob
+  `<Name>\Proto` são rebatidos diretamente em `projects/<Name>/Proto/...` (alinhado ao autoloader
+  PSR-4 de projetos do Bootgly), pacotes externos vão para
+  `projects/<Name>/Proto/<Pacote>/...`, e namespaces mistos ou fora de `<Name>\Proto` falham de
+  forma segura (passe `--namespace=<Name>\\Proto` ou um `--out=<dir>` explícito);
+- `--out=<dir>` — diretório de saída explícito (relativo à raiz do projeto ou absoluto),
+  estritamente confinado dentro de `projects/<Name>/` com recusa de symlinks em qualquer segmento
+  e de arquivos não regulares;
+- `--include=<dir>` — diretório raiz de busca para imports (repetível; relativo à raiz do projeto
+  ou absoluto), confinado contra escapes por symlink e leituras limitadas de arquivos regulares
+  (`S_IFREG`, `1 MiB`);
+- `--namespace=<Ns>` — sobrescreve o namespace PHP de destino;
+- `--dry-run` — pré-visualiza contagens de `create`, `update` e `unchanged` sem tocar no disco;
+- `--check` — verifica byte a byte se os arquivos existentes batem com a saída gerada (sai com
+  status `1` em arquivos ausentes ou divergentes; não pode ser combinado com `--dry-run`).
 
 ## Ciclo de vida do projeto
 

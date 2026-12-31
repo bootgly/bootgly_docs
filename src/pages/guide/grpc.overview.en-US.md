@@ -54,11 +54,35 @@ service Greeter {
 
 > [!TIP]
 > Inside a `.proto` string literal, escape backslashes as `\\` (e.g.
-> `option php_namespace = "App\\GRPC\\Greeter";`). You can also override the namespace via the
-> `$namespace` argument of `Proto::compile()` or `Proto::generate()`.
+> `option php_namespace = "App\\GRPC\\Greeter";`). You can also override the namespace via
+> `--namespace=<Ns>` on the CLI or the `$namespace` argument of `Proto::compile()` /
+> `Proto::generate()`.
 
-Validate the schema and generate `bootgly lint check`-clean, PHPStan Level 9-clean PHP files with
-`Bootgly\ABI\Data\Protobuf\Proto`:
+### From the CLI (`bootgly project <Name> proto`)
+
+For any registered Bootgly project, validate and generate PHP files directly from the CLI (when
+the project holds a single `proto/*.proto` file, the entry argument can be omitted):
+
+```bash
+php bootgly project App proto check
+php bootgly project App proto generate
+php bootgly project App proto generate --dry-run
+php bootgly project App proto generate --check      # CI drift check (exit 1 on diff/missing)
+```
+
+When `--out` is omitted, zero-flag output always stays inside `projects/App/Proto/`: schemas
+declaring `option php_namespace = "App\\Proto";` rebase directly into `projects/App/Proto/...`
+so they autoload immediately, foreign packages write under `projects/App/Proto/<Package>/...`,
+and mixed or non-`Proto` project namespaces fail closed (pass `--namespace=App\\Proto` or an
+explicit `--out=<dir>`). Existing hand-written PHP files without Bootgly's compiler banner are
+never overwritten. Pass `--out=<dir>` (jailed inside the project directory), repeatable
+`--include=<dir>`, and `--namespace=<Ns>` when customizing layout. See
+**[Projects](/manual/Bootgly/essential/projects/overview/#project-proto)** for all options.
+
+### Programmatically (`ABI\Data\Protobuf\Proto`)
+
+You can also validate schemas and generate `bootgly lint check`-clean, PHPStan Level 9-clean PHP
+files directly from PHP with `Bootgly\ABI\Data\Protobuf\Proto`:
 
 ```php
 <?php
